@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
-import { input } from '../core/InputManager'
+import { buttonNames, input } from '../core/InputManager'
 
 const MOVE_SPEED = 5
 const MOVEMENT_SMOOTHING = 8
@@ -36,7 +36,7 @@ export class Player {
     engine.getScene().add(this.model)
 
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, buttons }) => {
-      if ((buttons & (1 << 2)) !== 0) {
+      if ((buttons & (1 << buttonNames.indexOf('right'))) !== 0) {
         this.targetYaw -= deltaX * MOUSE_SENSITIVITY
       }
     })

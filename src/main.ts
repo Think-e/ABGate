@@ -1,26 +1,17 @@
 import './style.css'
-import * as THREE from 'three'
 import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
+import { PhysicsWorld } from './systems/Physics'
+import { World } from './world/World'
 import { Player } from './entities/Player'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
 
 const engine = Engine.getInstance()
 input.init()
-const scene = engine.getScene()
-const camera = engine.getCamera()
-scene.background = new THREE.Color(0x87ceeb)
 
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.4)
-scene.add(ambientLight)
-
-const directionalLight = new THREE.DirectionalLight(0xffffff, 1)
-directionalLight.position.set(5, 10, 7)
-scene.add(directionalLight)
-
-const gridHelper = new THREE.GridHelper(10, 10)
-scene.add(gridHelper)
+const physics = new PhysicsWorld()
+new World(engine.getScene(), physics)
 
 const player = new Player(engine)
-new ThirdPersonCamera(engine, camera, player)
+new ThirdPersonCamera(engine, engine.getCamera(), player)
 engine.start()

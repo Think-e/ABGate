@@ -1,5 +1,7 @@
 import { eventBus } from './EventSystem'
 
+export const buttonNames = ['left', 'right', 'wheel', 'back', 'forward']
+
 export class InputManager {
   private readonly pressedKeys = new Set<string>()
   private readonly pressedMouseButtons = new Set<number>()
@@ -61,10 +63,7 @@ export class InputManager {
     const deltaY = this.hasMousePosition ? event.clientY - this.lastMouseY : 0
     this.updateMousePosition(event)
 
-    let buttons = 0
-    for (const button of this.pressedMouseButtons) {
-      buttons |= 1 << button
-    }
+    const buttons = event.buttons
 
     eventBus.emit('input:mouseMove', { deltaX, deltaY, buttons })
   }

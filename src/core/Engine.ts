@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 
+const FIXED_DT = 1 / 60
+const MAX_FIXED_STEPS = 5
+
 /**
  * Owns the scene, camera, renderer, and frame update loop for the application.
  */
@@ -11,6 +14,8 @@ export class Engine {
   private readonly renderer: THREE.WebGLRenderer
   private readonly timer: THREE.Timer
   private readonly updateCallbacks = new Set<(deltaTime: number) => void>()
+  private readonly fixedUpdateCallbacks = new Set<(deltaTime: number) => void>()
+  private fixedAccumulator = 0
   private isRunning = false
 
   /** Initialize the renderer and create the scene and camera. */
@@ -83,10 +88,32 @@ export class Engine {
     return () => this.updateCallbacks.delete(callback)
   }
 
-  /** Advance the timer, notify update subscribers, render, and schedule the next frame. */
+  /**
+   * Subscribe to fixed-rate simulation updates, run at a constant 60 Hz before
+   * the per-frame update subscribers regardless of the render frame rate.
+   * @param callback Called with the fixed step length in seconds.
+   * @returns A function that unsubscribes this callback.
+   */
+  onFixedUpdate(callback: (deltaTime: number) => void): () => void {
+    this.fixedUpdateCallbacks.add(callback)
+    return () => this.fixedUpdateCallbacks.delete(callback)
+  }
+
+  /** Advance the timer, run fixed and per-frame updates, render, and schedule the next frame. */
   private animate(timestamp?: number): void {
     this.timer.update(timestamp)
     const deltaTime = this.timer.getDelta()
+
+    // Run accumulated simulation steps at the fixed rate; cap the catch-up so a
+    // long frame drops excess time instead of queuing an unbounded backlog.
+    this.fixedAccumulator = Math.min(this.fixedAccumulator + deltaTime, FIXED_DT * MAX_FIXED_STEPS)
+    while (this.fixedAccumulator >= FIXED_DT) {
+      this.fixedAccumulator -= FIXED_DT
+      for (const callback of [...this.fixedUpdateCallbacks]) {
+        callback(FIXED_DT)
+      }
+    }
+
     for (const callback of [...this.updateCallbacks]) {
       callback(deltaTime)
     }

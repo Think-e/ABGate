@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import type { Player } from './Player'
+import { buttonNames } from '../core/InputManager'
 
 const CAMERA_FOLLOW_SMOOTHING = 6
 const MOUSE_SENSITIVITY = 0.005
@@ -35,7 +36,7 @@ export class ThirdPersonCamera {
     this.target = target
 
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaY, buttons }) => {
-      if ((buttons & (1 << 2)) === 0) return
+      if ((buttons & (1 << buttonNames.indexOf('right'))) === 0) return
 
       this.targetPitch += deltaY * MOUSE_SENSITIVITY
       this.targetPitch = THREE.MathUtils.clamp(this.targetPitch, MIN_PITCH, MAX_PITCH)
