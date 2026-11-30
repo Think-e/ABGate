@@ -5,6 +5,9 @@ export interface GameEvents {
   'input:keyDown': { code: string }
   'input:keyUp': { code: string }
   'input:keyRepeat': { code: string }
+  'input:mouseDown': { button: number }
+  'input:mouseUp': { button: number }
+  'input:mouseMove': { deltaX: number; deltaY: number; buttons: number }
 }
 
 type StoredHandler = (payload: never) => void

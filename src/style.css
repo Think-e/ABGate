@@ -1,0 +1,10 @@
+/* The renderer canvas is sized to the window, so nothing may add space around it. */
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+}

@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 
+/**
+ * Owns the scene, camera, renderer, and frame update loop for the application.
+ */
 export class Engine {
   private static instance: Engine | null = null
 
@@ -7,9 +10,10 @@ export class Engine {
   private readonly camera: THREE.PerspectiveCamera
   private readonly renderer: THREE.WebGLRenderer
   private readonly timer: THREE.Timer
-  private readonly updateCallbacks: Array<(deltaTime: number) => void> = []
+  private readonly updateCallbacks = new Set<(deltaTime: number) => void>()
   private isRunning = false
 
+  /** Initialize the renderer and create the scene and camera. */
   private constructor() {
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000)
@@ -31,6 +35,10 @@ export class Engine {
     })
   }
 
+  /**
+   * Get the shared engine instance, creating it on first access.
+   * @returns The application engine.
+   */
   static getInstance(): Engine {
     if (!Engine.instance) {
       Engine.instance = new Engine()
@@ -39,6 +47,7 @@ export class Engine {
     return Engine.instance
   }
 
+  /** Start the animation loop if it is not already running. */
   start(): void {
     if (this.isRunning) {
       return
@@ -49,26 +58,36 @@ export class Engine {
     this.animate()
   }
 
+  /** Get the scene rendered by this engine. */
   getScene(): THREE.Scene {
     return this.scene
   }
 
+  /** Get the perspective camera used for rendering. */
   getCamera(): THREE.PerspectiveCamera {
     return this.camera
   }
 
+  /** Get the WebGL renderer owned by this engine. */
   getRenderer(): THREE.WebGLRenderer {
     return this.renderer
   }
 
-  onUpdate(callback: (deltaTime: number) => void): void {
-    this.updateCallbacks.push(callback)
+  /**
+   * Subscribe to each frame update.
+   * @param callback Called with the elapsed time in seconds since the previous frame.
+   * @returns A function that unsubscribes this callback.
+   */
+  onUpdate(callback: (deltaTime: number) => void): () => void {
+    this.updateCallbacks.add(callback)
+    return () => this.updateCallbacks.delete(callback)
   }
 
+  /** Advance the timer, notify update subscribers, render, and schedule the next frame. */
   private animate(timestamp?: number): void {
     this.timer.update(timestamp)
     const deltaTime = this.timer.getDelta()
-    for (const callback of this.updateCallbacks) {
+    for (const callback of [...this.updateCallbacks]) {
       callback(deltaTime)
     }
 

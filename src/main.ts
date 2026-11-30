@@ -1,3 +1,4 @@
+import './style.css'
 import * as THREE from 'three'
 import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
@@ -20,12 +21,6 @@ scene.add(directionalLight)
 const gridHelper = new THREE.GridHelper(10, 10)
 scene.add(gridHelper)
 
-const playerRef: { current?: Player } = {}
-const spawnPosition = new THREE.Vector3(0, 1, 0)
-const cameraController = new ThirdPersonCamera(engine, camera, {
-  get position() {
-    return playerRef.current?.position ?? spawnPosition
-  },
-})
-playerRef.current = new Player(engine, cameraController)
+const player = new Player(engine)
+new ThirdPersonCamera(engine, camera, player)
 engine.start()
