@@ -1,0 +1,65 @@
+import * as THREE from 'three'
+import type { Engine } from '../../src/core/Engine'
+
+// The engine's fixed step.
+const FIXED_DT = 1 / 60
+type FrameCallback = (deltaTime: number) => void
+
+/**
+ * Loop stand-in for entity tests: a real scene plus fixed and frame updates
+ * that advance only when told to, in the order the engine runs them.
+ */
+export class FakeLoopHost {
+  private readonly scene = new THREE.Scene()
+  private readonly fixedCallbacks = new Set<FrameCallback>()
+  private readonly frameCallbacks = new Set<FrameCallback>()
+  private fixedAccumulator = 0
+
+  /** Number of fixed and frame subscriptions still active. */
+  get subscriberCount(): number {
+    return this.fixedCallbacks.size + this.frameCallbacks.size
+  }
+
+  /** Fraction of the next fixed step pending, mirroring Engine.fixedAlpha. */
+  get fixedAlpha(): number {
+    return this.fixedAccumulator / FIXED_DT
+  }
+
+  getScene(): THREE.Scene {
+    return this.scene
+  }
+
+  onFixedUpdate(callback: FrameCallback): () => void {
+    this.fixedCallbacks.add(callback)
+    return () => {
+      this.fixedCallbacks.delete(callback)
+    }
+  }
+
+  onUpdate(callback: FrameCallback): () => void {
+    this.frameCallbacks.add(callback)
+    return () => {
+      this.frameCallbacks.delete(callback)
+    }
+  }
+
+  /** Run `seconds` of fixed steps, then render one frame with `alpha` of the next step pending. */
+  step(seconds: number, alpha = 0): void {
+    const steps = Math.round(seconds / FIXED_DT)
+    for (let i = 0; i < steps; i++) {
+      for (const callback of this.fixedCallbacks) callback(FIXED_DT)
+    }
+    this.render(alpha)
+  }
+
+  /** Render one frame with `alpha` of the next fixed step pending; simulates nothing. */
+  render(alpha = 0): void {
+    this.fixedAccumulator = alpha * FIXED_DT
+    for (const callback of this.frameCallbacks) callback(0)
+  }
+
+  /** Pass this host wherever an entity asks for the engine. */
+  asEngine(): Engine {
+    return this as unknown as Engine
+  }
+}

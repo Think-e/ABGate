@@ -1,0 +1,266 @@
+// @vitest-environment happy-dom
+import * as THREE from 'three'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { eventBus } from '../../src/core/EventSystem'
+import { input, MouseButton } from '../../src/core/InputManager'
+import { Player } from '../../src/entities/Player'
+import { PhysicsWorld } from '../../src/systems/Physics'
+import { FakeLoopHost } from '../helpers/FakeLoopHost'
+import { mouse, press, release } from '../helpers/inputEvents'
+
+const STEP = 1 / 60
+// Radians of view angle per pixel of right-drag, matching the player's sensitivity.
+const MOUSE_SENSITIVITY = 0.005
+// The player's rest height on ground with its top at y = 0, and roughly the
+// height a jump reaches from there.
+const REST_HEIGHT = 1.15
+const JUMP_APEX = 2.29
+
+const GROUND = { center: new THREE.Vector3(0, -5, 0), size: new THREE.Vector3(50, 10, 50) }
+// Ground that ends 1.5 m ahead of the spawn point.
+const LEDGE = { center: new THREE.Vector3(0, -0.5, 1.5), size: new THREE.Vector3(4, 1, 5) }
+
+let host: FakeLoopHost
+let player: Player
+
+/** Spawn the player on a world made of the given solids, and let it settle. */
+function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }>): void {
+  const physics = new PhysicsWorld()
+  for (const solid of solids) {
+    physics.addStaticBox(solid.center, solid.size)
+  }
+  player = new Player(host.asEngine(), physics)
+  player.spawn()
+  host.step(0.5)
+}
+
+/** Press jump for the step it takes effect on, then release it. */
+function jump(): void {
+  press('Space')
+  host.step(STEP)
+  release('Space')
+}
+
+/** Highest rendered height the player reaches over the next `seconds`. */
+function peakHeight(seconds: number): number {
+  let peak = 0
+  for (let step = 0; step < Math.round(seconds / STEP); step++) {
+    host.step(STEP)
+    peak = Math.max(peak, player.position.y)
+  }
+  return peak
+}
+
+/** Hold the forward key until the ground disappears under the player. */
+function walkOffLedge(): void {
+  press('KeyW')
+  let steps = 0
+  while (player.grounded && steps++ < 300) {
+    host.step(STEP)
+  }
+  expect(player.grounded).toBe(false)
+}
+
+function expectPosition(x: number, y: number, z: number): void {
+  expect(player.position.x).toBeCloseTo(x, 3)
+  expect(player.position.y).toBeCloseTo(y, 3)
+  expect(player.position.z).toBeCloseTo(z, 3)
+}
+
+beforeEach(() => {
+  input.init(document.createElement('canvas'))
+  host = new FakeLoopHost()
+  spawnOn(GROUND)
+})
+
+afterEach(() => {
+  player.dispose()
+  input.dispose()
+})
+
+describe('Player', () => {
+  it('spawns at rest on the ground', () => {
+    expect(player.grounded).toBe(true)
+    expectPosition(0, REST_HEIGHT, 0)
+  })
+
+  it('spawn() returns to the spawn point and announces it', () => {
+    const announced: THREE.Vector3[] = []
+    const unsubscribe = eventBus.on('player:spawn', ({ position }) =>
+      announced.push(position.clone()),
+    )
+    jump()
+    host.step(0.1)
+    expect(player.position.y).toBeGreaterThan(REST_HEIGHT)
+
+    player.spawn()
+
+    unsubscribe()
+    expect(announced).toEqual([new THREE.Vector3(0, REST_HEIGHT, 0)])
+    host.step(STEP)
+    expect(player.grounded).toBe(true)
+    expectPosition(0, REST_HEIGHT, 0)
+  })
+
+  it('walks forward at the move speed without leaving the ground', () => {
+    press('KeyW')
+    host.step(1.5) // reaches full speed
+    const startZ = player.position.z
+    host.step(0.5)
+
+    expect(startZ - player.position.z).toBeCloseTo(2.5, 3)
+    expectPosition(0, REST_HEIGHT, startZ - 2.5)
+    expect(player.grounded).toBe(true)
+  })
+
+  it('moves diagonally at the same speed', () => {
+    press('KeyW')
+    press('KeyD')
+    host.step(1.5)
+    const start = player.position.clone()
+    host.step(0.5)
+
+    const dx = player.position.x - start.x
+    const dz = start.z - player.position.z
+    expect(Math.hypot(dx, dz)).toBeCloseTo(2.5, 3)
+    expect(dx).toBeCloseTo(dz, 3)
+  })
+
+  it('walks in the direction it faces', () => {
+    // A quarter turn to the right makes the player face +X.
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: Math.PI / 2 / MOUSE_SENSITIVITY }) // right-drag
+    host.step(2)
+    expect(player.facingYaw).toBeCloseTo(-Math.PI / 2, 3)
+
+    press('KeyW')
+    host.step(1.5)
+    const start = player.position.clone()
+    host.step(0.5)
+
+    expect(player.position.x - start.x).toBeCloseTo(2.5, 3)
+    expect(Math.abs(player.position.z - start.z)).toBeLessThan(0.01)
+  })
+
+  it('turns the view only while the right mouse button is held', () => {
+    mouse('mousedown', { button: MouseButton.Left, clientX: 0 })
+    mouse('mousemove', { clientX: 100 }) // left-drag
+    host.step(2)
+    expect(player.facingYaw).toBeCloseTo(0, 3)
+
+    mouse('mouseup', { button: MouseButton.Left, clientX: 100 })
+    mouse('mousemove', { clientX: 200 }) // no button
+    host.step(2)
+    expect(player.facingYaw).toBeCloseTo(0, 3)
+
+    mouse('mousedown', { button: MouseButton.Right, clientX: 200 })
+    mouse('mousemove', { clientX: 300 }) // right-drag by 100 px
+    host.step(2)
+    expect(player.facingYaw).toBeCloseTo(-100 * MOUSE_SENSITIVITY, 3)
+  })
+
+  it('clamps the view pitch', () => {
+    mouse('mousedown', { button: MouseButton.Right })
+    mouse('mousemove', { clientY: -1000 })
+    host.step(2)
+    expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-30), 3)
+
+    mouse('mousemove', { clientY: 3000 })
+    host.step(2)
+    expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(60), 3)
+  })
+
+  it('jumps off the ground and lands back on it', () => {
+    jump()
+    expect(player.grounded).toBe(false)
+
+    expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
+
+    expect(player.grounded).toBe(true)
+    expectPosition(0, REST_HEIGHT, 0)
+  })
+
+  it('does not jump again in mid-air', () => {
+    jump()
+    host.step(0.2)
+    expect(player.position.y).toBeGreaterThan(REST_HEIGHT)
+
+    jump()
+
+    expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
+    expect(player.grounded).toBe(true)
+  })
+
+  it('jumps on landing when the press came just before it', () => {
+    jump()
+    host.step(36 * STEP) // still 3 steps from the ground
+    press('Space')
+
+    host.step(6 * STEP) // lands, and the buffered jump fires
+
+    expect(player.grounded).toBe(false)
+    expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
+  })
+
+  it('ignores a jump pressed long before landing', () => {
+    jump()
+    host.step(20 * STEP) // near the apex
+    press('Space')
+    release('Space')
+
+    host.step(0.5) // lands long after the press expired
+
+    expect(player.grounded).toBe(true)
+    expectPosition(0, REST_HEIGHT, 0)
+  })
+
+  it('renders between the last two simulation states', () => {
+    press('Space')
+    host.step(STEP) // the jump's first step, rendered at alpha 0
+    expect(player.position.y).toBeCloseTo(REST_HEIGHT, 3)
+
+    host.render(0.5)
+    const midway = player.position.y
+    host.render(1) // the latest simulation state
+    expect(midway).toBeCloseTo((REST_HEIGHT + player.position.y) / 2, 5)
+  })
+
+  it('dispose() unsubscribes from the loop and removes its model', () => {
+    expect(host.subscriberCount).toBe(2)
+
+    player.dispose()
+    player.dispose()
+
+    expect(host.subscriberCount).toBe(0)
+    expect(host.getScene().children).toHaveLength(0)
+  })
+
+  describe('after walking off a ledge', () => {
+    beforeEach(() => {
+      player.dispose()
+      spawnOn(LEDGE)
+    })
+
+    it('still jumps shortly after leaving the ground', () => {
+      walkOffLedge()
+
+      jump()
+      host.step(0.1)
+
+      expect(player.grounded).toBe(false)
+      expect(player.position.y).toBeGreaterThan(REST_HEIGHT)
+    })
+
+    it('no longer jumps once it has been falling for a while', () => {
+      walkOffLedge()
+      host.step(0.2)
+      const before = player.position.y
+
+      jump()
+      host.step(0.1)
+
+      expect(player.grounded).toBe(false)
+      expect(player.position.y).toBeLessThan(before)
+    })
+  })
+})
