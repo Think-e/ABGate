@@ -2,65 +2,98 @@ import * as THREE from 'three'
 
 const FIXED_DT = 1 / 60
 const MAX_FIXED_STEPS = 5
+const MAX_PIXEL_RATIO = 2
+
+type FrameCallback = (deltaTime: number) => void
 
 /**
  * Owns the scene, camera, renderer, and frame update loop for the application.
  */
 export class Engine {
-  private static instance: Engine | null = null
-
   private readonly scene: THREE.Scene
   private readonly camera: THREE.PerspectiveCamera
   private readonly renderer: THREE.WebGLRenderer
   private readonly timer: THREE.Timer
-  private readonly updateCallbacks = new Set<(deltaTime: number) => void>()
-  private readonly fixedUpdateCallbacks = new Set<(deltaTime: number) => void>()
+  private readonly handleResize = (): void => {
+    this.camera.aspect = window.innerWidth / window.innerHeight
+    this.camera.updateProjectionMatrix()
+    // Re-apply so a window dragged onto a display with a different density stays sharp.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+  }
+  private readonly updateCallbacks = new Set<FrameCallback>()
+  private readonly fixedUpdateCallbacks = new Set<FrameCallback>()
+  // Iteration snapshots, rebuilt when subscriptions change so the loop reads a
+  // stable array instead of copying the sets on every frame.
+  private updateSnapshot: FrameCallback[] = []
+  private fixedUpdateSnapshot: FrameCallback[] = []
   private fixedAccumulator = 0
+  private frameRequestId: number | null = null
   private isRunning = false
+  private isDisposed = false
 
   /** Initialize the renderer and create the scene and camera. */
-  private constructor() {
+  constructor() {
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000)
-    this.camera.position.set(0, 2, 5)
-    this.camera.lookAt(0, 0, 0)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.setSize(window.innerWidth, window.innerHeight)
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
     document.body.appendChild(this.renderer.domElement)
 
     this.timer = new THREE.Timer()
     this.timer.connect(document)
 
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight
-      this.camera.updateProjectionMatrix()
-      this.renderer.setSize(window.innerWidth, window.innerHeight)
-    })
+    window.addEventListener('resize', this.handleResize)
   }
 
-  /**
-   * Get the shared engine instance, creating it on first access.
-   * @returns The application engine.
-   */
-  static getInstance(): Engine {
-    if (!Engine.instance) {
-      Engine.instance = new Engine()
-    }
-
-    return Engine.instance
-  }
-
-  /** Start the animation loop if it is not already running. */
+  /** Start the animation loop if it is not already running or disposed. */
   start(): void {
-    if (this.isRunning) {
+    if (this.isRunning || this.isDisposed) {
       return
     }
 
     this.isRunning = true
     this.timer.update()
     this.animate()
+  }
+
+  /** Stop the animation loop and drop any pending simulation time. */
+  stop(): void {
+    if (!this.isRunning) {
+      return
+    }
+
+    this.isRunning = false
+    if (this.frameRequestId !== null) {
+      cancelAnimationFrame(this.frameRequestId)
+      this.frameRequestId = null
+    }
+    this.fixedAccumulator = 0
+  }
+
+  /**
+   * Stop the loop and release the renderer, resize listener, timer, and all
+   * subscriptions. A disposed engine cannot be restarted; construct a new one instead.
+   */
+  dispose(): void {
+    if (this.isDisposed) {
+      return
+    }
+
+    this.stop()
+    window.removeEventListener('resize', this.handleResize)
+    this.timer.dispose()
+    this.renderer.dispose()
+    // Ask the browser to reclaim the WebGL context instead of waiting for GC.
+    this.renderer.forceContextLoss()
+    this.renderer.domElement.remove()
+    this.updateCallbacks.clear()
+    this.fixedUpdateCallbacks.clear()
+    this.updateSnapshot = []
+    this.fixedUpdateSnapshot = []
+    this.isDisposed = true
   }
 
   /** Get the scene rendered by this engine. */
@@ -79,13 +112,25 @@ export class Engine {
   }
 
   /**
+   * Fraction of the next fixed step accumulated but not yet simulated, in [0, 1).
+   * Blend the last two simulation states with it to keep motion smooth between steps.
+   */
+  get fixedAlpha(): number {
+    return this.fixedAccumulator / FIXED_DT
+  }
+
+  /**
    * Subscribe to each frame update.
    * @param callback Called with the elapsed time in seconds since the previous frame.
    * @returns A function that unsubscribes this callback.
    */
-  onUpdate(callback: (deltaTime: number) => void): () => void {
+  onUpdate(callback: FrameCallback): () => void {
     this.updateCallbacks.add(callback)
-    return () => this.updateCallbacks.delete(callback)
+    this.updateSnapshot = [...this.updateCallbacks]
+    return () => {
+      this.updateCallbacks.delete(callback)
+      this.updateSnapshot = [...this.updateCallbacks]
+    }
   }
 
   /**
@@ -94,13 +139,29 @@ export class Engine {
    * @param callback Called with the fixed step length in seconds.
    * @returns A function that unsubscribes this callback.
    */
-  onFixedUpdate(callback: (deltaTime: number) => void): () => void {
+  onFixedUpdate(callback: FrameCallback): () => void {
     this.fixedUpdateCallbacks.add(callback)
-    return () => this.fixedUpdateCallbacks.delete(callback)
+    this.fixedUpdateSnapshot = [...this.fixedUpdateCallbacks]
+    return () => {
+      this.fixedUpdateCallbacks.delete(callback)
+      this.fixedUpdateSnapshot = [...this.fixedUpdateCallbacks]
+    }
   }
 
-  /** Advance the timer, run fixed and per-frame updates, render, and schedule the next frame. */
+  /**
+   * Advance the timer, run fixed and per-frame updates, render, and schedule the next frame.
+   *
+   * The next frame is scheduled before any work runs, and every callback and
+   * render call is error-isolated, so a failing subscriber can never terminate
+   * the loop; only stop() can break the chain.
+   */
   private animate(timestamp?: number): void {
+    if (!this.isRunning) {
+      return
+    }
+
+    this.frameRequestId = requestAnimationFrame((nextTimestamp) => this.animate(nextTimestamp))
+
     this.timer.update(timestamp)
     const deltaTime = this.timer.getDelta()
 
@@ -109,16 +170,26 @@ export class Engine {
     this.fixedAccumulator = Math.min(this.fixedAccumulator + deltaTime, FIXED_DT * MAX_FIXED_STEPS)
     while (this.fixedAccumulator >= FIXED_DT) {
       this.fixedAccumulator -= FIXED_DT
-      for (const callback of [...this.fixedUpdateCallbacks]) {
-        callback(FIXED_DT)
+      this.runCallbacks(this.fixedUpdateSnapshot, FIXED_DT)
+    }
+
+    this.runCallbacks(this.updateSnapshot, deltaTime)
+
+    try {
+      this.renderer.render(this.scene, this.camera)
+    } catch (error) {
+      console.error('Error rendering frame:', error)
+    }
+  }
+
+  /** Invoke each subscriber once, isolating a failure so the rest still run. */
+  private runCallbacks(callbacks: FrameCallback[], deltaTime: number): void {
+    for (const callback of callbacks) {
+      try {
+        callback(deltaTime)
+      } catch (error) {
+        console.error('Error in update callback:', error)
       }
     }
-
-    for (const callback of [...this.updateCallbacks]) {
-      callback(deltaTime)
-    }
-
-    this.renderer.render(this.scene, this.camera)
-    requestAnimationFrame((nextTimestamp) => this.animate(nextTimestamp))
   }
 }

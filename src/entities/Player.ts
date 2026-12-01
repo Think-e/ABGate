@@ -1,51 +1,118 @@
 import * as THREE from 'three'
 import { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
-import { buttonNames, input } from '../core/InputManager'
+import { input, isActionKey, MouseButton } from '../core/InputManager'
 import type { PhysicsWorld } from '../systems/Physics'
 
+// Tuning constants, grouped by the concern they shape.
+
+// Horizontal movement.
+// Target walking speed, in world units per second.
 const MOVE_SPEED = 5
+// How fast velocity approaches the input direction, as exponential damping.
 const MOVEMENT_SMOOTHING = 8
-const ROTATION_SMOOTHING = 8
+
+// View angles, driven by the mouse and followed by the third person camera.
+// Radians of view angle per pixel of right-drag movement.
 const MOUSE_SENSITIVITY = 0.005
+// How fast yaw and pitch damp toward the mouse-driven targets.
+const VIEW_SMOOTHING = 8
+// Initial view pitch: looking down along the camera's default orbit (3 up over 6 back).
+const INITIAL_PITCH = Math.atan2(3, 6)
+// How far the view can tilt: negative looks up, positive looks down, in radians.
+const MIN_PITCH = THREE.MathUtils.degToRad(-30)
+const MAX_PITCH = THREE.MathUtils.degToRad(60)
+
+// Gravity and jumping.
+// Downward acceleration, in world units per second squared.
 const GRAVITY = 20
+// Fall speed cap, in world units per second.
 const TERMINAL_FALL_SPEED = 30
+// Upward launch speed of a jump, in world units per second.
 const JUMP_SPEED = 6.6
+// Window after a jump press, in seconds, in which landing still triggers it.
 const JUMP_BUFFER_TIME = 0.12
+// Window after leaving ground, in seconds, in which a jump is still allowed.
 const COYOTE_TIME = 0.1
+
+// Spawn point and collision shape.
+// World position the player occupies on spawn.
 const SPAWN_POSITION = new THREE.Vector3(0, 1.15, 0)
 // Matches the visible capsule (r=0.5, total height 2.2).
 const CHARACTER_HALF_EXTENTS = new THREE.Vector3(0.5, 1.1, 0.5)
 
 /**
  * Player placeholder with smoothed movement, gravity, and jumping, simulated at
- * the engine's fixed step against the static collision world.
+ * the engine's fixed step against the static collision world. Also owns the
+ * view angles (facing yaw and view pitch) that the third person camera follows.
  */
 export class Player {
+  // The engine loops and collision world the player runs against, and the
+  // visible model it owns.
+  private readonly engine: Engine
   private readonly physics: PhysicsWorld
+  // The model's transform is the blended render state, written by the
+  // constructor, spawn(), and syncRender() only; the simulation never touches it.
   private readonly model: THREE.Mesh
+
+  // Simulation state: linear motion (velocity in world units per second,
+  // position in world units).
   private readonly velocity = new THREE.Vector3()
+  // The authoritative position (center of the collision box) and its value
+  // before the latest fixed step; syncRender() blends between the two.
+  private readonly simPosition = SPAWN_POSITION.clone()
+  private readonly previousSimPosition = SPAWN_POSITION.clone()
+
+  // Simulation state: view angles in radians, where yaw 0 looks down -Z and
+  // positive pitch looks down from above.
+  private currentYaw = 0
+  // currentYaw before the latest fixed step, saved for blending.
+  private previousYaw = 0
+  // The facing requested through mouse input; currentYaw damps toward it.
+  private targetYaw = 0
+  private currentPitch = INITIAL_PITCH
+  // currentPitch before the latest fixed step, saved for blending.
+  private previousPitch = INITIAL_PITCH
+  // The pitch requested through mouse input; currentPitch damps toward it.
+  private targetPitch = INITIAL_PITCH
+
+  // Simulation state: ground contact and jump timing, timed in seconds.
+  // Whether the latest fixed step found ground under the character.
+  private isGrounded = false
+  // Time since the last grounded step. Allows a late jump (coyote time), which
+  // then pushes the value past the window so it cannot be used twice.
+  private timeSinceGrounded = 0
+  // Time left on the latest jump press, so a press slightly before landing
+  // still counts (jump buffering).
+  private jumpBufferTimer = 0
+
+  // Reusable vectors, so the simulation does not allocate per step.
+  // Overwritten every step: unit vectors along the current facing.
   private readonly forward = new THREE.Vector3()
   private readonly right = new THREE.Vector3()
+  // Overwritten every step: the horizontal velocity the input asks for, before
+  // smoothing.
   private readonly targetVelocity = new THREE.Vector3()
+  // Constant up axis, used to derive `right` from `forward`.
   private readonly worldUp = new THREE.Vector3(0, 1, 0)
-  private currentYaw = 0
-  private targetYaw = 0
-  private isGrounded = false
-  private timeSinceGrounded = 0
-  private jumpBufferTimer = 0
-  private isDisposed = false
+
+  // Functions that remove this player's input and loop subscriptions.
   private readonly unsubscribeJump: () => void
   private readonly unsubscribeMouseMove: () => void
   private readonly unsubscribeFixedUpdate: () => void
   private readonly unsubscribeUpdate: () => void
 
+  // Set by dispose(); the loop callbacks check it in case one is still queued
+  // for the current frame.
+  private isDisposed = false
+
   /**
-   * Create the player, add its placeholder model to the scene, and emit its spawn position.
+   * Create the player and add its placeholder model to the scene.
    * @param engine The engine providing the scene, fixed-step loop, and update loop.
    * @param physics The collision world the player is simulated against.
    */
   constructor(engine: Engine, physics: PhysicsWorld) {
+    this.engine = engine
     this.physics = physics
 
     const geometry = new THREE.CapsuleGeometry(0.5, 1.2)
@@ -54,21 +121,40 @@ export class Player {
     this.model.position.copy(SPAWN_POSITION)
     engine.getScene().add(this.model)
 
-    this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, buttons }) => {
-      if ((buttons & (1 << buttonNames.indexOf('right'))) !== 0) {
-        this.targetYaw -= deltaX * MOUSE_SENSITIVITY
-      }
+    this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
+      if (!input.isButtonDown(MouseButton.Right)) return
+
+      this.targetYaw -= deltaX * MOUSE_SENSITIVITY
+      this.targetPitch = THREE.MathUtils.clamp(
+        this.targetPitch + deltaY * MOUSE_SENSITIVITY,
+        MIN_PITCH,
+        MAX_PITCH,
+      )
     })
 
     this.unsubscribeJump = eventBus.on('input:keyDown', ({ code }) => {
-      if (code === 'Space') {
+      if (isActionKey(code, 'jump')) {
         this.jumpBufferTimer = JUMP_BUFFER_TIME
       }
     })
 
-    eventBus.emit('player:spawn', { position: this.model.position.clone() })
     this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
-    this.unsubscribeUpdate = engine.onUpdate(() => this.syncFacing())
+    this.unsubscribeUpdate = engine.onUpdate(() => this.syncRender())
+  }
+
+  /**
+   * Place the player at the spawn point, reset its velocity, and announce the position.
+   * Call after all systems are wired up, so `player:spawn` listeners exist.
+   */
+  spawn(): void {
+    if (this.isDisposed) return
+
+    // Reset the history too, so blending cannot streak across the teleport.
+    this.simPosition.copy(SPAWN_POSITION)
+    this.previousSimPosition.copy(SPAWN_POSITION)
+    this.model.position.copy(SPAWN_POSITION)
+    this.velocity.set(0, 0, 0)
+    eventBus.emit('player:spawn', { position: this.model.position.clone() })
   }
 
   /** Unsubscribe from input and loops, remove the model, and release its GPU resources. */
@@ -104,9 +190,14 @@ export class Player {
     return this.model.quaternion
   }
 
-  /** Current smoothed horizontal orientation in radians. */
+  /** Horizontal orientation blended for the current render frame, in radians. */
   get facingYaw(): number {
-    return this.currentYaw
+    return THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, this.engine.fixedAlpha)
+  }
+
+  /** Vertical view angle blended for the current render frame, in radians. */
+  get viewPitch(): number {
+    return THREE.MathUtils.lerp(this.previousPitch, this.currentPitch, this.engine.fixedAlpha)
   }
 
   /** Whether the last simulation step found ground under the player's feet. */
@@ -121,6 +212,10 @@ export class Player {
   private fixedUpdate(deltaTime: number): void {
     if (this.isDisposed) return
 
+    // Remember the last state so rendering can blend toward the new one below.
+    this.previousSimPosition.copy(this.simPosition)
+    this.previousYaw = this.currentYaw
+    this.previousPitch = this.currentPitch
     this.timeSinceGrounded += deltaTime
     if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer -= deltaTime
@@ -131,17 +226,23 @@ export class Player {
     this.currentYaw = THREE.MathUtils.damp(
       this.currentYaw,
       this.targetYaw,
-      ROTATION_SMOOTHING,
+      VIEW_SMOOTHING,
+      deltaTime,
+    )
+    this.currentPitch = THREE.MathUtils.damp(
+      this.currentPitch,
+      this.targetPitch,
+      VIEW_SMOOTHING,
       deltaTime,
     )
     this.forward.set(-Math.sin(this.currentYaw), 0, -Math.cos(this.currentYaw))
     this.right.crossVectors(this.forward, this.worldUp).normalize()
 
     this.targetVelocity.set(0, 0, 0)
-    if (input.isPressed('KeyW')) this.targetVelocity.add(this.forward)
-    if (input.isPressed('KeyS')) this.targetVelocity.sub(this.forward)
-    if (input.isPressed('KeyD')) this.targetVelocity.add(this.right)
-    if (input.isPressed('KeyA')) this.targetVelocity.sub(this.right)
+    if (input.isActionPressed('moveForward')) this.targetVelocity.add(this.forward)
+    if (input.isActionPressed('moveBackward')) this.targetVelocity.sub(this.forward)
+    if (input.isActionPressed('moveRight')) this.targetVelocity.add(this.right)
+    if (input.isActionPressed('moveLeft')) this.targetVelocity.sub(this.right)
 
     if (this.targetVelocity.lengthSq() > 0) {
       this.targetVelocity.normalize().multiplyScalar(MOVE_SPEED)
@@ -169,7 +270,7 @@ export class Player {
     }
 
     const contact = this.physics.moveCharacter(
-      this.model.position,
+      this.simPosition,
       this.velocity,
       deltaTime,
       CHARACTER_HALF_EXTENTS,
@@ -180,10 +281,12 @@ export class Player {
     this.isGrounded = contact.grounded
   }
 
-  /** Apply the simulated facing to the model once per rendered frame. */
-  private syncFacing(): void {
+  /** Blend the last two simulation states into the mesh once per rendered frame. */
+  private syncRender(): void {
     if (this.isDisposed) return
 
-    this.model.rotation.y = this.currentYaw
+    const alpha = this.engine.fixedAlpha
+    this.model.position.lerpVectors(this.previousSimPosition, this.simPosition, alpha)
+    this.model.rotation.y = THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, alpha)
   }
 }

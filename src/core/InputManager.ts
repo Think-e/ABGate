@@ -1,16 +1,51 @@
 import { eventBus } from './EventSystem'
 
-export const buttonNames = ['left', 'right', 'wheel', 'back', 'forward']
+// Logical actions mapped to the physical KeyboardEvent.codes that trigger
+// them; rebinding a control means editing this table.
+export const ACTIONS = {
+  moveForward: ['KeyW', 'ArrowUp'],
+  moveBackward: ['KeyS', 'ArrowDown'],
+  moveLeft: ['KeyA', 'ArrowLeft'],
+  moveRight: ['KeyD', 'ArrowRight'],
+  jump: ['Space'],
+} as const
+
+export type ActionName = keyof typeof ACTIONS
+
+/** Check whether a KeyboardEvent.code belongs to an action. */
+export function isActionKey(code: string, action: ActionName): boolean {
+  return (ACTIONS[action] as readonly string[]).includes(code)
+}
+
+/**
+ * MouseEvent.button values: which single button an event is about, matching
+ * the numbers stored by the mousedown and mouseup handlers.
+ */
+export const MouseButton = {
+  Left: 0,
+  Middle: 1,
+  Right: 2,
+  Back: 3,
+  Forward: 4,
+} as const
 
 export class InputManager {
   private readonly pressedKeys = new Set<string>()
   private readonly pressedMouseButtons = new Set<number>()
+  private canvas: HTMLElement | null = null
   private isInitialized = false
   private lastMouseX = 0
   private lastMouseY = 0
   private hasMousePosition = false
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    // Claim plain keys before the browser acts on them: Space and the arrows
+    // would otherwise scroll the page or activate focused UI. Modifier combos
+    // stay native so refresh, devtools, and tab shortcuts keep working.
+    if (!this.isBrowserShortcut(event)) {
+      event.preventDefault()
+    }
+
     if (event.repeat) {
       eventBus.emit('input:keyRepeat', { code: event.code })
       return
@@ -21,6 +56,12 @@ export class InputManager {
   }
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    // Space activates a focused button on keyup, so the default needs blocking
+    // here as well.
+    if (!this.isBrowserShortcut(event)) {
+      event.preventDefault()
+    }
+
     if (!this.pressedKeys.delete(event.code)) {
       return
     }
@@ -44,7 +85,9 @@ export class InputManager {
   }
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
-    if (this.pressedMouseButtons.has(event.button)) return
+    if (this.pressedMouseButtons.has(event.button)) {
+      return
+    }
 
     this.pressedMouseButtons.add(event.button)
     this.updateMousePosition(event)
@@ -52,7 +95,9 @@ export class InputManager {
   }
 
   private readonly handleMouseUp = (event: MouseEvent): void => {
-    if (!this.pressedMouseButtons.delete(event.button)) return
+    if (!this.pressedMouseButtons.delete(event.button)) {
+      return
+    }
 
     this.updateMousePosition(event)
     eventBus.emit('input:mouseUp', { button: event.button })
@@ -63,13 +108,19 @@ export class InputManager {
     const deltaY = this.hasMousePosition ? event.clientY - this.lastMouseY : 0
     this.updateMousePosition(event)
 
-    const buttons = event.buttons
-
-    eventBus.emit('input:mouseMove', { deltaX, deltaY, buttons })
+    eventBus.emit('input:mouseMove', { deltaX, deltaY })
   }
 
   private readonly handleContextMenu = (event: MouseEvent): void => {
     event.preventDefault()
+  }
+
+  /**
+   * Check whether the key combo belongs to the browser instead of the game.
+   * Ctrl, Cmd, and Alt shortcuts (refresh, tabs, devtools) keep their defaults.
+   */
+  private isBrowserShortcut(event: KeyboardEvent): boolean {
+    return event.ctrlKey || event.metaKey || event.altKey
   }
 
   private updateMousePosition(event: MouseEvent): void {
@@ -79,20 +130,22 @@ export class InputManager {
   }
 
   /**
-   * Attach keyboard, mouse, and window blur listeners.
+   * Attach keyboard and mouse listeners, and block the context menu on the canvas.
+   * @param canvas The renderer canvas whose context menu is suppressed.
    */
-  init(): void {
+  init(canvas: HTMLElement): void {
     if (this.isInitialized) {
       return
     }
 
+    this.canvas = canvas
     window.addEventListener('keydown', this.handleKeyDown)
     window.addEventListener('keyup', this.handleKeyUp)
     window.addEventListener('blur', this.handleBlur)
     window.addEventListener('mousedown', this.handleMouseDown)
     window.addEventListener('mouseup', this.handleMouseUp)
     window.addEventListener('mousemove', this.handleMouseMove)
-    window.addEventListener('contextmenu', this.handleContextMenu)
+    canvas.addEventListener('contextmenu', this.handleContextMenu)
     this.isInitialized = true
   }
 
@@ -102,6 +155,22 @@ export class InputManager {
    */
   isPressed(code: string): boolean {
     return this.pressedKeys.has(code)
+  }
+
+  /**
+   * Check whether any key bound to a logical action is currently pressed.
+   * @param action An entry of the ACTIONS table.
+   */
+  isActionPressed(action: ActionName): boolean {
+    return ACTIONS[action].some((code) => this.pressedKeys.has(code))
+  }
+
+  /**
+   * Check whether a mouse button is currently held.
+   * @param button A value from the MouseButton table.
+   */
+  isButtonDown(button: number): boolean {
+    return this.pressedMouseButtons.has(button)
   }
 
   /**
@@ -115,7 +184,8 @@ export class InputManager {
       window.removeEventListener('mousedown', this.handleMouseDown)
       window.removeEventListener('mouseup', this.handleMouseUp)
       window.removeEventListener('mousemove', this.handleMouseMove)
-      window.removeEventListener('contextmenu', this.handleContextMenu)
+      this.canvas?.removeEventListener('contextmenu', this.handleContextMenu)
+      this.canvas = null
       this.isInitialized = false
     }
 

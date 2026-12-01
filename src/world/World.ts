@@ -16,11 +16,19 @@ const PLATFORM = { center: new THREE.Vector3(-6, 0.5, -6), size: new THREE.Vecto
 
 /**
  * Builds the static level: sky, lights, ground, and test obstacles. Every
- * visible solid registers a matching physics collider.
+ * visible solid registers a matching physics collider. dispose() removes the
+ * level from the scene and releases its GPU resources; the colliders stay
+ * registered in the physics world.
  */
 export class World {
   private readonly scene: THREE.Scene
   private readonly physics: PhysicsWorld
+  private readonly solids: THREE.Mesh[] = []
+  private readonly lights: THREE.Light[] = []
+  private readonly grid: THREE.GridHelper
+  // Shared per-color materials, so same-colored solids reference one instance.
+  private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
+  private isDisposed = false
 
   /**
    * Populate the scene with lights and static solids, and register their colliders.
@@ -33,21 +41,61 @@ export class World {
 
     scene.background = new THREE.Color(SKY_COLOR)
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.4))
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.4)
     const directionalLight = new THREE.DirectionalLight(0xffffff, 1)
     directionalLight.position.set(5, 10, 7)
-    scene.add(directionalLight)
+    scene.add(ambientLight, directionalLight)
+    this.lights.push(ambientLight, directionalLight)
 
-    // Raised a hair above the ground's top face so the lines do not z-fight with it.
-    const gridHelper = new THREE.GridHelper(10, 10)
-    gridHelper.position.y = 0.01
-    scene.add(gridHelper)
+    // One-meter cells across the whole 50 m ground, raised a hair above the
+    // ground's top face so the lines do not z-fight with it.
+    this.grid = new THREE.GridHelper(50, 50)
+    this.grid.position.y = 0.01
+    scene.add(this.grid)
 
     this.addSolid(GROUND, GROUND_COLOR)
     this.addSolid(STEP, OBSTACLE_COLOR)
     this.addSolid(BLOCK, OBSTACLE_COLOR)
     this.addSolid(WALL, WALL_COLOR)
     this.addSolid(PLATFORM, OBSTACLE_COLOR)
+  }
+
+  /** Remove the level from the scene, release its GPU resources, and clear the sky. */
+  dispose(): void {
+    if (this.isDisposed) return
+
+    for (const mesh of this.solids) {
+      mesh.removeFromParent()
+      mesh.geometry.dispose()
+    }
+    for (const material of this.materials.values()) {
+      material.dispose()
+    }
+    for (const light of this.lights) {
+      light.removeFromParent()
+    }
+    this.grid.removeFromParent()
+    this.grid.geometry.dispose()
+    const gridMaterial = this.grid.material
+    if (Array.isArray(gridMaterial)) {
+      for (const item of gridMaterial) {
+        item.dispose()
+      }
+    } else {
+      gridMaterial.dispose()
+    }
+    this.scene.background = null
+    this.isDisposed = true
+  }
+
+  /** Return the shared material for a color, creating it on first use. */
+  private material(color: number): THREE.MeshStandardMaterial {
+    let material = this.materials.get(color)
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ color })
+      this.materials.set(color, material)
+    }
+    return material
   }
 
   /** Add a visible box mesh plus its static collider. */
@@ -57,10 +105,11 @@ export class World {
   ): void {
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(solid.size.x, solid.size.y, solid.size.z),
-      new THREE.MeshStandardMaterial({ color }),
+      this.material(color),
     )
     mesh.position.copy(solid.center)
     this.scene.add(mesh)
+    this.solids.push(mesh)
     this.physics.addStaticBox(solid.center, solid.size)
   }
 }

@@ -24,8 +24,6 @@ export interface CharacterMoveResult {
 export interface RaycastHit {
   /** Distance from the ray origin in world units. */
   distance: number
-  /** World position of the hit. */
-  point: THREE.Vector3
 }
 
 type Axis = 'x' | 'y' | 'z'
@@ -141,7 +139,7 @@ export class PhysicsWorld {
       return null
     }
 
-    return { distance: closest, point: origin.clone().addScaledVector(this.rayDirection, closest) }
+    return { distance: closest }
   }
 
   /**
