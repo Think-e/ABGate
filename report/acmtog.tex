@@ -1,0 +1,281 @@
+%%
+%% This is file `acmtog.tex',
+%% generated with the docstrip utility.
+%%
+%% The original source files were:
+%%
+%% samples.dtx  (with options: `all,acmtog')
+%% 
+%% IMPORTANT NOTICE:
+%% 
+%% For the copyright see the source file.
+%% 
+%% Any modified versions of this file must be renamed
+%% with new filenames distinct from acmtog.tex.
+%% 
+%% For distribution of the original source see the terms
+%% for copying and modification in the file samples.dtx.
+%% 
+%% This generated file may be distributed as long as the
+%% original source files, as listed above, are part of the
+%% same distribution. (The sources need not necessarily be
+%% in the same archive or directory.)
+%%
+%%
+%% Commands for TeXCount
+%TC:macro \cite [option:text,text]
+%TC:macro \citep [option:text,text]
+%TC:macro \citet [option:text,text]
+%TC:envir table 0 1
+%TC:envir table* 0 1
+%TC:envir tabular [ignore] word
+%TC:envir displaymath 0 word
+%TC:envir math 0 word
+%TC:envir comment 0 0
+%%
+%% The tagged file should start with the metadata commands.
+% \DocumentMetadata{
+%  pdfversion=2.0,pdfstandard=ua-2,
+%  testphase=latest,
+%  tagging=on,
+%  tagging-setup={math/setup=mathml-SE},
+%  lang = en
+%  }
+%% The first command in your LaTeX source after \MetaData
+%% command.
+%%
+%% For submission and review of your manuscript please change the
+%% command to \documentclass[manuscript, screen, review]{acmart}.
+%%
+%% When submitting camera ready or to TAPS, please change the command
+%% to \documentclass[sigconf]{acmart} or whichever template is required
+%% for your publication.
+%%
+%%
+\documentclass[acmtog,nonacm]{acmart}
+
+\settopmatter{printacmref=false}
+\setcopyright{none}
+%%
+%% \BibTeX command to typeset BibTeX logo in the docs
+\AtBeginDocument{%
+  \providecommand\BibTeX{{%
+    Bib\TeX}}}
+
+%% Rights management information.  This information is sent to you
+%% when you complete the rights form.  These commands have SAMPLE
+%% values in them; it is your responsibility as an author to replace
+%% the commands and values with those provided to you when you
+%% complete the rights form.
+% \setcopyright{acmlicensed}
+% \copyrightyear{2018}
+% \acmYear{2018}
+% \acmDOI{XXXXXXX.XXXXXXX}
+
+%% These commands are for a JOURNAL article.
+% \acmJournal{TOG}
+% \acmVolume{37}
+% \acmNumber{4}
+% \acmArticle{111}
+% \acmMonth{8}
+
+%%
+%% Submission ID.
+%% Use this when submitting an article to a sponsored event. You'll
+%% receive a unique submission ID from the organizers
+%% of the event, and this ID should be used as the parameter to this command.
+%%\acmSubmissionID{123-A56-BU3}
+
+%%
+%% For managing citations, it is recommended to use bibliography
+%% files in BibTeX format.
+%%
+%% You can then either use BibTeX with the ACM-Reference-Format style,
+%% or BibLaTeX with the acmnumeric or acmauthoryear sytles, that include
+%% support for advanced citation of software artefact from the
+%% biblatex-software package, also separately available on CTAN.
+%%
+%% Look at the sample-*-biblatex.tex files for templates showcasing
+%% the biblatex styles.
+%%
+%%
+%% The majority of ACM publications use numbered citations and
+%% references.  The command \citestyle{authoryear} switches to the
+%% "author year" style.
+%%
+%% If you are preparing content for an event
+%% sponsored by ACM SIGGRAPH, you must use the "author year" style of
+%% citations and references.
+\citestyle{acmauthoryear}
+
+%% Left-aligned paragraph columns for the tables.
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\let\newline\\\arraybackslash\hspace{0pt}}p{#1}}
+
+
+%%
+%% end of the preamble, start of the body of the document source.
+\begin{document}
+
+%%
+%% The "title" command has an optional parameter,
+%% allowing the author to define a "short title" to be used in page headers.
+\title{ABGate: A 3D Parkour Game with Freely Editable Scenes}
+
+\subtitle{Midterm Progress Report}
+
+%%
+%% The "author" command and its associated commands are used to define
+%% the authors and their affiliations.
+%% Of note is the shared affiliation of the first two authors, and the
+%% "authornote" and "authornotemark" commands
+%% used to denote shared contribution to the research.
+
+\author{Zhenghao Guan}
+\orcid{0009-0001-3931-5822}
+\affiliation{%
+  \institution{Tsinghua University}
+  \city{Beijing}
+  \country{China}}
+\email{guanzh24@mails.tsinghua.edu.cn}
+
+%%
+%% By default, the full list of authors will be used in the page
+%% headers. Often, this list is too long, and will overlap
+%% other information printed in the page headers. This command allows
+%% the author to define a more concise list
+%% of authors' names for this purpose.
+\renewcommand{\shortauthors}{Guan}
+
+%%
+%% The abstract is a short summary of the work to be presented in the
+%% article.
+\begin{abstract}
+  \emph{ABGate} is an individual interactive-game project: a browser-based 3D parkour game in which the player runs from a start point to a goal, leaps over obstacles, and stays out of sight of patrolling search units, while being free to move, reshape, and deform objects in the level to open up new routes. The game is written in TypeScript on top of Three.js, with the game loop, character controller, and collision system written from scratch. This report presents the goal, the planned technical components and schedule, the completed foundation with a first visual result, and the plan for the remaining work.
+\end{abstract}
+
+%%
+%% This command processes the author and affiliation and title
+%% information and builds the first part of the formatted document.
+\maketitle
+
+\section{Topic and Goal}
+
+\paragraph{Topic.} Interactive Game (Topic 2). \emph{ABGate} is an individual project by Zhenghao Guan (no teammate), written from scratch in TypeScript on top of Three.js, without a game engine or visual programming.
+
+\paragraph{Goal.} A fully playable 3D parkour game made of levels. In each level the player travels from a start point to the goal, leaping over gaps, walls, moving platforms, and hazards while staying out of sight of patrolling guards and searchlights; being spotted returns the player to the last checkpoint. Beyond the parkour, the scene is \emph{freely editable}: the player can pick up, move, throw, resize, and deform objects in the level. Moved objects act as building blocks (stack crates to climb a wall) and deformed objects reshape the level (bend a plank into a ramp), so obstacles can have several player-invented solutions; later levels are harder.
+
+\section{Planned Technical Components}
+
+Table~\ref{tab:components} maps the components to the course grading sheet. Optional items are in priority order. The \emph{planned} items (17 points) form the committed set and the \emph{stretch} items follow only if time remains. Further possible items, at 3 points each, are articulated characters with skinning, fluid or wind, visual effects, gamepad support, and character customization.
+
+\begin{table*}[htbp]
+  \caption{Planned components mapped to the grading sheet of Topic~2. Optional items are in priority order.}
+  \label{tab:components}
+  \small
+  \begin{tabular}{@{}L{0.30\linewidth}lL{0.45\linewidth}l@{}}
+    \toprule
+    Component & Points & Method & Status \\
+    \midrule
+    \multicolumn{4}{@{}l}{\emph{Required (basic)}} \\
+    Scene layout: geometry, textures, materials & basic & Modular level geometry, procedural textures, PBR materials & Planned \\
+    Animations & basic & Hierarchical rig with keyframed idle, run, jump, and land clips & Planned \\
+    Control of the main character & basic & Kinematic controller on a self-written collision world & \textbf{Done} \\
+    Camera motion control (third person) & basic & Orbit camera with raycast occlusion handling & \textbf{Done} \\
+    Start and end interfaces & basic & Title, pause, level-complete, and caught screens & Planned \\
+    Fully functional, playable game & basic & Game-state machine, checkpoints, several levels & Planned \\
+    User manual or instructions & basic & In-game control hints and a README & Planned \\
+    \midrule
+    \multicolumn{4}{@{}l}{\emph{Optional (priority order)}} \\
+    Collision handling & 3 & Two-way character interaction with movable boxes and platforms & Planned \\
+    Soft/deformable objects & 3 & Position-based dynamics bodies the player can bend and squash & Planned \\
+    Camera shakes & 3 & Trauma-based shake on landing, impacts, and detection & Planned \\
+    Increasing difficulty levels & 3 & Levels that add obstacles and faster, denser patrols & Planned \\
+    Environment lighting & 2 & Sky, shadow maps, fog, and tone mapping & Planned \\
+    Auxiliary interfaces & 3 & HUD (awareness meter, timer, checkpoint) and pause menu & Planned \\
+    Further stretch items & 2--3 & Synchronized audio, online access, save and load & Stretch \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\section{Schedule}
+
+Table~\ref{tab:schedule} gives the schedule of the whole project.
+
+\begin{table*}[htbp]
+  \caption{Schedule of the whole project. Week numbers follow the course announcement.}
+  \label{tab:schedule}
+  \small
+  \begin{tabular}{@{}lL{0.56\linewidth}l@{}}
+    \toprule
+    Period & Work & Milestone \\
+    \midrule
+    Nov 24--Dec 2 (Wk 11--12) & Engine loop, input, collision world, character controller, camera, tests & Foundation done \\
+    Dec 2--6 (Wk 12) & State machine, data-driven levels, checkpoints, start and end screens & One winnable level \\
+    Dec 7--13 (Wk 13) & Moving platforms and hazards; patrols, vision cones, alert states; animation & Core gameplay complete \\
+    Dec 14--20 (Wk 14) & Scene interaction, art pass, HUD, camera shake, additional levels & Feature-complete game \\
+    Dec 21--27 (Wk 15) & Playtesting, polish, performance, user manual, slides and live demo & Individual oral report \\
+    Dec 30, 2026--Jan 13, 2027 & Spotlight talk (if selected); final fixes, cleanup, final report & Report and code submitted \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\section{Completed Work}
+
+The foundation is complete and runs in the browser (Fig.~\ref{fig:prototype}).
+
+\paragraph{Engine and game loop.} A \texttt{requestAnimationFrame} loop advances the simulation in fixed $1/60$\,s steps through an accumulator, running at most five catch-up steps per frame, so a slow frame drops time instead of piling up a backlog. Rendered poses are interpolated between the last two simulation states by the accumulator fraction, which keeps motion smooth at any refresh rate and makes the simulation deterministic and testable. Each update subscriber and the render call are error-isolated.
+
+\paragraph{Input and events.} Keyboard and mouse state is kept in pressed-key and pressed-button sets. A rebindable action table maps the logical actions (move, jump) to physical key codes, mouse look is bound to dragging the right button, and a typed event bus decouples input from the gameplay systems.
+
+\paragraph{Collision world.} A kinematic collision system written from scratch, without any physics library. The world is a list of static axis-aligned boxes. The character is itself a box, moved and resolved one axis at a time (Y, then X, then Z): on overlap it is pushed out along that axis with a 5\,cm contact skin, and the velocity on the axis is zeroed. A ground probe 10\,cm below the feet reports grounded contact, and a slab-method raycast returns the closest hit for line-of-sight queries.
+
+\paragraph{Character controller.} Camera-relative movement at 5\,m/s with frame-rate-independent exponential damping; gravity at 20\,m/s$^2$ with a 30\,m/s terminal velocity; jumping at 6.6\,m/s with jump buffering (0.12\,s) and coyote time (0.1\,s) for forgiving platforming. Dragging the right mouse button sets a target yaw and pitch, which are damped along the shortest arc, with the pitch clamped to $[-30^\circ, 60^\circ]$.
+
+\paragraph{Third-person camera.} An orbit camera placed from the player's yaw and pitch at a fixed radius, looking at a point above the character's center. A raycast from that pivot to the desired eye position pulls the camera in front of obstructing geometry with a continuous 10\% margin.
+
+\paragraph{Level, HUD, and tests.} A test level (ground, step, block, wall, and platform) in which every mesh registers a collider, and a debug panel (F3) showing FPS, position, velocity, view angles, and camera position. 63 unit tests (Vitest) cover the input, event, collision, character, camera, level, and HUD modules, with simulation time advanced deterministically through a loop stand-in; strict TypeScript, ESLint, and Prettier checks pass.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{figures/prototype.png}{%
+    \includegraphics[width=0.95\linewidth]{figures/prototype.png}%
+  }{%
+    \fbox{\parbox[c][0.56\linewidth][c]{0.9\linewidth}{\centering Screenshot missing:\\ place \texttt{figures/prototype.png}}}%
+  }
+  \caption{Current prototype: the capsule character at the start of the test level, with the debug panel (top left). Geometry, colors, and lighting are placeholders.}
+  \Description{Third-person view of a green capsule standing on a green griddled ground under a blue sky, with brown blocks and a red wall ahead and a dark debug panel in the top-left corner.}
+  \label{fig:prototype}
+\end{figure}
+
+\section{Plan for the Remaining Components}
+
+\paragraph{Game flow and levels.} First, in the order of Table~\ref{tab:schedule}: a state machine (title, playing, paused, level complete, caught) and levels described in data (start, goal, checkpoints, obstacles, patrols). Falling or being caught respawns the player at the last checkpoint. Later levels narrow the platforms, speed up the patrols, and add obstacles that must be passed by moving or deforming props.
+
+\paragraph{Obstacles and collision handling.} The raycast will also return the hit object and surface normal, which picking and guard vision need. Kinematic platforms move and rotate along tracks; a standing character inherits the platform motion and is pushed by it. Dynamic crates collide with the world, the character, and each other.
+
+\paragraph{Stealth.} Guards patrol along waypoints. Detection combines a field-of-view and range test with a raycast occlusion check and fills an awareness meter, which drives the patrol, suspicious, and alarm states; an alarmed guard heads for the last seen position and catches the player on contact. Searchlights act as stationary detectors.
+
+\paragraph{Scene interaction and deformation.} A crosshair raycast picks objects, which the player then carries, throws, and resizes. Deformable props such as planks and soft crates are simulated with position-based dynamics, with shape matching to preserve volume, and collide with the world and the character; grab handles let the player bend and squash them. Colliders follow the new size and shape, so the character can walk on a bent plank.
+
+\paragraph{Animation and presentation.} A hierarchical character rig with keyframed idle, run, jump, and land clips, cross-faded by state. Procedural textures and PBR materials; sky, shadow maps, fog, and tone mapping; trauma-based camera shake; HUD, pause, and level-select screens; control hints and a README.
+
+\paragraph{Performance.} The collision world currently checks every collider on each move and raycast; full levels need a uniform grid as a broad phase and sleeping for bodies at rest. The goal is a stable 60\,Hz simulation at 60\,FPS in 1080p on integrated graphics.
+
+\paragraph{Verification.} Each new simulation system, like the collision world, will stay free of DOM and rendering dependencies, so that it is unit-tested through the fixed-step loop stand-in.
+
+\section{External Tools}
+
+Used so far: Three.js r187 (rendering, math, scene graph), TypeScript (strict mode), Vite, Vitest with happy-dom, ESLint, Prettier, Git \& GitHub, and ZCode (AI-assisted programming). \\
+Planned: the Web Audio API for sound effects. No physics or game engine is used: the game loop, collision, dynamics, and animation systems are implemented in the project itself.
+
+%%
+%% The next two lines define the bibliography style to be used, and
+%% the bibliography file.
+% \bibliographystyle{ACM-Reference-Format}
+% \bibliography{sample-base}
+
+\end{document}
+\endinput
+%%
+%% End of file `acmtog.tex'.
