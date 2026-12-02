@@ -3,7 +3,9 @@ import { Engine } from '../core/Engine'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 
-// Fraction of the obstruction distance the eye keeps when pulled in.
+// Fraction of the obstruction distance the eye keeps when pulled in; the ray
+// also searches 1/margin past the desired eye, so a surface just beyond it
+// pulls the eye in with the same margin and the pull fades out continuously.
 const OCCLUSION_MARGIN = 0.9
 // The eye never gets closer to the pivot than this, even against a wall.
 const MIN_EYE_DISTANCE = 0.5
@@ -63,11 +65,18 @@ export class ThirdPersonCamera {
     this.lookAtPosition.copy(this.target.position)
     this.lookAtPosition.y += 1
 
-    // Pull the eye in front of any static geometry between the pivot and the
-    // desired eye position, so the camera never clips through ground or walls.
+    // Pull the eye in front of static geometry along the ray from the pivot to
+    // the desired eye position, so the camera never clips through ground or
+    // walls. The ray reaches 1/OCCLUSION_MARGIN past the eye, where the 0.9
+    // factor maps the pull back onto the eye itself — so the response is
+    // continuous and never pops as the ground passes the desired position.
     this.toEye.copy(this.camera.position).sub(this.lookAtPosition)
     const eyeDistance = this.toEye.length()
-    const hit = this.physics.raycast(this.lookAtPosition, this.toEye, eyeDistance)
+    const hit = this.physics.raycast(
+      this.lookAtPosition,
+      this.toEye,
+      eyeDistance / OCCLUSION_MARGIN,
+    )
     if (hit) {
       const pulledDistance = Math.max(hit.distance * OCCLUSION_MARGIN, MIN_EYE_DISTANCE)
       this.camera.position

@@ -22,6 +22,8 @@ const INITIAL_PITCH = Math.atan2(3, 6)
 // How far the view can tilt: negative looks up, positive looks down, in radians.
 const MIN_PITCH = THREE.MathUtils.degToRad(-30)
 const MAX_PITCH = THREE.MathUtils.degToRad(60)
+// One full turn, for wrapping the yaw.
+const TWO_PI = Math.PI * 2
 
 // Gravity and jumping.
 // Downward acceleration, in world units per second squared.
@@ -41,6 +43,11 @@ const SPAWN_POSITION = new THREE.Vector3(0, 1.15, 0)
 // Matches the visible capsule (r=0.5, total height 2.2).
 const CHARACTER_HALF_EXTENTS = new THREE.Vector3(0.5, 1.1, 0.5)
 
+/** Wrap an angle into [-π, π), the half-open range the view yaw is kept inside. */
+function wrapAngle(angle: number): number {
+  return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
+}
+
 /**
  * Player placeholder with smoothed movement, gravity, and jumping, simulated at
  * the engine's fixed step against the static collision world. Also owns the
@@ -57,7 +64,7 @@ export class Player {
 
   // Simulation state: linear motion (velocity in world units per second,
   // position in world units).
-  private readonly velocity = new THREE.Vector3()
+  private readonly simVelocity = new THREE.Vector3()
   // The authoritative position (center of the collision box) and its value
   // before the latest fixed step; syncRender() blends between the two.
   private readonly simPosition = SPAWN_POSITION.clone()
@@ -153,7 +160,7 @@ export class Player {
     this.simPosition.copy(SPAWN_POSITION)
     this.previousSimPosition.copy(SPAWN_POSITION)
     this.model.position.copy(SPAWN_POSITION)
-    this.velocity.set(0, 0, 0)
+    this.simVelocity.set(0, 0, 0)
     eventBus.emit('player:spawn', { position: this.model.position.clone() })
   }
 
@@ -190,9 +197,11 @@ export class Player {
     return this.model.quaternion
   }
 
-  /** Horizontal orientation blended for the current render frame, in radians. */
+  /** Horizontal orientation blended for the current render frame, in radians, wrapped to [-π, π). */
   get facingYaw(): number {
-    return THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, this.engine.fixedAlpha)
+    return wrapAngle(
+      THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, this.engine.fixedAlpha),
+    )
   }
 
   /** Vertical view angle blended for the current render frame, in radians. */
@@ -203,6 +212,11 @@ export class Player {
   /** Whether the last simulation step found ground under the player's feet. */
   get grounded(): boolean {
     return this.isGrounded
+  }
+
+  /** Current velocity of the simulation state, in world units per second. */
+  get velocity(): THREE.Vector3 {
+    return this.simVelocity
   }
 
   /**
@@ -221,14 +235,16 @@ export class Player {
       this.jumpBufferTimer -= deltaTime
     }
 
-    this.velocity.y = Math.max(this.velocity.y - GRAVITY * deltaTime, -TERMINAL_FALL_SPEED)
+    this.simVelocity.y = Math.max(this.simVelocity.y - GRAVITY * deltaTime, -TERMINAL_FALL_SPEED)
 
-    this.currentYaw = THREE.MathUtils.damp(
-      this.currentYaw,
-      this.targetYaw,
-      VIEW_SMOOTHING,
-      deltaTime,
+    // Chase the yaw target along the shortest arc so the wrapped view angle
+    // never swings the long way around, and keep the blend endpoints on that
+    // same short arc.
+    this.targetYaw = this.currentYaw + wrapAngle(this.targetYaw - this.currentYaw)
+    this.currentYaw = wrapAngle(
+      THREE.MathUtils.damp(this.currentYaw, this.targetYaw, VIEW_SMOOTHING, deltaTime),
     )
+    this.previousYaw = this.currentYaw - wrapAngle(this.currentYaw - this.previousYaw)
     this.currentPitch = THREE.MathUtils.damp(
       this.currentPitch,
       this.targetPitch,
@@ -248,14 +264,14 @@ export class Player {
       this.targetVelocity.normalize().multiplyScalar(MOVE_SPEED)
     }
 
-    this.velocity.x = THREE.MathUtils.damp(
-      this.velocity.x,
+    this.simVelocity.x = THREE.MathUtils.damp(
+      this.simVelocity.x,
       this.targetVelocity.x,
       MOVEMENT_SMOOTHING,
       deltaTime,
     )
-    this.velocity.z = THREE.MathUtils.damp(
-      this.velocity.z,
+    this.simVelocity.z = THREE.MathUtils.damp(
+      this.simVelocity.z,
       this.targetVelocity.z,
       MOVEMENT_SMOOTHING,
       deltaTime,
@@ -264,14 +280,14 @@ export class Player {
     // Consume a buffered jump while grounded or inside the coyote window left
     // by recently leaving ground; spend the window so one jump cannot chain.
     if (this.jumpBufferTimer > 0 && (this.isGrounded || this.timeSinceGrounded <= COYOTE_TIME)) {
-      this.velocity.y = JUMP_SPEED
+      this.simVelocity.y = JUMP_SPEED
       this.jumpBufferTimer = 0
       this.timeSinceGrounded = COYOTE_TIME + 1
     }
 
     const contact = this.physics.moveCharacter(
       this.simPosition,
-      this.velocity,
+      this.simVelocity,
       deltaTime,
       CHARACTER_HALF_EXTENTS,
     )

@@ -170,6 +170,29 @@ describe('Player', () => {
     expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(60), 3)
   })
 
+  it('wraps the view yaw into [-180°, 180°) while turning continuously', () => {
+    // 1000 px of left-drag adds 5 rad of yaw — past the ±180° wrap point.
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: -1000 })
+    host.step(2)
+
+    expect(Math.abs(player.facingYaw)).toBeLessThanOrEqual(Math.PI)
+    // 5 rad lands at its two-pi-shorter equivalent.
+    expect(player.facingYaw).toBeCloseTo(5 - Math.PI * 2, 3)
+  })
+
+  it('turns along the short arc once the yaw target is over half a lap ahead', () => {
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: -1000 }) // target yaw 5 rad, settles at ≈ -1.283
+    host.step(2)
+    mouse('mousemove', { clientX: -1100 }) // target yaw 5.5 rad, still stored unwrapped
+    host.step(0.1)
+
+    // The view covers part of the 0.5 rad short arc, not the 6.3 rad long way.
+    expect(player.facingYaw).toBeGreaterThan(-1.2832)
+    expect(player.facingYaw).toBeLessThan(-0.7832)
+  })
+
   it('jumps off the ground and lands back on it', () => {
     jump()
     expect(player.grounded).toBe(false)

@@ -93,6 +93,32 @@ describe('ThirdPersonCamera', () => {
     expectCameraAt(0, LOOK_AT_HEIGHT + 0.5, 0)
   })
 
+  it('pulls in with the same margin when the surface sits just past the desired eye', () => {
+    // A slab 6 above the look-at point: 0.29 past the desired eye (5.708), but
+    // within the extended ray range of 5.708 / 0.9 ≈ 6.34.
+    physics.addStaticBox(new THREE.Vector3(0, LOOK_AT_HEIGHT + 6.5, 0), new THREE.Vector3(4, 1, 4))
+    target.viewPitch = Math.PI / 2
+
+    host.render()
+
+    expectCameraAt(0, LOOK_AT_HEIGHT + 0.9 * 6, 0)
+  })
+
+  it('stops pulling once the surface reaches the extended ray limit', () => {
+    // A slab whose bottom face sits exactly at 5.708 / 0.9: the 0.9 margin maps
+    // it back onto the desired eye, so the camera stays at its default orbit.
+    const rayLimit = (Math.hypot(3, 6) - 1) / 0.9
+    physics.addStaticBox(
+      new THREE.Vector3(0, LOOK_AT_HEIGHT + rayLimit + 0.5, 0),
+      new THREE.Vector3(4, 1, 4),
+    )
+    target.viewPitch = Math.PI / 2
+
+    host.render()
+
+    expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
+  })
+
   it('stops following after dispose()', () => {
     host.render()
     rig.dispose()

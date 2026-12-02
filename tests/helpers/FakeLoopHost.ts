@@ -53,9 +53,9 @@ export class FakeLoopHost {
   }
 
   /** Render one frame with `alpha` of the next fixed step pending; simulates nothing. */
-  render(alpha = 0): void {
+  render(alpha = 0, deltaTime = 0): void {
     this.fixedAccumulator = alpha * FIXED_DT
-    for (const callback of this.frameCallbacks) callback(0)
+    for (const callback of this.frameCallbacks) callback(deltaTime)
   }
 
   /** Pass this host wherever an entity asks for the engine. */
