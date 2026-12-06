@@ -72,7 +72,11 @@ describe('ThirdPersonCamera', () => {
 
   it('pulls in front of geometry between it and the target', () => {
     // A slab 1.85 above the look-at point, straight up on a top-down view.
-    physics.addStaticBox(new THREE.Vector3(0, LOOK_AT_HEIGHT + 2.35, 0), new THREE.Vector3(4, 1, 4))
+    physics.addBlock({
+      center: new THREE.Vector3(0, LOOK_AT_HEIGHT + 2.35, 0),
+      size: new THREE.Vector3(4, 1, 4),
+      fixed: true,
+    })
     target.viewPitch = Math.PI / 2
 
     host.render()
@@ -82,10 +86,11 @@ describe('ThirdPersonCamera', () => {
 
   it('never comes closer to the target than the minimum distance', () => {
     // A slab just above the look-at point.
-    physics.addStaticBox(
-      new THREE.Vector3(0, LOOK_AT_HEIGHT + 0.45, 0),
-      new THREE.Vector3(4, 0.8, 4),
-    )
+    physics.addBlock({
+      center: new THREE.Vector3(0, LOOK_AT_HEIGHT + 0.45, 0),
+      size: new THREE.Vector3(4, 0.8, 4),
+      fixed: true,
+    })
     target.viewPitch = Math.PI / 2
 
     host.render()
@@ -96,7 +101,11 @@ describe('ThirdPersonCamera', () => {
   it('pulls in with the same margin when the surface sits just past the desired eye', () => {
     // A slab 6 above the look-at point: 0.29 past the desired eye (5.708), but
     // within the extended ray range of 5.708 / 0.9 ≈ 6.34.
-    physics.addStaticBox(new THREE.Vector3(0, LOOK_AT_HEIGHT + 6.5, 0), new THREE.Vector3(4, 1, 4))
+    physics.addBlock({
+      center: new THREE.Vector3(0, LOOK_AT_HEIGHT + 6.5, 0),
+      size: new THREE.Vector3(4, 1, 4),
+      fixed: true,
+    })
     target.viewPitch = Math.PI / 2
 
     host.render()
@@ -108,10 +117,11 @@ describe('ThirdPersonCamera', () => {
     // A slab whose bottom face sits exactly at 5.708 / 0.9: the 0.9 margin maps
     // it back onto the desired eye, so the camera stays at its default orbit.
     const rayLimit = (Math.hypot(3, 6) - 1) / 0.9
-    physics.addStaticBox(
-      new THREE.Vector3(0, LOOK_AT_HEIGHT + rayLimit + 0.5, 0),
-      new THREE.Vector3(4, 1, 4),
-    )
+    physics.addBlock({
+      center: new THREE.Vector3(0, LOOK_AT_HEIGHT + rayLimit + 0.5, 0),
+      size: new THREE.Vector3(4, 1, 4),
+      fixed: true,
+    })
     target.viewPitch = Math.PI / 2
 
     host.render()

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
-import type { PhysicsWorld } from '../systems/Physics'
+import type { CharacterShape, PhysicsWorld } from '../systems/Physics'
 
 // Tuning constants, grouped by the concern they shape.
 
@@ -41,7 +41,7 @@ const COYOTE_TIME = 0.1
 // World position the player occupies on spawn.
 const SPAWN_POSITION = new THREE.Vector3(0, 1.15, 0)
 // Matches the visible capsule (r=0.5, total height 2.2).
-const CHARACTER_HALF_EXTENTS = new THREE.Vector3(0.5, 1.1, 0.5)
+const CHARACTER_SHAPE: CharacterShape = { radius: 0.5, halfHeight: 1.1 }
 
 /** Wrap an angle into [-π, π), the half-open range the view yaw is kept inside. */
 function wrapAngle(angle: number): number {
@@ -289,7 +289,7 @@ export class Player {
       this.simPosition,
       this.simVelocity,
       deltaTime,
-      CHARACTER_HALF_EXTENTS,
+      CHARACTER_SHAPE,
     )
     if (contact.grounded) {
       this.timeSinceGrounded = 0

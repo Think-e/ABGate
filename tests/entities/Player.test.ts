@@ -27,7 +27,7 @@ let player: Player
 function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }>): void {
   const physics = new PhysicsWorld()
   for (const solid of solids) {
-    physics.addStaticBox(solid.center, solid.size)
+    physics.addBlock({ center: solid.center, size: solid.size, fixed: true })
   }
   player = new Player(host.asEngine(), physics)
   player.spawn()

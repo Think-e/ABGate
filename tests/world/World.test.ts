@@ -14,13 +14,22 @@ function solidMeshes(scene: THREE.Scene): THREE.Mesh[] {
 }
 
 describe('World', () => {
-  it('adds two lights, a grid, and five solids to the scene', () => {
-    const { scene } = buildWorld()
+  it('adds two lights, a grid, six visible solids, and four invisible boundary walls', () => {
+    const { scene, physics } = buildWorld()
 
-    expect(scene.children).toHaveLength(8)
+    expect(scene.children).toHaveLength(9) // 2 lights + grid + 6 visible solids
     expect(scene.children.filter((child) => child instanceof THREE.Light)).toHaveLength(2)
     expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(1)
-    expect(solidMeshes(scene)).toHaveLength(5)
+    expect(solidMeshes(scene)).toHaveLength(6)
+    // Invisible air walls exist only as colliders: a ray aimed -z from inside
+    // the arena hits the north wall's inner face 1 m away, and a ray fired
+    // outward from beyond the boundary hits nothing.
+    expect(
+      physics.raycast(new THREE.Vector3(0, 5, -23), new THREE.Vector3(0, 0, -1), 20)?.distance,
+    ).toBeCloseTo(1)
+    expect(
+      physics.raycast(new THREE.Vector3(0, 5, -30), new THREE.Vector3(0, 0, -1), 20),
+    ).toBeNull()
   })
 
   it("registers a collider whose top sits at each solid's visible top face", () => {
@@ -46,12 +55,10 @@ describe('World', () => {
     const { physics } = buildWorld()
     const position = new THREE.Vector3(0, 1.15, 0)
 
-    const result = physics.moveCharacter(
-      position,
-      new THREE.Vector3(0, -1, 0),
-      1 / 60,
-      new THREE.Vector3(0.5, 1.1, 0.5),
-    )
+    const result = physics.moveCharacter(position, new THREE.Vector3(0, -1, 0), 1 / 60, {
+      radius: 0.5,
+      halfHeight: 1.1,
+    })
 
     expect(result.grounded).toBe(true)
     expect(position.y).toBeCloseTo(1.15)
