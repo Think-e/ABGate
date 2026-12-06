@@ -1,7 +1,16 @@
 import * as THREE from 'three'
-import { closestFootprintPoint, createBlock, distanceToFootprint, raycastBlock } from './Blocks'
-import type { Block, BlockHit, BlockSpec } from './Blocks'
-import { SpatialHash } from './SpatialHash'
+import {
+  TOUCH_EPSILON,
+  blocksOverlap,
+  closestFootprintPoint,
+  computeAabb,
+  createBlock,
+  distanceToFootprint,
+  footprintsOverlap,
+  raycastBlock,
+} from './Blocks'
+import type { Block, BlockHit, BlockShape, BlockSpec } from './Blocks'
+import { cellKeysForAabb, SpatialHash } from './SpatialHash'
 
 // Re-exported so callers only need the Physics module.
 export type { Block, BlockSpec } from './Blocks'
@@ -16,6 +25,15 @@ const SUPPORT_UP_TOLERANCE = 0.01
 // Horizontal depenetration pushes allowed per step, so a corner between two
 // walls cannot ping-pong forever.
 const MAX_PUSHOUT_ITERATIONS = 3
+// Tolerance for a face-to-face support match: |block bottom − surface top|.
+const SUPPORT_FACE_EPSILON = 0.001
+// Tolerance for "the block's bottom sits on the character's head".
+const HEAD_SUPPORT_EPSILON = 1e-6
+// Gravity and terminal speed of a falling block, matching the character.
+const FALL_GRAVITY = 20
+const FALL_TERMINAL_SPEED = 30
+// How far below a falling block the landing search looks.
+const LANDING_SEARCH_DEPTH = 1000
 
 /** The character's collision cylinder: a circular footprint plus a height. */
 export interface CharacterShape {
@@ -42,6 +60,7 @@ export interface RaycastHit {
 // Reused across the queries of one step, so simulation allocates nothing.
 const scratchBox = new THREE.Box3()
 const scratchClosest = new THREE.Vector2()
+const scratchCellKeys: number[] = []
 
 /**
  * Block collision world: yaw-rotated cuboids ("blocks") indexed in a sparse
@@ -53,9 +72,30 @@ const scratchClosest = new THREE.Vector2()
  * than collider thickness: with 60 Hz steps and colliders at least 0.5 thick,
  * speeds up to 30 m/s are safe. Grounded support, vertical tunneling, and
  * horizontal push-out each get their own pass, in that order.
+ *
+ * Block dynamics are intentionally minimal: resting blocks never move, and a
+ * block that loses its support falls straight down (`step`). The character's
+ * head is a landing surface like any other: a released block lands on it and
+ * stays until the character steps away. All pose changes go through
+ * `setPose`, which keeps the index and the support relations
+ * (supports / pressedBy) in sync.
  */
 export class PhysicsWorld {
   private readonly hash = new SpatialHash()
+  private readonly blocks = new Set<Block>()
+  private readonly falling = new Set<Block>()
+  // Resting blocks whose only support is the character's head. They fall again
+  // once the character steps out from under them.
+  private readonly characterSupported = new Set<Block>()
+  // The character cylinder from the latest moveCharacter call, for head landings.
+  private characterPosition: THREE.Vector3 | null = null
+  private characterShape: CharacterShape | null = null
+  private readonly noLandingWarned = new WeakSet<Block>()
+
+  /** Number of blocks in the world. */
+  get blockCount(): number {
+    return this.blocks.size
+  }
 
   /**
    * Add a block and register it in the spatial index.
@@ -65,12 +105,31 @@ export class PhysicsWorld {
   addBlock(spec: BlockSpec): Block {
     const block = createBlock(spec)
     this.hash.insert(block)
+    this.blocks.add(block)
+    this.refreshSupport(block)
     return block
   }
 
-  /** Remove a block from the spatial index. The block object stays valid but is no longer simulated. */
+  /** Remove a block from the simulation and the index, and clear its support relations. */
   removeBlock(block: Block): void {
     this.hash.remove(block)
+    this.blocks.delete(block)
+    this.falling.delete(block)
+    this.characterSupported.delete(block)
+    this.detachSupports(block)
+    for (const supported of block.pressedBy) {
+      supported.supports.delete(block)
+    }
+    block.pressedBy.clear()
+  }
+
+  /**
+   * Visit every block whose cached aabb intersects the box (touching counts).
+   * A coarse aabb-level query for region checks such as vision cones; use
+   * the geometry helpers for precise tests.
+   */
+  query(aabb: THREE.Box3, visit: (block: Block) => void): void {
+    this.hash.query(aabb, visit)
   }
 
   /**
@@ -94,7 +153,8 @@ export class PhysicsWorld {
     if (best.hit === null) {
       return null
     }
-    return { distance: best.hit.distance, normal: best.hit.normal, block: best.hit.block }
+    // The hash only holds full blocks, so the hit shape is really a Block.
+    return { distance: best.hit.distance, normal: best.hit.normal, block: best.hit.block as Block }
   }
 
   /**
@@ -116,6 +176,10 @@ export class PhysicsWorld {
     shape: CharacterShape,
   ): CharacterMoveResult {
     const result: CharacterMoveResult = { grounded: false, hitCeiling: false }
+
+    // Remember the character for hover checks in step().
+    this.characterPosition = position
+    this.characterShape = shape
 
     // Settle onto support so the rest height stays deterministic.
     const supportTop = this.findSupportTop(position, shape)
@@ -272,8 +336,8 @@ export class PhysicsWorld {
         if (block.aabb.max.y <= feet + SUPPORT_UP_TOLERANCE) {
           return // floor-like: standing height or a steppable ledge
         }
-        if (block.aabb.min.y >= head) {
-          return // fully below the head
+        if (block.aabb.min.y >= head - TOUCH_EPSILON) {
+          return // flush with the head (a block resting on it) or fully below it
         }
         const distance = distanceToFootprint(block, position.x, position.z)
         if (distance < nearest.distance) {
@@ -350,5 +414,356 @@ export class PhysicsWorld {
       velocity.x -= normalX * intoSurface
       velocity.z -= normalZ * intoSurface
     }
+  }
+
+  /**
+   * Apply a new pose to a block and refresh the index and support relations.
+   * This is the only sanctioned way to move, stretch, or rotate a resting
+   * block. A non-fixed resting block left without support starts falling.
+   */
+  setPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): void {
+    block.position.copy(position)
+    block.halfExtents.copy(halfExtents)
+    block.yaw = yaw
+    computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+    // A discrete pose change snaps: falls own the previous-position interpolation.
+    block.previousPosition.copy(block.position)
+    this.hash.update(block)
+    this.refreshSupport(block)
+  }
+
+  /**
+   * Check whether a hypothetical new pose for the block is free of overlaps
+   * with other blocks and the character. Support consequences are not
+   * considered: a pose that leaves the block unsupported is allowed, and the
+   * block then falls.
+   */
+  canPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): boolean {
+    const candidate: BlockShape = { position, halfExtents, yaw }
+    computeAabb(position, halfExtents, yaw, scratchBox)
+
+    let blocked = false
+    this.hash.query(scratchBox, (other) => {
+      if (other !== block && !blocked && blocksOverlap(candidate, other)) {
+        blocked = true
+      }
+    })
+    if (blocked) {
+      return false
+    }
+
+    const character = this.characterPosition
+    const shape = this.characterShape
+    if (character && shape) {
+      if (distanceToFootprint(candidate, character.x, character.z) < shape.radius) {
+        const feet = character.y - shape.halfHeight
+        const head = character.y + shape.halfHeight
+        const bottom = position.y - halfExtents.y
+        const top = position.y + halfExtents.y
+        if (feet < top && head > bottom) {
+          return false
+        }
+      }
+    }
+    return true
+  }
+
+  /** Whether the block can be operated: resting, level-independent, and with nothing on top. */
+  isFree(block: Block): boolean {
+    return block.state === 'resting' && !block.fixed && block.pressedBy.size === 0
+  }
+
+  /**
+   * Advance block dynamics one fixed step: drop head-supported blocks the
+   * character has stepped away from, then move falling blocks down onto the
+   * highest support below (a resting block's top, or the character's head).
+   * Call before character movement, so manipulations see settled blocks.
+   */
+  step(deltaTime: number): void {
+    if (this.characterSupported.size > 0) {
+      const dropped: Block[] = []
+      for (const block of this.characterSupported) {
+        if (!this.characterSupports(block)) {
+          dropped.push(block)
+        }
+      }
+      for (const block of dropped) {
+        this.characterSupported.delete(block)
+        this.beginFall(block)
+      }
+    }
+
+    if (this.falling.size === 0) {
+      return
+    }
+
+    const landed: Array<{ block: Block; onCharacter: boolean }> = []
+    for (const block of this.falling) {
+      const landingTop = this.findLandingTop(block)
+      if (landingTop === -Infinity && !this.noLandingWarned.has(block)) {
+        this.noLandingWarned.add(block)
+        console.warn(
+          `block ${block.id} has no landing surface below; ` +
+            'the level is missing ground under its footprint.',
+        )
+      }
+
+      block.previousPosition.copy(block.position)
+      block.fallSpeed = Math.min(block.fallSpeed + FALL_GRAVITY * deltaTime, FALL_TERMINAL_SPEED)
+      block.position.y -= block.fallSpeed * deltaTime
+      computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+      this.hash.update(block)
+
+      if (block.aabb.min.y <= landingTop) {
+        block.position.y = landingTop + block.halfExtents.y
+        computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+        this.hash.update(block)
+        block.fallSpeed = 0
+        block.state = 'resting'
+        landed.push({ block, onCharacter: this.characterSupports(block) })
+      }
+    }
+
+    for (const { block, onCharacter } of landed) {
+      this.falling.delete(block)
+      if (onCharacter) {
+        // The head is the support: exempt the block from the unsupported
+        // fall check inside refreshSupport.
+        this.characterSupported.add(block)
+      }
+      this.refreshSupport(block)
+    }
+  }
+
+  /**
+   * Recompute support relations, overlaps, and index bookkeeping from scratch
+   * and report every violation found. O(n²) in blocks; meant for tests and
+   * debug tooling, not for the game loop.
+   */
+  checkInvariants(): string[] {
+    const violations: string[] = []
+    const all = [...this.blocks]
+
+    for (const block of all) {
+      // 1. resting supports match geometry, recomputed by linear scan.
+      if (block.state === 'resting') {
+        const expected = this.supportsFromScratch(block, all)
+        for (const a of expected) {
+          if (!block.supports.has(a)) {
+            violations.push(`block ${block.id}: missing support relation ${a.id} -> ${block.id}`)
+          }
+        }
+        for (const a of block.supports) {
+          if (!expected.has(a)) {
+            violations.push(`block ${block.id}: stale support relation ${a.id} -> ${block.id}`)
+          }
+        }
+        if (!block.fixed && block.supports.size === 0 && !this.characterSupported.has(block)) {
+          violations.push(`block ${block.id}: resting without support`)
+        }
+      } else if (block.supports.size > 0) {
+        violations.push(`block ${block.id}: ${block.state} but still holding support relations`)
+      }
+
+      // 2. support relations are symmetric.
+      for (const a of block.supports) {
+        if (!a.pressedBy.has(block)) {
+          violations.push(`block ${block.id}: supports ${a.id} without being in its pressedBy`)
+        }
+      }
+      for (const a of block.pressedBy) {
+        if (!a.supports.has(block)) {
+          violations.push(`block ${block.id}: pressed by ${a.id} without being in its supports`)
+        }
+      }
+
+      // 4. index cells exactly cover the aabb.
+      cellKeysForAabb(block.aabb, scratchCellKeys)
+      if (scratchCellKeys.length !== block.cells.length) {
+        violations.push(
+          `block ${block.id}: registered in ${block.cells.length} cells, expected ${scratchCellKeys.length}`,
+        )
+      } else {
+        for (let i = 0; i < scratchCellKeys.length; i++) {
+          if (scratchCellKeys[i] !== block.cells[i]) {
+            violations.push(`block ${block.id}: stale spatial-hash cells`)
+            break
+          }
+        }
+      }
+    }
+
+    // 3. no two resting blocks overlap.
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i]
+        const b = all[j]
+        if (a.state === 'resting' && b.state === 'resting' && blocksOverlap(a, b)) {
+          violations.push(`blocks ${a.id} and ${b.id} overlap while resting`)
+        }
+      }
+    }
+
+    for (const block of all) {
+      if ((block.state === 'falling') !== this.falling.has(block)) {
+        violations.push(
+          `block ${block.id}: falling state ${block.state} out of sync with the fall set`,
+        )
+      }
+    }
+    for (const block of this.characterSupported) {
+      if (block.state !== 'resting') {
+        violations.push(`block ${block.id}: head-supported but in state ${block.state}`)
+      }
+    }
+
+    return violations
+  }
+
+  /** Drop the block's half of its support relations. */
+  private detachSupports(block: Block): void {
+    for (const supported of block.supports) {
+      supported.pressedBy.delete(block)
+    }
+    block.supports.clear()
+  }
+
+  /**
+   * Recompute which resting blocks the block rests on (face flush within
+   * epsilon and footprints overlapping), rebuild both sides of the relations,
+   * and start a fall when a non-fixed resting block has no support left.
+   */
+  private refreshSupport(block: Block): void {
+    this.detachSupports(block)
+
+    const bottom = block.aabb.min.y
+    scratchBox.min.set(block.aabb.min.x, bottom - SUPPORT_FACE_EPSILON, block.aabb.min.z)
+    scratchBox.max.set(block.aabb.max.x, bottom + SUPPORT_FACE_EPSILON, block.aabb.max.z)
+    this.hash.query(scratchBox, (surface) => {
+      if (surface === block || surface.state !== 'resting') {
+        return
+      }
+      if (Math.abs(surface.aabb.max.y - bottom) > SUPPORT_FACE_EPSILON) {
+        return
+      }
+      if (!footprintsOverlap(surface, block)) {
+        return
+      }
+      block.supports.add(surface)
+      surface.pressedBy.add(block)
+    })
+
+    if (
+      block.state === 'resting' &&
+      !block.fixed &&
+      block.supports.size === 0 &&
+      // A block resting on the character's head has no block below it but is
+      // still supported.
+      !this.characterSupported.has(block)
+    ) {
+      this.beginFall(block)
+    }
+
+    // The block's top face may have moved under existing overhangs (a landed
+    // block poking flush below one), giving them a new support. Refresh them.
+    const top = block.aabb.max.y
+    scratchBox.min.set(block.aabb.min.x, top - SUPPORT_FACE_EPSILON, block.aabb.min.z)
+    scratchBox.max.set(block.aabb.max.x, top + SUPPORT_FACE_EPSILON, block.aabb.max.z)
+    this.hash.query(scratchBox, (upper) => {
+      if (
+        upper !== block &&
+        upper.state === 'resting' &&
+        !upper.supports.has(block) &&
+        Math.abs(upper.aabb.min.y - top) <= SUPPORT_FACE_EPSILON &&
+        footprintsOverlap(upper, block)
+      ) {
+        this.refreshSupport(upper)
+      }
+    })
+  }
+
+  /** Ground truth support computation by linear scan, for invariant checks. */
+  private supportsFromScratch(block: Block, all: Block[]): Set<Block> {
+    const result = new Set<Block>()
+    for (const surface of all) {
+      if (
+        surface !== block &&
+        surface.state === 'resting' &&
+        Math.abs(surface.aabb.max.y - block.aabb.min.y) <= SUPPORT_FACE_EPSILON &&
+        footprintsOverlap(surface, block)
+      ) {
+        result.add(surface)
+      }
+    }
+    return result
+  }
+
+  /**
+   * Whether the character cylinder currently supports the block: the cylinder
+   * overlaps the footprint and the head sits flush with the block's bottom.
+   */
+  private characterSupports(block: Block): boolean {
+    const character = this.characterPosition
+    const shape = this.characterShape
+    if (!character || !shape) {
+      return false
+    }
+    if (distanceToFootprint(block, character.x, character.z) >= shape.radius) {
+      return false
+    }
+    const head = character.y + shape.halfHeight
+    return Math.abs(head - block.aabb.min.y) <= HEAD_SUPPORT_EPSILON
+  }
+
+  /**
+   * Start a fall from rest. Anything resting on this block loses its support
+   * and follows, cascading down a stack.
+   */
+  private beginFall(block: Block): void {
+    block.state = 'falling'
+    block.fallSpeed = 0
+    this.falling.add(block)
+    this.characterSupported.delete(block)
+    for (const upper of [...block.pressedBy]) {
+      // refreshSupport removes the stale relation and starts the upper's own
+      // fall when nothing else holds it.
+      this.refreshSupport(upper)
+    }
+  }
+
+  /**
+   * Highest surface at or below the block's bottom that its footprint
+   * overlaps — a resting block's top face, or the character's head — or
+   * -Infinity when the search finds nothing.
+   */
+  private findLandingTop(block: Block): number {
+    scratchBox.min.set(block.aabb.min.x, block.aabb.min.y - LANDING_SEARCH_DEPTH, block.aabb.min.z)
+    scratchBox.max.set(block.aabb.max.x, block.aabb.min.y, block.aabb.max.z)
+
+    let best = -Infinity
+    this.hash.query(scratchBox, (surface) => {
+      if (surface === block || surface.state !== 'resting') {
+        return
+      }
+      const top = surface.aabb.max.y
+      if (top > block.aabb.min.y || !footprintsOverlap(surface, block)) {
+        return
+      }
+      if (top > best) {
+        best = top
+      }
+    })
+
+    const character = this.characterPosition
+    const shape = this.characterShape
+    if (character && shape) {
+      if (distanceToFootprint(block, character.x, character.z) < shape.radius) {
+        const head = character.y + shape.halfHeight
+        if (head <= block.aabb.min.y && head > best) {
+          best = head
+        }
+      }
+    }
+    return best
   }
 }

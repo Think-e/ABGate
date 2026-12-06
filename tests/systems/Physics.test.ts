@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { distanceToFootprint, raycastBlock } from '../../src/systems/Blocks'
+import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import type { Block } from '../../src/systems/Blocks'
 import { PhysicsWorld, type CharacterShape } from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
+import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mulberry32 } from '../helpers/random'
 
 // The engine's fixed step, and the player's collision cylinder and gravity.
@@ -39,6 +40,20 @@ function addBlock(
   yaw = 0,
 ): Block {
   return physics.addBlock({ center: vec(x, y, z), size: vec(sx, sy, sz), yaw, fixed: true })
+}
+
+/** A yaw-rotated, player-operable block centered on the given point. */
+function addMovable(
+  physics: PhysicsWorld,
+  x: number,
+  y: number,
+  z: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  yaw = 0,
+): Block {
+  return physics.addBlock({ center: vec(x, y, z), size: vec(sx, sy, sz), yaw })
 }
 
 describe('PhysicsWorld', () => {
@@ -297,7 +312,7 @@ describe('PhysicsWorld', () => {
     it('is stopped by the level boundary air walls', () => {
       const { physics, move } = createWorld()
       // The real level: ground plus invisible boundary walls at x = ±24.
-      new World(new THREE.Scene(), physics)
+      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics)
       const position = vec(0, REST_HEIGHT, 0)
       const velocity = vec(0, 0, 0)
 
@@ -371,6 +386,267 @@ describe('PhysicsWorld', () => {
             overlapsHorizontally && overlapsVertically,
             `step ${step}: cylinder entered block at ${block.position.x}, ${block.position.z}`,
           ).toBe(false)
+        }
+      }
+    })
+  })
+
+  describe('support relations', () => {
+    it('marks a fresh stack: the top free, the bottom pressed', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      const top = addMovable(physics, 0, 1.5, 0, 1, 1, 1)
+
+      expect(physics.isFree(top)).toBe(true)
+      expect(physics.isFree(base)).toBe(false)
+      expect(top.supports.has(base)).toBe(true)
+      expect(base.pressedBy.has(top)).toBe(true)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('releases the block below when the top block shrinks off its edge', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      // Cantilevered 10 cm past the base's edge.
+      const top = addMovable(physics, 1.4, 1.5, 0, 1, 1, 1)
+      expect(physics.isFree(base)).toBe(false)
+
+      // Shrink to a footprint clear of the base: it falls, and the base is released.
+      physics.setPose(top, vec(1.4, 1.5, 0), vec(0.25, 0.5, 0.5), 0)
+      for (let i = 0; i < 240 && top.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+
+      expect(top.state).toBe('resting')
+      expect(top.position.y).toBeCloseTo(0.5)
+      expect(physics.isFree(base)).toBe(true)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('a falling block lands on the highest top below and presses it', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const tower = addBlock(physics, 0, 1, -4, 2, 2, 2)
+      // Unsupported at creation, so it starts falling immediately.
+      const dropped = addMovable(physics, 0, 6, -4.2, 1, 1, 1)
+      expect(dropped.state).toBe('falling')
+
+      for (let i = 0; i < 240 && dropped.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+
+      expect(dropped.state).toBe('resting')
+      expect(dropped.position.y).toBeCloseTo(2.5)
+      expect(dropped.supports.has(tower)).toBe(true)
+      expect(tower.pressedBy.has(dropped)).toBe(true)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('a released block lands on the character below and follows when they step away', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      // A 3 m pedestal: high enough that the character (head 2.25) can stand
+      // under the plank's overhang without touching it.
+      addBlock(physics, 0, 1.5, 0, 1, 3, 1)
+      // Plank cantilevered 40 cm past the pedestal's edge, bottom face at y = 3.
+      const plank = addMovable(physics, 0.9, 3.5, 0, 2, 1, 2)
+      expect(plank.state).toBe('resting')
+
+      // The character stands in the plank's fall path.
+      const character = vec(1.4, 1.15, 0)
+      move(character, vec(0, 0, 0))
+      physics.setPose(plank, vec(0.9, 3.5, 0), vec(0.25, 0.5, 1), 0)
+      expect(plank.state).toBe('falling')
+
+      for (let i = 0; i < 240 && plank.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      // Landed on the character's head: bottom at 1.15 + 1.1 = 2.25.
+      expect(plank.state).toBe('resting')
+      expect(plank.position.y).toBeCloseTo(2.75)
+
+      // It stays there while the character stands still.
+      physics.step(DT)
+      expect(plank.state).toBe('resting')
+      expect(plank.position.y).toBeCloseTo(2.75)
+
+      // Walk along -z (clear of the pedestal) until the cylinder leaves the
+      // footprint: the block follows.
+      for (let i = 0; i < 40 && plank.state === 'resting'; i++) {
+        move(character, vec(0, 0, -5))
+        physics.step(DT)
+      }
+      expect(plank.state).toBe('falling')
+      for (let i = 0; i < 240 && plank.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(plank.position.y).toBeCloseTo(0.5)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('canPose and setPose', () => {
+    it('rejects overlaps with neighbors and the character, and falls when unsupported', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      addMovable(physics, 1.75, 0.5, 0, 1, 1, 1)
+
+      // Overlap with the neighbor.
+      expect(physics.canPose(block, vec(1.2, 0.5, 0), vec(0.5, 0.5, 0.5), 0)).toBe(false)
+      // Its own place, clear of everything.
+      expect(physics.canPose(block, vec(0, 0.5, 0), vec(0.5, 0.5, 0.5), 0)).toBe(true)
+
+      // A character standing at (-2, ·, 2), clear of the neighbor.
+      move(vec(-2, 1.15, 2), vec(0, 0, 0))
+      expect(physics.canPose(block, vec(-2, 0.5, 2), vec(0.5, 0.5, 0.5), 0)).toBe(false)
+      expect(physics.canPose(block, vec(0, 0.5, 0), vec(0.5, 0.5, 0.5), 0)).toBe(true)
+
+      // A supported-nowhere pose starts falling and lands on the ground.
+      physics.setPose(block, vec(0, 1.5, -3), vec(1, 0.5, 1), Math.PI / 4)
+      expect(block.state).toBe('falling')
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(block.position.y).toBeCloseTo(0.5)
+      // Half extents (1, ·, 1) rotated 45° give an aabb half width of √2.
+      expect(block.aabb.min.x).toBeCloseTo(-Math.SQRT2)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('checkInvariants', () => {
+    it('reports tampered support relations and stays quiet once they are clean', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      expect(physics.checkInvariants()).toEqual([])
+
+      const foreign = addMovable(physics, 5, 0.5, 5, 1, 1, 1)
+      block.supports.add(foreign)
+      expect(physics.checkInvariants().length).toBeGreaterThan(0)
+
+      block.supports.clear()
+      foreign.pressedBy.add(block)
+      expect(physics.checkInvariants().length).toBeGreaterThan(0)
+
+      // Clear the leftover half-relation, then rebuild the true relations with
+      // a same-place setPose.
+      foreign.pressedBy.clear()
+      physics.setPose(block, block.position, block.halfExtents, block.yaw)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('differential', () => {
+    it('keeps index and support relations consistent through 1000 random stretches and drops', () => {
+      const random = mulberry32(2026)
+      const physics = new PhysicsWorld()
+      const all: Block[] = [
+        physics.addBlock({ center: vec(0, -0.5, 0), size: vec(40, 1, 40), fixed: true }),
+      ]
+      // Twelve columns on a 6 m grid, five blocks tall. Each level drifts
+      // sideways a little, so some stacks cantilever and shrinking can
+      // actually break a support.
+      for (let column = 0; column < 12; column++) {
+        const x = ((column % 4) - 1.5) * 6
+        const z = (Math.floor(column / 4) - 1) * 6
+        const yaw = random() * Math.PI
+        const halfX = 0.5 + random() * 0.75
+        const halfZ = 0.5 + random() * 0.75
+        const driftX = (random() - 0.5) * 0.5
+        const driftZ = (random() - 0.5) * 0.5
+        for (let level = 0; level < 5; level++) {
+          all.push(
+            physics.addBlock({
+              center: vec(x + driftX * level, level + 0.5, z + driftZ * level),
+              size: vec(halfX * 2, 1, halfZ * 2),
+              yaw,
+            }),
+          )
+        }
+      }
+      expect(physics.checkInvariants()).toEqual([])
+
+      const settle = (): void => {
+        for (let k = 0; k < 600; k++) {
+          let busy = false
+          for (const block of all) {
+            if (block.state !== 'resting') {
+              busy = true
+              break
+            }
+          }
+          if (!busy) {
+            return
+          }
+          physics.step(DT)
+        }
+      }
+      const sameSet = (a: Set<Block>, b: Set<Block>): boolean =>
+        a.size === b.size && [...a].every((block) => b.has(block))
+
+      for (let op = 0; op < 1000; op++) {
+        const free = all.filter((block) => physics.isFree(block))
+        expect(free.length, `op ${op}`).toBeGreaterThan(0)
+        const block = free[Math.floor(random() * free.length)]
+        const axes = ['x', 'y', 'z'] as const
+        if (random() < 0.15) {
+          // Drop: teleport the block into the air over a random spot.
+          const position = vec((random() - 0.5) * 30, 5 + random() * 4, (random() - 0.5) * 30)
+          if (physics.canPose(block, position, block.halfExtents, block.yaw)) {
+            physics.setPose(block, position, block.halfExtents, block.yaw)
+          }
+        } else {
+          const axis = axes[Math.floor(random() * 3)]
+          const delta = (random() - 0.5) * 1
+          const halfExtents = block.halfExtents.clone()
+          const position = block.position.clone()
+          const allowance = delta > 0 ? 6 - halfExtents[axis] : halfExtents[axis] - 0.25
+          const applied = THREE.MathUtils.clamp(delta, -allowance, allowance)
+          if (Math.abs(applied) > 1e-9) {
+            halfExtents[axis] += applied
+            if (axis === 'y') {
+              position.y += applied / 2
+            }
+            if (physics.canPose(block, position, halfExtents, block.yaw)) {
+              physics.setPose(block, position, halfExtents, block.yaw)
+            }
+          }
+        }
+
+        settle()
+
+        expect(physics.checkInvariants(), `op ${op}`).toEqual([])
+        for (const candidate of all) {
+          if (candidate.state !== 'resting') {
+            continue
+          }
+          // Support relations match a from-scratch linear scan, independent
+          // of the index (checkInvariants uses the index path).
+          const expected = new Set<Block>()
+          for (const surface of all) {
+            if (
+              surface !== candidate &&
+              surface.state === 'resting' &&
+              Math.abs(surface.aabb.max.y - candidate.aabb.min.y) <= 0.001 &&
+              footprintsOverlap(surface, candidate)
+            ) {
+              expected.add(surface)
+            }
+          }
+          expect(sameSet(candidate.supports, expected), `op ${op} block ${candidate.id}`).toBe(true)
+        }
+
+        // Every 10th op, cross-check index recall against a brute-force scan.
+        if (op % 10 === 0) {
+          for (const candidate of all) {
+            const found = new Set<Block>()
+            physics.query(candidate.aabb, (hit) => found.add(hit))
+            expect(found.has(candidate), `op ${op} block ${candidate.id}`).toBe(true)
+          }
         }
       }
     })

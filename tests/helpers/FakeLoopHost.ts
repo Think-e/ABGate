@@ -11,6 +11,7 @@ type FrameCallback = (deltaTime: number) => void
  */
 export class FakeLoopHost {
   private readonly scene = new THREE.Scene()
+  private readonly camera = new THREE.PerspectiveCamera()
   private readonly fixedCallbacks = new Set<FrameCallback>()
   private readonly frameCallbacks = new Set<FrameCallback>()
   private fixedAccumulator = 0
@@ -27,6 +28,10 @@ export class FakeLoopHost {
 
   getScene(): THREE.Scene {
     return this.scene
+  }
+
+  getCamera(): THREE.PerspectiveCamera {
+    return this.camera
   }
 
   onFixedUpdate(callback: FrameCallback): () => void {

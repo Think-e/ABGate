@@ -2,11 +2,11 @@ import * as THREE from 'three'
 
 /**
  * Lifecycle state of a block:
- * - `resting`: stationary, sitting on (and pressing on) whatever is below it.
- * - `held`: owned by an in-progress manipulation, pressing on nothing.
+ * - `resting`: stationary, sitting on whatever is below it — resting blocks,
+ *   the ground, or the character's head.
  * - `falling`: unsupported, moving straight down until it lands on a support.
  */
-export type BlockState = 'resting' | 'held' | 'falling'
+export type BlockState = 'resting' | 'falling'
 
 /** Creation parameters for one block. `size` is the full local size. */
 export interface BlockSpec {
@@ -24,15 +24,16 @@ export interface BlockSpec {
   kind?: string
 }
 
-/** One deformable cuboid: a rotated rectangle footprint in XZ times a vertical interval. */
-export interface Block {
-  readonly id: number
-  /** World position of the center; mutated in place by pose changes. */
+/** The pose part of a block: everything the geometry helpers need. */
+export interface BlockShape {
   readonly position: THREE.Vector3
-  /** Half sizes along the block's local axes. */
   readonly halfExtents: THREE.Vector3
-  /** Rotation about the vertical axis in radians, kept in [-π, π). */
   yaw: number
+}
+
+/** One deformable cuboid: a rotated rectangle footprint in XZ times a vertical interval. */
+export interface Block extends BlockShape {
+  readonly id: number
   readonly fixed: boolean
   readonly invisible: boolean
   state: BlockState
@@ -44,11 +45,16 @@ export interface Block {
   readonly aabb: THREE.Box3
   /** Spatial-hash cell keys the block is currently registered under. */
   cells: number[]
+  /** Position at the start of the latest simulation step, for render interpolation. */
+  readonly previousPosition: THREE.Vector3
+  /** Downward speed while falling, in world units per second. */
+  fallSpeed: number
 }
 
 /** The closest hit of a ray against one block. */
 export interface BlockHit {
-  readonly block: Block
+  /** The hit shape; a full Block when the ray came from the block world. */
+  readonly block: BlockShape
   /** Distance from the ray origin in world units; 0 when the origin starts inside the block. */
   readonly distance: number
   /** World-space outward normal of the entered face; null when the origin starts inside. */
@@ -78,6 +84,8 @@ export function createBlock(spec: BlockSpec): Block {
     pressedBy: new Set(),
     aabb: new THREE.Box3(),
     cells: [],
+    previousPosition: spec.center.clone(),
+    fallSpeed: 0,
   }
   computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
   return block
@@ -105,14 +113,21 @@ export function computeAabb(
   return target
 }
 
+// Slack for the "touching counts as separated" comparisons: two block faces
+// resting on each other satisfy the separation inequality only as an exact
+// tie, and rounding on either side of it can flip the sign by one ulp. A
+// billionth of a meter of overlap is invisible, so treat anything that close
+// as touching. Exported for the character resolver's face-flush checks.
+export const TOUCH_EPSILON = 1e-9
+
 /**
  * Check whether the XZ footprints of two blocks overlap. The footprints are
  * rectangles rotated about the vertical axis; the overlap test is a separating
  * axis test over the two local axes of each rectangle (four axes total, which
- * is complete for two boxes sharing the up direction). Strict inequality, so
- * faces that merely touch do not count as overlapping.
+ * is complete for two boxes sharing the up direction). Faces that merely
+ * touch (within TOUCH_EPSILON) do not count as overlapping.
  */
-export function footprintsOverlap(a: Block, b: Block): boolean {
+export function footprintsOverlap(a: BlockShape, b: BlockShape): boolean {
   const cosA = Math.cos(a.yaw)
   const sinA = Math.sin(a.yaw)
   const cosB = Math.cos(b.yaw)
@@ -128,25 +143,37 @@ export function footprintsOverlap(a: Block, b: Block): boolean {
   // projects to the half length hx·|n·u| + hz·|n·v|.
   if (
     Math.abs(dx * cosA - dz * sinA) >=
-    a.halfExtents.x + b.halfExtents.x * Math.abs(cosDelta) + b.halfExtents.z * Math.abs(sinDelta)
+    a.halfExtents.x +
+      b.halfExtents.x * Math.abs(cosDelta) +
+      b.halfExtents.z * Math.abs(sinDelta) -
+      TOUCH_EPSILON
   ) {
     return false
   }
   if (
     Math.abs(dx * sinA + dz * cosA) >=
-    a.halfExtents.z + b.halfExtents.x * Math.abs(sinDelta) + b.halfExtents.z * Math.abs(cosDelta)
+    a.halfExtents.z +
+      b.halfExtents.x * Math.abs(sinDelta) +
+      b.halfExtents.z * Math.abs(cosDelta) -
+      TOUCH_EPSILON
   ) {
     return false
   }
   if (
     Math.abs(dx * cosB - dz * sinB) >=
-    b.halfExtents.x + a.halfExtents.x * Math.abs(cosDelta) + a.halfExtents.z * Math.abs(sinDelta)
+    b.halfExtents.x +
+      a.halfExtents.x * Math.abs(cosDelta) +
+      a.halfExtents.z * Math.abs(sinDelta) -
+      TOUCH_EPSILON
   ) {
     return false
   }
   if (
     Math.abs(dx * sinB + dz * cosB) >=
-    b.halfExtents.z + a.halfExtents.x * Math.abs(sinDelta) + a.halfExtents.z * Math.abs(cosDelta)
+    b.halfExtents.z +
+      a.halfExtents.x * Math.abs(sinDelta) +
+      a.halfExtents.z * Math.abs(cosDelta) -
+      TOUCH_EPSILON
   ) {
     return false
   }
@@ -158,8 +185,8 @@ export function footprintsOverlap(a: Block, b: Block): boolean {
  * overlapping vertical intervals. Strict inequality, so stacked blocks whose
  * faces touch are not overlapping.
  */
-export function blocksOverlap(a: Block, b: Block): boolean {
-  if (Math.abs(a.position.y - b.position.y) >= a.halfExtents.y + b.halfExtents.y) {
+export function blocksOverlap(a: BlockShape, b: BlockShape): boolean {
+  if (Math.abs(a.position.y - b.position.y) >= a.halfExtents.y + b.halfExtents.y - TOUCH_EPSILON) {
     return false
   }
   return footprintsOverlap(a, b)
@@ -170,7 +197,7 @@ export function blocksOverlap(a: Block, b: Block): boolean {
  * (0 when the point is inside it). Used for circle-versus-block character
  * collision: the horizontal distance, combined with the vertical interval.
  */
-export function distanceToFootprint(block: Block, x: number, z: number): number {
+export function distanceToFootprint(block: BlockShape, x: number, z: number): number {
   const dx = x - block.position.x
   const dz = z - block.position.z
   const cos = Math.cos(block.yaw)
@@ -190,7 +217,7 @@ export function distanceToFootprint(block: Block, x: number, z: number): number 
  * carry world x and z.
  */
 export function closestFootprintPoint(
-  block: Block,
+  block: BlockShape,
   x: number,
   z: number,
   target: THREE.Vector2,
@@ -220,7 +247,7 @@ export function raycastBlock(
   origin: THREE.Vector3,
   direction: THREE.Vector3,
   maxDistance: number,
-  block: Block,
+  block: BlockShape,
 ): BlockHit | null {
   scratchDirection.copy(direction)
   if (scratchDirection.lengthSq() === 0) {

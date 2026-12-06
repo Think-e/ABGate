@@ -111,6 +111,10 @@ export class InputManager {
     eventBus.emit('input:mouseMove', { deltaX, deltaY })
   }
 
+  private readonly handleWheel = (event: WheelEvent): void => {
+    eventBus.emit('input:wheel', { deltaY: event.deltaY })
+  }
+
   private readonly handleContextMenu = (event: MouseEvent): void => {
     event.preventDefault()
   }
@@ -145,6 +149,7 @@ export class InputManager {
     window.addEventListener('mousedown', this.handleMouseDown)
     window.addEventListener('mouseup', this.handleMouseUp)
     window.addEventListener('mousemove', this.handleMouseMove)
+    window.addEventListener('wheel', this.handleWheel)
     canvas.addEventListener('contextmenu', this.handleContextMenu)
     this.isInitialized = true
   }
@@ -173,6 +178,21 @@ export class InputManager {
     return this.pressedMouseButtons.has(button)
   }
 
+  /** Latest pointer position in client pixels; meaningful only once `hasPointer` is true. */
+  get pointerX(): number {
+    return this.lastMouseX
+  }
+
+  /** Latest pointer position in client pixels; meaningful only once `hasPointer` is true. */
+  get pointerY(): number {
+    return this.lastMouseY
+  }
+
+  /** Whether a pointer position has been observed since the last blur. */
+  get hasPointer(): boolean {
+    return this.hasMousePosition
+  }
+
   /**
    * Remove input listeners and clear all pressed-key and mouse-button state.
    */
@@ -184,6 +204,7 @@ export class InputManager {
       window.removeEventListener('mousedown', this.handleMouseDown)
       window.removeEventListener('mouseup', this.handleMouseUp)
       window.removeEventListener('mousemove', this.handleMouseMove)
+      window.removeEventListener('wheel', this.handleWheel)
       this.canvas?.removeEventListener('contextmenu', this.handleContextMenu)
       this.canvas = null
       this.isInitialized = false

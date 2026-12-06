@@ -105,6 +105,27 @@ describe('InputManager', () => {
     expect(manager.isButtonDown(MouseButton.Right)).toBe(false)
   })
 
+  it('exposes the latest pointer position once a move was seen', () => {
+    expect(manager.hasPointer).toBe(false)
+
+    mouse('mousemove', { clientX: 42, clientY: 24 })
+    expect(manager.hasPointer).toBe(true)
+    expect(manager.pointerX).toBe(42)
+    expect(manager.pointerY).toBe(24)
+
+    window.dispatchEvent(new Event('blur'))
+    expect(manager.hasPointer).toBe(false)
+  })
+
+  it('forwards wheel events on the bus', () => {
+    const wheel = vi.fn()
+    on('input:wheel', wheel)
+
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }))
+
+    expect(wheel).toHaveBeenCalledExactlyOnceWith({ deltaY: -120 })
+  })
+
   it('releases everything when the window loses focus', () => {
     const keyUp = vi.fn()
     const mouseUp = vi.fn()

@@ -8,6 +8,7 @@ export interface GameEvents {
   'input:mouseDown': { button: number }
   'input:mouseUp': { button: number }
   'input:mouseMove': { deltaX: number; deltaY: number }
+  'input:wheel': { deltaY: number }
 }
 
 type StoredHandler = (payload: never) => void

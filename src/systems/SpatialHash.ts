@@ -32,6 +32,40 @@ function clampCellCoordinate(coordinate: number): number {
   return coordinate >= CELL_COORD_BIAS ? CELL_COORD_BIAS - 1 : coordinate
 }
 
+/**
+ * Write the cell keys covered by `aabb` into `out` (cleared first), in the
+ * canonical x-then-y-then-z order. Exported so invariant checks can recompute
+ * a block's expected keys from its aabb. Throws when the box leaves the
+ * indexed volume.
+ */
+export function cellKeysForAabb(aabb: THREE.Box3, out: number[]): void {
+  const minCx = Math.floor(aabb.min.x / CELL_SIZE)
+  const maxCx = Math.floor(aabb.max.x / CELL_SIZE)
+  const minCy = Math.floor(aabb.min.y / CELL_SIZE)
+  const maxCy = Math.floor(aabb.max.y / CELL_SIZE)
+  const minCz = Math.floor(aabb.min.z / CELL_SIZE)
+  const maxCz = Math.floor(aabb.max.z / CELL_SIZE)
+  if (
+    !cellCoordInRange(minCx) ||
+    !cellCoordInRange(maxCx) ||
+    !cellCoordInRange(minCy) ||
+    !cellCoordInRange(maxCy) ||
+    !cellCoordInRange(minCz) ||
+    !cellCoordInRange(maxCz)
+  ) {
+    throw new Error('block extends outside the indexed volume (±262144 m)')
+  }
+
+  out.length = 0
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        out.push(cellKey(cx, cy, cz))
+      }
+    }
+  }
+}
+
 const scratchDirection = new THREE.Vector3()
 
 /**
@@ -70,7 +104,7 @@ export class SpatialHash {
     if (block.cells.length !== 0) {
       throw new Error('block is already registered in the spatial hash')
     }
-    this.writeCellKeys(block.aabb, block.cells)
+    cellKeysForAabb(block.aabb, block.cells)
     for (const key of block.cells) {
       let bucket = this.cells.get(key)
       if (!bucket) {
@@ -106,9 +140,7 @@ export class SpatialHash {
   update(block: Block): void {
     this.remove(block)
     this.insert(block)
-  }
-
-  /**
+  } /**
    * Visit every block whose cached aabb intersects `aabb` (touching counts;
    * the precise overlap is the caller's job). Each block is visited at most
    * once. The visit callback must not modify the hash.
@@ -238,34 +270,5 @@ export class SpatialHash {
     }
 
     return best
-  }
-
-  /** Write the cell keys covered by `aabb` into `out` (cleared first). */
-  private writeCellKeys(aabb: THREE.Box3, out: number[]): void {
-    const minCx = Math.floor(aabb.min.x / CELL_SIZE)
-    const maxCx = Math.floor(aabb.max.x / CELL_SIZE)
-    const minCy = Math.floor(aabb.min.y / CELL_SIZE)
-    const maxCy = Math.floor(aabb.max.y / CELL_SIZE)
-    const minCz = Math.floor(aabb.min.z / CELL_SIZE)
-    const maxCz = Math.floor(aabb.max.z / CELL_SIZE)
-    if (
-      !cellCoordInRange(minCx) ||
-      !cellCoordInRange(maxCx) ||
-      !cellCoordInRange(minCy) ||
-      !cellCoordInRange(maxCy) ||
-      !cellCoordInRange(minCz) ||
-      !cellCoordInRange(maxCz)
-    ) {
-      throw new Error('block extends outside the indexed volume (±262144 m)')
-    }
-
-    out.length = 0
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      for (let cy = minCy; cy <= maxCy; cy++) {
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          out.push(cellKey(cx, cy, cz))
-        }
-      }
-    }
   }
 }

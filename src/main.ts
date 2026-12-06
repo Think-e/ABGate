@@ -2,6 +2,7 @@ import './style.css'
 import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
 import { PhysicsWorld } from './systems/Physics'
+import { Manipulation } from './systems/Manipulation'
 import { World } from './world/World'
 import { Player } from './entities/Player'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
@@ -11,12 +12,17 @@ const engine = new Engine()
 input.init(engine.getRenderer().domElement)
 
 const physics = new PhysicsWorld()
-const world = new World(engine.getScene(), physics)
+// Block dynamics run before everything else in a fixed step, so character
+// movement and manipulation see settled blocks.
+engine.onFixedUpdate((deltaTime) => physics.step(deltaTime))
 
 const camera = engine.getCamera()
 
+const world = new World(engine, engine.getScene(), physics)
 const player = new Player(engine, physics)
 new ThirdPersonCamera(engine, camera, player, physics)
+// Registered after the player, so stretching validates against the latest position.
+new Manipulation(engine, physics, player)
 new DebugPanel(engine, player, camera)
 player.spawn()
 engine.start()
