@@ -73,7 +73,8 @@ describe('InputManager', () => {
 
   it('treats every key bound to an action as that action', () => {
     expect(isActionKey('KeyW', 'moveForward')).toBe(true)
-    expect(isActionKey('ArrowUp', 'moveForward')).toBe(true)
+    expect(isActionKey('ArrowUp', 'moveForward')).toBe(false) // arrows move blocks
+    expect(isActionKey('ArrowUp', 'moveBlockForward')).toBe(true)
     expect(isActionKey('KeyS', 'moveForward')).toBe(false)
 
     key('keydown', 'KeyW')
@@ -81,7 +82,8 @@ describe('InputManager', () => {
     key('keyup', 'KeyW')
     expect(manager.isActionPressed('moveForward')).toBe(false)
     key('keydown', 'ArrowUp')
-    expect(manager.isActionPressed('moveForward')).toBe(true)
+    expect(manager.isActionPressed('moveBlockForward')).toBe(true)
+    expect(manager.isActionPressed('moveForward')).toBe(false)
   })
 
   it('tracks mouse buttons and movement deltas', () => {

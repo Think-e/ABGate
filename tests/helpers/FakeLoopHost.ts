@@ -11,7 +11,14 @@ type FrameCallback = (deltaTime: number) => void
  */
 export class FakeLoopHost {
   private readonly scene = new THREE.Scene()
-  private readonly camera = new THREE.PerspectiveCamera()
+  // Matches the Engine's camera, so pointer-ray math in tests behaves like the
+  // game. Node-run tests have no window; fall back to the game's 16:9 aspect.
+  private readonly camera = new THREE.PerspectiveCamera(
+    75,
+    typeof window === 'undefined' ? 16 / 9 : window.innerWidth / window.innerHeight,
+    0.1,
+    1000,
+  )
   private readonly fixedCallbacks = new Set<FrameCallback>()
   private readonly frameCallbacks = new Set<FrameCallback>()
   private fixedAccumulator = 0

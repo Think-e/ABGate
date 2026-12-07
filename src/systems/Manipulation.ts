@@ -3,7 +3,7 @@ import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, MouseButton } from '../core/InputManager'
 import { distanceToFootprint } from './Blocks'
-import type { Block } from './Blocks'
+import type { Block, BlockShape } from './Blocks'
 import type { PhysicsWorld } from './Physics'
 import type { Player } from '../entities/Player'
 
@@ -22,10 +22,10 @@ const HALF_EXTENT_MAX = 6
 const STRETCH_SUB_STEP = 0.05
 // Rotation speed while Q / E is held, in radians per second.
 const ROTATION_SPEED = THREE.MathUtils.degToRad(120)
+// Block movement speed while an arrow key is held, in meters per second.
+const BLOCK_MOVE_SPEED = 10
 // One full turn, for wrapping the block yaw.
 const TWO_PI = Math.PI * 2
-// Pointer travel under which a left-click release counts as a click, in pixels.
-const CLICK_SLOP_PIXELS = 4
 // Wireframe grown by this much per axis, so it does not z-fight with the block.
 const HIGHLIGHT_INFLATE = 0.02
 
@@ -44,9 +44,12 @@ function wrapAngle(angle: number): number {
 
 /**
  * Lets the player operate free blocks: hover highlighting, click selection,
- * wheel stretching along a chosen axis, and Q / E rotation around the center.
- * Selection and pose validation run in the fixed step; hover picking runs per
- * rendered frame, both through a raycast against the physics world.
+ * wheel stretching along a chosen axis, Q / E rotation around the center, and
+ * arrow-key movement relative to the player's facing (Shift / Ctrl for
+ * height). A selected block is held: it ignores gravity, so all three
+ * manipulations compose freely until deselection releases it. Selection and
+ * pose validation run in the fixed step; hover picking runs per rendered
+ * frame, both through a raycast against the physics world.
  */
 export class Manipulation {
   private readonly engine: Engine
@@ -57,22 +60,23 @@ export class Manipulation {
   private readonly pointerNDC = new THREE.Vector2()
   private readonly highlight: THREE.LineSegments
   private readonly highlightMaterial: THREE.LineBasicMaterial
-  // Scratch poses for stretch sub-steps, so validation allocates nothing.
+  // Scratch poses for sub-steps, so validation allocates nothing.
   private readonly scratchPosition = new THREE.Vector3()
   private readonly scratchHalfExtents = new THREE.Vector3()
+  private readonly scratchMoveDelta = new THREE.Vector3()
+  private readonly scratchMoveCandidate = new THREE.Vector3()
+  private readonly scratchMoveDirection = new THREE.Vector3()
+  private readonly scratchFacingA = new THREE.Vector3()
+  private readonly scratchFacingB = new THREE.Vector3()
 
   private hovered: Block | null = null
   private selected: Block | null = null
   private stretchAxis: StretchAxis = 'x'
   // Stretch requested by wheel notches since the last fixed step, in meters.
   private pendingStretch = 0
-  private pressPointerX = 0
-  private pressPointerY = 0
-  private isPressActive = false
   private isDisposed = false
 
   // Functions that remove this system's input and loop subscriptions.
-  private readonly unsubscribeMouseDown: () => void
   private readonly unsubscribeMouseUp: () => void
   private readonly unsubscribeWheel: () => void
   private readonly unsubscribeKeyDown: () => void
@@ -100,25 +104,9 @@ export class Manipulation {
     this.highlight.visible = false
     engine.getScene().add(this.highlight)
 
-    this.unsubscribeMouseDown = eventBus.on('input:mouseDown', ({ button }) => {
-      if (button !== MouseButton.Left || !input.hasPointer) return
-
-      this.isPressActive = true
-      this.pressPointerX = input.pointerX
-      this.pressPointerY = input.pointerY
-    })
-
     this.unsubscribeMouseUp = eventBus.on('input:mouseUp', ({ button }) => {
-      if (button !== MouseButton.Left || !this.isPressActive) return
+      if (button !== MouseButton.Left) return
 
-      this.isPressActive = false
-      const moved = Math.hypot(
-        input.pointerX - this.pressPointerX,
-        input.pointerY - this.pressPointerY,
-      )
-      if (moved >= CLICK_SLOP_PIXELS) {
-        return // a drag: reserved for carrying in a later step
-      }
       this.handleClick()
     })
 
@@ -145,7 +133,6 @@ export class Manipulation {
 
     // Release a held block so it does not float forever without an owner.
     this.releaseSelected()
-    this.unsubscribeMouseDown()
     this.unsubscribeMouseUp()
     this.unsubscribeWheel()
     this.unsubscribeKeyDown()
@@ -200,7 +187,7 @@ export class Manipulation {
     }
   }
 
-  /** Run one fixed step: revalidate the selection, then stretch and rotate. */
+  /** Run one fixed step: revalidate the selection, then stretch, rotate, and move. */
   private fixedUpdate(deltaTime: number): void {
     if (this.isDisposed) return
 
@@ -214,8 +201,95 @@ export class Manipulation {
       return
     }
 
+    // All three manipulations compose freely: the held block ignores gravity
+    // until deselection releases it.
     this.applyStretch()
     this.applyRotation(deltaTime)
+    this.applyKeyboardMove(deltaTime)
+  }
+
+  /**
+   * Move the selected block with the arrow keys, relative to the player's
+   * facing; Shift raises it and Ctrl lowers it. Movement is split into
+   * validated sub-steps, so the block stops against obstructions until the
+   * keys steer it around them.
+   */
+  private applyKeyboardMove(deltaTime: number): void {
+    const block = this.selected
+    if (!block) {
+      return
+    }
+    const forward =
+      (input.isActionPressed('moveBlockForward') ? 1 : 0) -
+      (input.isActionPressed('moveBlockBackward') ? 1 : 0)
+    const strafe =
+      (input.isActionPressed('moveBlockRight') ? 1 : 0) -
+      (input.isActionPressed('moveBlockLeft') ? 1 : 0)
+    const vertical =
+      (input.isActionPressed('raiseBlock') ? 1 : 0) - (input.isActionPressed('lowerBlock') ? 1 : 0)
+    if (forward === 0 && strafe === 0 && vertical === 0) {
+      return
+    }
+
+    const yaw = this.player.facingYaw
+    const direction = this.scratchMoveDirection.set(0, 0, 0)
+    if (forward !== 0) {
+      // The player's forward: -sin(yaw) on x, -cos(yaw) on z.
+      direction.addScaledVector(this.scratchFacingA.set(-Math.sin(yaw), 0, -Math.cos(yaw)), forward)
+    }
+    if (strafe !== 0) {
+      // The player's right: cos(yaw) on x, -sin(yaw) on z.
+      direction.addScaledVector(this.scratchFacingB.set(Math.cos(yaw), 0, -Math.sin(yaw)), strafe)
+    }
+    direction.y += vertical
+    if (direction.lengthSq() < 1e-9) {
+      return
+    }
+
+    const delta = this.scratchMoveDelta
+      .copy(direction)
+      .normalize()
+      .multiplyScalar(BLOCK_MOVE_SPEED * deltaTime)
+    const distance = delta.length()
+    const subSteps = Math.ceil(distance / STRETCH_SUB_STEP)
+    delta.multiplyScalar(1 / subSteps)
+    // Reach limits only pushing the block further out: once the character has
+    // walked away from a held block, any move that shrinks its distance —
+    // however far it currently is — must stay available, or the block would be
+    // stuck until the character walked back.
+    let currentReach = this.reachDistance(block, block.position, block.halfExtents)
+    let dbgIterations = 0
+    for (let i = 0; i < subSteps; i++) {
+      const candidate = this.scratchMoveCandidate.copy(block.position).add(delta)
+      const candidateReach = this.reachDistance(block, candidate, block.halfExtents)
+      const allowed =
+        this.physics.canPose(block, candidate, block.halfExtents, block.yaw) &&
+        (candidateReach <= REACH_DISTANCE + 1e-9 || candidateReach <= currentReach + 1e-9)
+      if (dbgIterations < 8) {
+        dbgIterations++
+        console.log(
+          '[dbg] step',
+          candidateReach.toFixed(4),
+          'cur',
+          currentReach.toFixed(4),
+          'allowed',
+          allowed,
+          'z',
+          block.position.z.toFixed(3),
+          'cand z',
+          candidate.z.toFixed(4),
+          'delta',
+          delta.toArray().map((v) => v.toFixed(5)),
+          'subSteps',
+          subSteps,
+        )
+      }
+      if (!allowed) {
+        break // stopped against a neighbor, the character, or the reach limit
+      }
+      this.physics.setPose(block, candidate, block.halfExtents, block.yaw)
+      currentReach = candidateReach
+    }
   }
 
   /** Apply the wheel notches accumulated since the last fixed step. */
@@ -367,8 +441,8 @@ export class Manipulation {
     )
   }
 
-  /** The closest block under the pointer, via a camera ray through its position. */
-  private pickBlock(): Block | null {
+  /** The camera ray through the current pointer position. */
+  private getPointerRay(): THREE.Ray {
     // lookAt only rotates the quaternion; matrixWorld needs a refresh before
     // the raycast reads it (the renderer does this every frame in-game).
     this.camera.updateMatrixWorld()
@@ -377,19 +451,59 @@ export class Manipulation {
       -(input.pointerY / window.innerHeight) * 2 + 1,
     )
     this.raycaster.setFromCamera(this.pointerNDC, this.camera)
-    const hit = this.physics.raycast(this.raycaster.ray.origin, this.raycaster.ray.direction, 200)
+    return this.raycaster.ray
+  }
+
+  /** The closest block under the pointer, via a camera ray through its position. */
+  private pickBlock(): Block | null {
+    const ray = this.getPointerRay()
+    const hit = this.physics.raycast(ray.origin, ray.direction, 200)
     return hit?.block ?? null
   }
 
-  /** Whether the block can be operated: free and within the interaction range. */
+  /** Whether the block can be picked up: free and within the interaction range. */
   private isOperable(block: Block): boolean {
-    if (!this.physics.isFree(block)) {
-      return false
-    }
-    const position = this.player.position
-    const horizontal = distanceToFootprint(block, position.x, position.z)
-    const vertical = Math.max(0, block.aabb.min.y - position.y, position.y - block.aabb.max.y)
-    return Math.hypot(horizontal, vertical) <= REACH_DISTANCE
+    return this.physics.isFree(block) && this.withinReach(block)
+  }
+
+  /** Whether the block sits within the interaction range of the character. */
+  private withinReach(block: Block): boolean {
+    return this.withinReachShape(block, block.position, block.halfExtents)
+  }
+
+  /** Same range check for a hypothetical pose, used by selection. */
+  private withinReachShape(
+    shape: BlockShape,
+    position: THREE.Vector3,
+    halfExtents: THREE.Vector3,
+  ): boolean {
+    return this.reachDistance(shape, position, halfExtents) <= REACH_DISTANCE
+  }
+
+  /**
+   * Distance from the character's center to the nearest point of a
+   * (possibly hypothetical) block pose: the footprint distance horizontally
+   * and the gap to the block's vertical interval. The horizontal term must be
+   * measured against the given pose — measuring the block's current footprint
+   * instead would make every candidate look identical to the status quo.
+   */
+  private reachDistance(
+    shape: BlockShape,
+    position: THREE.Vector3,
+    halfExtents: THREE.Vector3,
+  ): number {
+    const player = this.player.position
+    const horizontal = distanceToFootprint(
+      { position, halfExtents, yaw: shape.yaw },
+      player.x,
+      player.z,
+    )
+    const vertical = Math.max(
+      0,
+      position.y - halfExtents.y - player.y,
+      player.y - (position.y + halfExtents.y),
+    )
+    return Math.hypot(horizontal, vertical)
   }
 
   /**

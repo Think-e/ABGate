@@ -3,13 +3,20 @@ import { eventBus } from './EventSystem'
 // Logical actions mapped to the physical KeyboardEvent.codes that trigger
 // them; rebinding a control means editing this table.
 export const ACTIONS = {
-  moveForward: ['KeyW', 'ArrowUp'],
-  moveBackward: ['KeyS', 'ArrowDown'],
-  moveLeft: ['KeyA', 'ArrowLeft'],
-  moveRight: ['KeyD', 'ArrowRight'],
+  moveForward: ['KeyW'],
+  moveBackward: ['KeyS'],
+  moveLeft: ['KeyA'],
+  moveRight: ['KeyD'],
   jump: ['Space'],
   rotateBlockLeft: ['KeyQ'],
   rotateBlockRight: ['KeyE'],
+  // Block movement, relative to the player's facing.
+  moveBlockForward: ['ArrowUp'],
+  moveBlockBackward: ['ArrowDown'],
+  moveBlockLeft: ['ArrowLeft'],
+  moveBlockRight: ['ArrowRight'],
+  raiseBlock: ['ShiftLeft', 'ShiftRight'],
+  lowerBlock: ['ControlLeft', 'ControlRight'],
 } as const
 
 export type ActionName = keyof typeof ACTIONS

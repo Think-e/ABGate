@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { input, MouseButton } from '../../src/core/InputManager'
-import { blocksOverlap } from '../../src/systems/Blocks'
+import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { Manipulation } from '../../src/systems/Manipulation'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { Player } from '../../src/entities/Player'
@@ -14,6 +14,8 @@ const STEP = 1 / 60
 // leaves the camera straight through its look-at point.
 const CENTER_X = 512
 const CENTER_Y = 384
+// Radians of view angle per pixel of right-drag, matching the player's setting.
+const MOUSE_SENSITIVITY = 0.005
 
 let host: FakeLoopHost
 let physics: PhysicsWorld
@@ -343,6 +345,208 @@ describe('Manipulation', () => {
     expect(top.halfExtents.y).toBeCloseTo(6)
     expect(top.position.y - top.halfExtents.y).toBeCloseTo(1) // bottom stayed put
     expect(base.halfExtents.y).toBeCloseTo(0.5)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('moves the held block with the arrow keys relative to the player facing', () => {
+    // The player faces -z by default: forward = -z, right = +x.
+    click()
+    press('ArrowUp')
+    host.step(0.25)
+    release('ArrowUp')
+    expect(target.state).toBe('held') // movement never interrupts the hold
+    expect(target.position.z).toBeLessThan(-7)
+    expect(target.position.y).toBeCloseTo(0.5)
+
+    press('ArrowRight')
+    host.step(0.25)
+    release('ArrowRight')
+    expect(target.position.x).toBeGreaterThan(1.5)
+
+    // Turn the player to face +x (right-drag right by π/2 of view angle) and
+    // forward becomes +x.
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY) })
+    mouse('mouseup', {
+      button: MouseButton.Right,
+      clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY),
+    })
+    host.step(2) // the view yaw damps toward the new facing
+
+    press('ArrowUp')
+    host.step(0.25)
+    release('ArrowUp')
+    expect(target.position.x).toBeGreaterThan(target.position.z + 1) // moved +x, not -z
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('raises and lowers the held block with Shift and Ctrl', () => {
+    click()
+    press('ShiftLeft')
+    host.step(0.3)
+    release('ShiftLeft')
+    expect(target.state).toBe('held')
+    expect(target.position.y).toBeGreaterThan(2.5)
+
+    press('ControlLeft')
+    host.step(0.35)
+    release('ControlLeft')
+    // Descends until the bottom face touches the ground (a held block may
+    // rest flush on it without intersecting).
+    expect(target.position.y).toBeCloseTo(0.5, 1)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('stops keyboard movement against a neighbor and resumes on the opposite key', () => {
+    physics.addBlock({
+      center: new THREE.Vector3(0, 0.5, -6.75),
+      size: new THREE.Vector3(1.5, 1, 1.5),
+    })
+
+    click()
+    press('ArrowUp') // forward: -z, toward the neighbor
+    host.step(1)
+    release('ArrowUp')
+    // The near face stops at the neighbor's face (touch allowed, overlap not).
+    expect(target.position.z).toBeGreaterThan(-5.6)
+    expect(target.position.z).toBeLessThan(-5)
+
+    press('ArrowDown')
+    host.step(0.25)
+    release('ArrowDown')
+    expect(target.position.z).toBeGreaterThan(-5.1)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('keeps keyboard movement within the interaction range', () => {
+    click()
+    press('ArrowUp')
+    host.step(3)
+    release('ArrowUp')
+
+    // The same range metric the movement validation uses.
+    const reach = () => {
+      const horizontal = distanceToFootprint(target, player.position.x, player.position.z)
+      const vertical = Math.max(
+        0,
+        target.aabb.min.y - player.position.y,
+        player.position.y - target.aabb.max.y,
+      )
+      return Math.hypot(horizontal, vertical)
+    }
+    expect(reach()).toBeLessThanOrEqual(8.5)
+    expect(reach()).toBeGreaterThan(6) // it did travel out
+
+    const stable = reach()
+    host.step(0.5)
+    expect(reach()).toBeCloseTo(stable, 1)
+  })
+
+  it('can pull a held block back after the character walks out of its reach', () => {
+    // Regression: the reach gate used to reject every sub-step once the
+    // character's own walking had pushed the distance past the limit, so the
+    // block was stuck there until the character walked back.
+    click()
+    press('ArrowUp')
+    host.step(3) // send the block out to the reach cap
+    release('ArrowUp')
+
+    const reach = () => {
+      const horizontal = distanceToFootprint(target, player.position.x, player.position.z)
+      const vertical = Math.max(
+        0,
+        target.aabb.min.y - player.position.y,
+        player.position.y - target.aabb.max.y,
+      )
+      return Math.hypot(horizontal, vertical)
+    }
+    expect(reach()).toBeGreaterThan(6)
+
+    // Walk away from the block: its distance grows past the limit.
+    press('KeyS')
+    host.step(1)
+    release('KeyS')
+    const stranded = reach()
+    expect(stranded).toBeGreaterThan(8.5)
+
+    // Pull it back: any key that shrinks the distance must keep working.
+    press('ArrowDown') // block-backward = toward the character now
+    host.step(1)
+    release('ArrowDown')
+    expect(reach()).toBeLessThan(stranded)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('moves a platform out from under the character with the arrow keys, dropping them', () => {
+    const platform = physics.addBlock({
+      center: new THREE.Vector3(0, 0.5, -2.5),
+      size: new THREE.Vector3(3, 1, 3),
+    })
+
+    // Walk onto the platform: approach, jump once, land on its top.
+    press('KeyW')
+    host.step(0.18)
+    press('Space')
+    host.step(STEP)
+    release('Space')
+    host.step(0.6)
+    release('KeyW')
+
+    expect(player.grounded).toBe(true)
+    expect(player.position.y).toBeGreaterThan(1.9) // on the platform top
+    expect(player.position.z).toBeGreaterThan(-4.2)
+    expect(player.position.z).toBeLessThan(-0.8)
+
+    // Select the platform from above and arrow it out sideways.
+    host.getCamera().position.set(0, 10, -2.5)
+    host.getCamera().lookAt(platform.position)
+    host.render()
+    click()
+    press('ArrowRight') // 0.4 s × 10 m/s = 4 m: past the character, on the ground
+    host.step(0.4)
+    release('ArrowRight')
+
+    expect(platform.position.x).toBeGreaterThan(1) // slid out
+    expect(platform.state).toBe('held') // still selected, still hovering
+
+    // The character, left behind, falls to the ground.
+    host.step(0.5)
+    expect(player.grounded).toBe(true)
+    expect(player.position.y).toBeCloseTo(1.15, 1)
+
+    click() // deselect: it falls onto the ground below
+    for (let i = 0; i < 240 && platform.state !== 'resting'; i++) {
+      physics.step(STEP)
+    }
+    expect(platform.state).toBe('resting')
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('keeps a held block hovering while it is moved, releasing it only on deselect', () => {
+    click()
+    // Lift, carry forward, and carry back: three manipulations, still held.
+    press('ShiftLeft')
+    host.step(0.3)
+    release('ShiftLeft')
+    press('ArrowUp')
+    host.step(0.2)
+    release('ArrowUp')
+    press('ArrowDown')
+    host.step(0.25)
+    release('ArrowDown')
+
+    expect(target.state).toBe('held')
+    expect(target.position.y).toBeGreaterThan(2) // held mid-air, no gravity
+    host.step(0.5)
+    expect(target.position.y).toBeGreaterThan(2) // it stays put
+
+    click() // deselect in mid-air, above the ground slab
+    expect(target.state).toBe('falling')
+    for (let i = 0; i < 240 && target.state !== 'resting'; i++) {
+      physics.step(STEP)
+    }
+    expect(target.state).toBe('resting')
+    expect(target.position.y).toBeCloseTo(0.5)
     expect(physics.checkInvariants()).toEqual([])
   })
 

@@ -667,6 +667,30 @@ describe('PhysicsWorld', () => {
           if (physics.canPose(block, block.position, block.halfExtents, yaw)) {
             physics.setPose(block, block.position, block.halfExtents, yaw)
           }
+        } else if (random() < 0.25) {
+          // Drag-like move: an incremental relocation in validated sub-steps,
+          // the way Manipulation's drag advances a block toward the pointer.
+          const destination = vec(
+            block.position.x + (random() - 0.5) * 6,
+            block.position.y,
+            block.position.z + (random() - 0.5) * 6,
+          )
+          const step = vec(0, 0, 0)
+          for (let m = 0; m < 12; m++) {
+            step.copy(destination).sub(block.position)
+            if (step.length() < 1e-9) {
+              break
+            }
+            if (step.length() > 0.4) {
+              step.setLength(0.4)
+            }
+            const candidate = step.clone().add(block.position)
+            if (physics.canPose(block, candidate, block.halfExtents, block.yaw)) {
+              physics.setPose(block, candidate, block.halfExtents, block.yaw)
+            } else {
+              break
+            }
+          }
         } else {
           const axis = axes[Math.floor(random() * 3)]
           const delta = (random() - 0.5) * 1
