@@ -17,8 +17,13 @@ const STRETCH_NOTCH = 0.25
 const HALF_EXTENT_MIN = 0.25
 const HALF_EXTENT_MAX = 6
 // Largest pose change applied at once, in meters; larger changes are split
-// into validated sub-steps so the block stops at the first obstruction.
+// into validated sub-steps so the block stops at the first obstruction. Also
+// used as the rotation sub-step's arc length.
 const STRETCH_SUB_STEP = 0.05
+// Rotation speed while Q / E is held, in radians per second.
+const ROTATION_SPEED = THREE.MathUtils.degToRad(120)
+// One full turn, for wrapping the block yaw.
+const TWO_PI = Math.PI * 2
 // Pointer travel under which a left-click release counts as a click, in pixels.
 const CLICK_SLOP_PIXELS = 4
 // Wireframe grown by this much per axis, so it does not z-fight with the block.
@@ -32,11 +37,16 @@ const COLOR_SELECTED = 0xeecc33
 /** The axis a stretch acts along: a block-local horizontal axis or vertical. */
 export type StretchAxis = 'x' | 'z' | 'y'
 
+/** Wrap an angle into [-π, π), the range block yaws are kept inside. */
+function wrapAngle(angle: number): number {
+  return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
+}
+
 /**
  * Lets the player operate free blocks: hover highlighting, click selection,
- * and wheel stretching along a chosen axis. Selection and stretch validation
- * run in the fixed step; hover picking runs per rendered frame, both through
- * a raycast against the physics world.
+ * wheel stretching along a chosen axis, and Q / E rotation around the center.
+ * Selection and pose validation run in the fixed step; hover picking runs per
+ * rendered frame, both through a raycast against the physics world.
  */
 export class Manipulation {
   private readonly engine: Engine
@@ -125,7 +135,7 @@ export class Manipulation {
       }
     })
 
-    this.unsubscribeFixedUpdate = engine.onFixedUpdate(() => this.fixedUpdate())
+    this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
     this.unsubscribeUpdate = engine.onUpdate(() => this.update())
   }
 
@@ -133,6 +143,8 @@ export class Manipulation {
   dispose(): void {
     if (this.isDisposed) return
 
+    // Release a held block so it does not float forever without an owner.
+    this.releaseSelected()
     this.unsubscribeMouseDown()
     this.unsubscribeMouseUp()
     this.unsubscribeWheel()
@@ -164,27 +176,51 @@ export class Manipulation {
   private handleClick(): void {
     const picked = this.pickBlock()
     if (picked && this.isOperable(picked)) {
-      if (this.selected === picked) {
-        this.selected = null
-      } else {
+      if (this.selected !== picked) {
+        // Switching blocks (or picking a new one) releases the previous hold.
+        this.releaseSelected()
+        this.physics.hold(picked)
         this.selected = picked
         this.stretchAxis = this.defaultStretchAxis(picked)
+        return
       }
-    } else {
-      this.selected = null
+    }
+    this.releaseSelected()
+  }
+
+  /** Deselect the held block, releasing it back into rest or fall. */
+  private releaseSelected(): void {
+    const block = this.selected
+    if (!block) {
+      return
+    }
+    this.selected = null
+    if (block.state === 'held') {
+      this.physics.release(block)
     }
   }
 
-  /** Run one fixed step: revalidate the selection, then stretch in sub-steps. */
-  private fixedUpdate(): void {
+  /** Run one fixed step: revalidate the selection, then stretch and rotate. */
+  private fixedUpdate(deltaTime: number): void {
     if (this.isDisposed) return
 
-    // Re-check: something may have landed on the block, or it may have started falling.
-    if (this.selected && !this.physics.isFree(this.selected)) {
+    // A held block stays held; only a state lost outside this system (which
+    // should not happen) drops the selection.
+    if (this.selected && this.selected.state !== 'held') {
       this.selected = null
     }
-    if (!this.selected || this.pendingStretch === 0) {
+    if (!this.selected) {
       this.pendingStretch = 0
+      return
+    }
+
+    this.applyStretch()
+    this.applyRotation(deltaTime)
+  }
+
+  /** Apply the wheel notches accumulated since the last fixed step. */
+  private applyStretch(): void {
+    if (this.pendingStretch === 0) {
       return
     }
 
@@ -202,6 +238,58 @@ export class Manipulation {
     }
   }
 
+  /** Rotate the selected block by `angle` radians (positive: counterclockwise). */
+  private rotateBy(angle: number): void {
+    const block = this.selected
+    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+      return
+    }
+
+    // Split the turn into sub-steps whose outer-edge arc stays under the
+    // sub-step length, so the sweep cannot skip past an obstruction.
+    const circumradius = Math.hypot(block.halfExtents.x, block.halfExtents.z)
+    const maxAngle = STRETCH_SUB_STEP / Math.max(circumradius, 1e-6)
+    const sign = Math.sign(angle)
+    let remaining = Math.abs(angle)
+    while (remaining > 1e-9) {
+      const wanted = Math.min(maxAngle, remaining) * sign
+      const applied = this.tryRotate(wanted)
+      if (applied === 0) {
+        break // stopped against a neighbor or the character
+      }
+      remaining -= applied
+    }
+  }
+
+  /**
+   * Rotate the selected block around its center by up to `delta` radians,
+   * validated against neighbors and the character.
+   * @returns The applied magnitude, or 0 when the pose change was blocked.
+   */
+  private tryRotate(delta: number): number {
+    const block = this.selected
+    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+      return 0
+    }
+
+    const yaw = wrapAngle(block.yaw + delta)
+    if (!this.physics.canPose(block, block.position, block.halfExtents, yaw)) {
+      return 0
+    }
+    this.physics.setPose(block, block.position, block.halfExtents, yaw)
+    return Math.abs(delta)
+  }
+
+  /** Rotate the selected block while Q / E is held. */
+  private applyRotation(deltaTime: number): void {
+    const turn =
+      (input.isActionPressed('rotateBlockLeft') ? 1 : 0) -
+      (input.isActionPressed('rotateBlockRight') ? 1 : 0)
+    if (turn !== 0) {
+      this.rotateBy(turn * ROTATION_SPEED * deltaTime)
+    }
+  }
+
   /**
    * Stretch the selected block by up to `delta` meters along the current axis,
    * clamped to the size limits and validated against neighbors and the
@@ -210,7 +298,7 @@ export class Manipulation {
    */
   private tryStretch(delta: number): number {
     const block = this.selected
-    if (!block || block.state !== 'resting') {
+    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
       return 0
     }
 

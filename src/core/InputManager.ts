@@ -8,6 +8,8 @@ export const ACTIONS = {
   moveLeft: ['KeyA', 'ArrowLeft'],
   moveRight: ['KeyD', 'ArrowRight'],
   jump: ['Space'],
+  rotateBlockLeft: ['KeyQ'],
+  rotateBlockRight: ['KeyE'],
 } as const
 
 export type ActionName = keyof typeof ACTIONS

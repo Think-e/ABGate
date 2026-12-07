@@ -540,6 +540,66 @@ describe('PhysicsWorld', () => {
     })
   })
 
+  describe('hold and release', () => {
+    it('holds a selected block without gravity and releases it into rest or fall', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      const top = addMovable(physics, 0, 1.5, 0, 1, 1, 1)
+
+      physics.hold(top)
+      expect(top.state).toBe('held')
+      expect(top.supports.size).toBe(0)
+      // The block below is freed from being pressed and becomes operable.
+      expect(base.pressedBy.size).toBe(0)
+      expect(physics.isFree(base)).toBe(true)
+
+      physics.step(DT)
+      expect(top.state).toBe('held') // no gravity while held
+      expect(top.position.y).toBeCloseTo(1.5)
+
+      // Releasing over support rests it again.
+      physics.release(top)
+      expect(top.state).toBe('resting')
+      expect(top.supports.has(base)).toBe(true)
+      expect(base.pressedBy.has(top)).toBe(true)
+
+      // Lift it again, move it into mid-air, and release: it falls.
+      physics.hold(top)
+      physics.setPose(top, vec(3, 6, 0), top.halfExtents, 0)
+      expect(top.state).toBe('held') // a pose change must not drop a held block
+      physics.release(top)
+      expect(top.state).toBe('falling')
+
+      for (let i = 0; i < 240 && top.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(top.position.y).toBeCloseTo(0.5)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('a held block released above the character lands on the head', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      // Above the standing character's head (2.25), so they do not intersect.
+      const block = addMovable(physics, 0, 3, 0, 1, 1, 1)
+
+      move(vec(0, 1.15, 0), vec(0, 0, 0))
+      physics.hold(block)
+      physics.setPose(block, vec(0, 4, 0), block.halfExtents, 0)
+      physics.release(block)
+
+      expect(block.state).toBe('falling')
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      // Resting on the character's head: bottom at 2.25.
+      expect(block.state).toBe('resting')
+      expect(block.position.y).toBeCloseTo(2.75)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
   describe('differential', () => {
     it('keeps index and support relations consistent through 1000 random stretches and drops', () => {
       const random = mulberry32(2026)
@@ -587,6 +647,8 @@ describe('PhysicsWorld', () => {
       }
       const sameSet = (a: Set<Block>, b: Set<Block>): boolean =>
         a.size === b.size && [...a].every((block) => b.has(block))
+      const wrapAngle = (angle: number): number =>
+        THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI
 
       for (let op = 0; op < 1000; op++) {
         const free = all.filter((block) => physics.isFree(block))
@@ -598,6 +660,12 @@ describe('PhysicsWorld', () => {
           const position = vec((random() - 0.5) * 30, 5 + random() * 4, (random() - 0.5) * 30)
           if (physics.canPose(block, position, block.halfExtents, block.yaw)) {
             physics.setPose(block, position, block.halfExtents, block.yaw)
+          }
+        } else if (random() < 0.4) {
+          // Rotate around the center by up to ±90°.
+          const yaw = wrapAngle(block.yaw + (random() - 0.5) * Math.PI)
+          if (physics.canPose(block, block.position, block.halfExtents, yaw)) {
+            physics.setPose(block, block.position, block.halfExtents, yaw)
           }
         } else {
           const axis = axes[Math.floor(random() * 3)]

@@ -76,8 +76,9 @@ const scratchCellKeys: number[] = []
  * Block dynamics are intentionally minimal: resting blocks never move, and a
  * block that loses its support falls straight down (`step`). The character's
  * head is a landing surface like any other: a released block lands on it and
- * stays until the character steps away. All pose changes go through
- * `setPose`, which keeps the index and the support relations
+ * stays until the character steps away. A held block — the current selection —
+ * ignores gravity until `release` returns it to rest or fall. All pose changes
+ * go through `setPose`, which keeps the index and the support relations
  * (supports / pressedBy) in sync.
  */
 export class PhysicsWorld {
@@ -418,8 +419,8 @@ export class PhysicsWorld {
 
   /**
    * Apply a new pose to a block and refresh the index and support relations.
-   * This is the only sanctioned way to move, stretch, or rotate a resting
-   * block. A non-fixed resting block left without support starts falling.
+   * This is the only sanctioned way to move, stretch, or rotate a resting or
+   * held block. A non-fixed resting block left without support starts falling.
    */
   setPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): void {
     block.position.copy(position)
@@ -468,9 +469,36 @@ export class PhysicsWorld {
     return true
   }
 
-  /** Whether the block can be operated: resting, level-independent, and with nothing on top. */
+  /** Whether the block can be picked up: resting, level-independent, and with nothing on top. */
   isFree(block: Block): boolean {
     return block.state === 'resting' && !block.fixed && block.pressedBy.size === 0
+  }
+
+  /**
+   * Take a resting block into the held state: it ignores gravity, presses
+   * nothing, and hovers where it is until released. Selecting a block calls
+   * this.
+   */
+  hold(block: Block): void {
+    if (block.state !== 'resting') {
+      return
+    }
+    this.detachSupports(block)
+    this.characterSupported.delete(block)
+    block.state = 'held'
+  }
+
+  /**
+   * Release a held block back into the world: it rests on whatever is below
+   * it, or starts falling (possibly onto the character's head). Deselecting
+   * calls this.
+   */
+  release(block: Block): void {
+    if (block.state !== 'held') {
+      return
+    }
+    block.state = 'resting'
+    this.refreshSupport(block)
   }
 
   /**
@@ -635,6 +663,10 @@ export class PhysicsWorld {
    */
   private refreshSupport(block: Block): void {
     this.detachSupports(block)
+    if (block.state === 'held') {
+      // A held block presses nothing and is supported by the selection.
+      return
+    }
 
     const bottom = block.aabb.min.y
     scratchBox.min.set(block.aabb.min.x, bottom - SUPPORT_FACE_EPSILON, block.aabb.min.z)

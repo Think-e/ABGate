@@ -4,9 +4,12 @@ import * as THREE from 'three'
  * Lifecycle state of a block:
  * - `resting`: stationary, sitting on whatever is below it — resting blocks,
  *   the ground, or the character's head.
- * - `falling`: unsupported, moving straight down until it lands on a support.
+ * - `held`: owned by the selection while the player operates it; ignores
+ *   gravity, presses nothing, and hovers where it was picked up.
+ * - `falling`: unsupported, moving straight down until it lands on a support
+ *   (which may be the character's head).
  */
-export type BlockState = 'resting' | 'falling'
+export type BlockState = 'resting' | 'held' | 'falling'
 
 /** Creation parameters for one block. `size` is the full local size. */
 export interface BlockSpec {

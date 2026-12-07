@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { input, MouseButton } from '../../src/core/InputManager'
+import { blocksOverlap } from '../../src/systems/Blocks'
 import { Manipulation } from '../../src/systems/Manipulation'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { Player } from '../../src/entities/Player'
@@ -72,9 +73,124 @@ describe('Manipulation', () => {
     click()
     expect(manipulation.selectedBlock).toBe(target)
     expect(manipulation.axis).toBe('z') // the block lies straight ahead
+    // Selection holds the block: no gravity, pressing nothing.
+    expect(target.state).toBe('held')
 
     click()
     expect(manipulation.selectedBlock).toBeNull()
+    // Released over support: resting again.
+    expect(target.state).toBe('resting')
+  })
+
+  it('releases a held block into falling when deselected in mid-air', () => {
+    click()
+    expect(target.state).toBe('held')
+
+    // Held blocks ignore gravity: carry it up with a direct pose change.
+    physics.setPose(target, new THREE.Vector3(0, 4, -5), target.halfExtents, 0)
+    host.step(STEP)
+    expect(target.state).toBe('held')
+    expect(target.position.y).toBeCloseTo(4)
+
+    click() // deselect (the pointer no longer aims at the lifted block)
+    expect(target.state).toBe('falling')
+
+    for (let i = 0; i < 240 && target.state !== 'resting'; i++) {
+      physics.step(STEP)
+    }
+    expect(target.state).toBe('resting')
+    expect(target.position.y).toBeCloseTo(0.5) // landed on the ground below
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('rotates continuously while Q or E is held and wraps into [-π, π)', () => {
+    click()
+    press('KeyQ') // counterclockwise from above: yaw increases
+    host.step(0.5) // 0.5 s × 120°/s = 60°
+    release('KeyQ')
+    expect(target.yaw).toBeCloseTo(Math.PI / 3, 1)
+    expect(Math.abs(target.yaw)).toBeLessThanOrEqual(Math.PI)
+
+    press('KeyE') // clockwise: yaw decreases
+    host.step(0.5)
+    release('KeyE')
+    expect(target.yaw).toBeCloseTo(0, 1)
+
+    press('KeyQ')
+    host.step(4) // 480° wraps to 120°
+    release('KeyQ')
+    expect(target.yaw).toBeCloseTo((120 * Math.PI) / 180, 1)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('stops rotating when the block reaches a neighbor', () => {
+    const long = physics.addBlock({
+      center: new THREE.Vector3(-6, 0.5, -2),
+      size: new THREE.Vector3(4, 1, 1),
+    })
+    const stopper = physics.addBlock({
+      center: new THREE.Vector3(-4.4, 0.5, -3.6),
+      size: new THREE.Vector3(1.5, 1, 1.5),
+    })
+
+    host.getCamera().position.set(-6, 2, 0)
+    host.getCamera().lookAt(long.position)
+    host.render()
+    click()
+    expect(manipulation.selectedBlock).toBe(long)
+
+    press('KeyQ')
+    host.step(1.5) // free rotation would carry the long side well past the stopper
+    const blockedYaw = long.yaw
+    host.step(0.5)
+    release('KeyQ')
+
+    expect(long.yaw).toBe(blockedYaw) // fully stopped
+    expect(long.yaw).toBeGreaterThan(0.1) // it did rotate toward the neighbor
+    expect(blocksOverlap(long, stopper)).toBe(false)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('keeps a block held when it rotates off its support, dropping it on deselect', () => {
+    // Pedestal on the ground slab (which spans [-5, 5]²), plank cantilevered
+    // 60 cm past the pedestal's edge.
+    physics.addBlock({ center: new THREE.Vector3(2, 1.5, 2), size: new THREE.Vector3(1, 3, 1) })
+    const plank = physics.addBlock({
+      center: new THREE.Vector3(3.4, 3.5, 2),
+      size: new THREE.Vector3(3, 1, 1.5),
+    })
+    expect(plank.state).toBe('resting')
+
+    host.getCamera().position.set(3.4, 6, 4)
+    host.getCamera().lookAt(plank.position)
+    host.render()
+    click()
+    expect(manipulation.selectedBlock).toBe(plank)
+    expect(plank.state).toBe('held')
+
+    // Rotate ~90°: the footprint swings off the pedestal edge, but a held
+    // block ignores gravity and hovers where it is.
+    press('KeyQ')
+    host.step(0.75)
+    release('KeyQ')
+    expect(plank.state).toBe('held')
+    expect(plank.yaw).toBeGreaterThan(1.2)
+    expect(plank.position.y).toBeCloseTo(3.5)
+
+    for (let i = 0; i < 30; i++) {
+      physics.step(STEP)
+    }
+    expect(plank.state).toBe('held') // still hovering
+
+    // Deselect: released without support, it falls to the ground.
+    click()
+    expect(plank.state).toBe('falling')
+    for (let i = 0; i < 240 && plank.state !== 'resting'; i++) {
+      physics.step(STEP)
+    }
+    expect(plank.state).toBe('resting')
+    expect(plank.position.y).toBeCloseTo(0.5) // landed on the ground
+    expect(physics.checkInvariants()).toEqual([])
   })
 
   it('stretches along the chosen axis per wheel notch', () => {
