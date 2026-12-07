@@ -1,0 +1,202 @@
+import * as THREE from 'three'
+import type { Engine } from '../core/Engine'
+import type { Block } from '../systems/Blocks'
+
+// Blocks pool into one InstancedMesh per (32 m chunk × material): each pool is
+// a single draw call, and chunk-sized bounding spheres let the renderer skip
+// whole groups that are off screen.
+const GROUP_SIZE = 32
+// Capacity growth headroom: pools re-allocate to double capacity, so repeated
+// inserts amortize to an occasional buffer rebuild.
+const CAPACITY_GROWTH = 2
+
+const UP_AXIS = new THREE.Vector3(0, 1, 0)
+
+/** One rendered block and the render state used to skip unchanged uploads. */
+interface InstanceEntry {
+  block: Block
+  /** Instance slot inside `group.mesh`. */
+  index: number
+  group: BlockGroup
+  /** The pose last written to the instance matrix; changes mark it for upload. */
+  lastPosition: THREE.Vector3
+  lastScale: THREE.Vector3
+  lastYaw: number
+}
+
+/** One InstancedMesh draw call plus the entries rendered by it. */
+interface BlockGroup {
+  mesh: THREE.InstancedMesh
+  entries: InstanceEntry[]
+}
+
+/**
+ * Renders collision blocks in 32 m spatial groups, pooling instances by
+ * material so each group draws in one call. Invisible blocks (air walls) are
+ * never registered; the selection highlight is a separate wireframe and does
+ * not touch instance colors.
+ *
+ * Per frame `sync()` blends every block between its last two fixed-step poses
+ * and uploads only the instance matrices that actually changed. Growing a
+ * group re-allocates its instance buffer with doubled capacity.
+ */
+export class BlockRenderer {
+  private readonly engine: Engine
+  private readonly scene: THREE.Scene
+  // One shared unit box; each instance matrix carries translation, yaw, and scale.
+  private readonly geometry = new THREE.BoxGeometry(1, 1, 1)
+  private readonly groups = new Map<string, BlockGroup>()
+  private readonly entries = new Map<Block, InstanceEntry>()
+  private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
+  private readonly unsubscribeUpdate: () => void
+  // Scratch state, so syncing allocates nothing per frame.
+  private readonly interpolatedPosition = new THREE.Vector3()
+  private readonly matrix = new THREE.Matrix4()
+  private readonly quaternion = new THREE.Quaternion()
+  private readonly scale = new THREE.Vector3()
+  private isDisposed = false
+
+  constructor(engine: Engine, scene: THREE.Scene) {
+    this.engine = engine
+    this.scene = scene
+    this.unsubscribeUpdate = engine.onUpdate(() => this.sync())
+  }
+
+  /** Add a visible block to its 32 m group and material pool. */
+  register(block: Block, color: number): void {
+    if (block.invisible || this.entries.has(block)) return
+    const gx = Math.floor(block.position.x / GROUP_SIZE)
+    const gz = Math.floor(block.position.z / GROUP_SIZE)
+    const key = `${gx}:${gz}:${color}`
+    let group = this.groups.get(key)
+    if (!group) {
+      const mesh = new THREE.InstancedMesh(this.geometry, this.material(color), 1)
+      // Blocks are moved, stretched, and rotated during play, so their
+      // matrices change often.
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.boundingSphere = null
+      this.scene.add(mesh)
+      group = { mesh, entries: [] }
+      this.groups.set(key, group)
+    }
+
+    const index = group.entries.length
+    this.ensureCapacity(group, index + 1)
+    group.mesh.count = index + 1
+    const entry: InstanceEntry = {
+      block,
+      index,
+      group,
+      lastPosition: new THREE.Vector3(),
+      lastScale: new THREE.Vector3(),
+      lastYaw: Number.NaN, // NaN never compares equal, so the first write lands
+    }
+    group.entries.push(entry)
+    this.entries.set(block, entry)
+    this.writeInstance(entry, 1)
+  }
+
+  /** Number of pooled InstancedMesh draw calls. */
+  get groupCount(): number {
+    return this.groups.size
+  }
+
+  /** Total number of visible block instances across every pool. */
+  get instanceCount(): number {
+    return this.entries.size
+  }
+
+  /** All InstancedMesh pools, for inspection and tests. */
+  get instancedMeshes(): readonly THREE.InstancedMesh[] {
+    return [...this.groups.values()].map((group) => group.mesh)
+  }
+
+  /**
+   * Blend every instance between its block's last two fixed-step poses and
+   * upload only the matrices that changed since the previous frame.
+   */
+  sync(): void {
+    if (this.isDisposed) return
+    const alpha = this.engine.fixedAlpha
+    for (const entry of this.entries.values()) {
+      this.writeInstance(entry, alpha)
+    }
+  }
+
+  /** Remove all pools and subscriptions, releasing geometry, materials, and GPU buffers. */
+  dispose(): void {
+    if (this.isDisposed) return
+
+    this.unsubscribeUpdate()
+    for (const group of this.groups.values()) {
+      group.mesh.removeFromParent()
+      group.mesh.dispose()
+    }
+    this.groups.clear()
+    this.entries.clear()
+    this.geometry.dispose()
+    for (const material of this.materials.values()) {
+      material.dispose()
+    }
+    this.materials.clear()
+    this.isDisposed = true
+  }
+
+  /** Return the shared material for a color, creating it on first use. */
+  private material(color: number): THREE.MeshStandardMaterial {
+    let material = this.materials.get(color)
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ color })
+      this.materials.set(color, material)
+    }
+    return material
+  }
+
+  /**
+   * Grow a group's instance buffer when it would overflow: three sizes the
+   * buffer at construction and never resizes it, so growth re-allocates at
+   * double capacity, copies the old matrices, and swaps the attribute.
+   */
+  private ensureCapacity(group: BlockGroup, required: number): void {
+    const current = group.mesh.instanceMatrix
+    if (required <= current.count) return
+
+    const capacity = Math.max(required, current.count * CAPACITY_GROWTH)
+    const expanded = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16)
+    expanded.setUsage(current.usage)
+    expanded.array.set(current.array)
+    current.dispose() // release the old GPU buffer
+    group.mesh.instanceMatrix = expanded
+    expanded.needsUpdate = true // full upload of the new buffer
+  }
+
+  /**
+   * Write one instance matrix from the block's interpolated pose. Blocks whose
+   * pose has not changed since the previous frame are skipped, leaving their
+   * uploaded matrices untouched.
+   */
+  private writeInstance(entry: InstanceEntry, alpha: number): void {
+    const block = entry.block
+    this.interpolatedPosition.lerpVectors(block.previousPosition, block.position, alpha)
+    this.scale.set(block.halfExtents.x * 2, block.halfExtents.y * 2, block.halfExtents.z * 2)
+    const unchanged =
+      entry.lastPosition.distanceToSquared(this.interpolatedPosition) < 1e-12 &&
+      entry.lastScale.distanceToSquared(this.scale) < 1e-12 &&
+      entry.lastYaw === block.yaw
+    if (unchanged) {
+      return
+    }
+    entry.lastPosition.copy(this.interpolatedPosition)
+    entry.lastScale.copy(this.scale)
+    entry.lastYaw = block.yaw
+
+    this.quaternion.setFromAxisAngle(UP_AXIS, block.yaw)
+    this.matrix.compose(this.interpolatedPosition, this.quaternion, this.scale)
+    entry.group.mesh.setMatrixAt(entry.index, this.matrix)
+    const matrixAttribute = entry.group.mesh.instanceMatrix
+    matrixAttribute.addUpdateRange(entry.index * 16, 16)
+    matrixAttribute.needsUpdate = true
+    // The union bounding sphere no longer fits; three recomputes it on demand.
+    entry.group.mesh.boundingSphere = null
+  }
+}

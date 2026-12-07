@@ -83,7 +83,7 @@ const scratchCellKeys: number[] = []
  */
 export class PhysicsWorld {
   private readonly hash = new SpatialHash()
-  private readonly blocks = new Set<Block>()
+  private readonly blockSet = new Set<Block>()
   private readonly falling = new Set<Block>()
   // Resting blocks whose only support is the character's head. They fall again
   // once the character steps out from under them.
@@ -95,7 +95,12 @@ export class PhysicsWorld {
 
   /** Number of blocks in the world. */
   get blockCount(): number {
-    return this.blocks.size
+    return this.blockSet.size
+  }
+
+  /** Read-only traversal of every block registered in the world. */
+  get blocks(): ReadonlySet<Block> {
+    return this.blockSet
   }
 
   /**
@@ -106,7 +111,7 @@ export class PhysicsWorld {
   addBlock(spec: BlockSpec): Block {
     const block = createBlock(spec)
     this.hash.insert(block)
-    this.blocks.add(block)
+    this.blockSet.add(block)
     this.refreshSupport(block)
     return block
   }
@@ -114,7 +119,7 @@ export class PhysicsWorld {
   /** Remove a block from the simulation and the index, and clear its support relations. */
   removeBlock(block: Block): void {
     this.hash.remove(block)
-    this.blocks.delete(block)
+    this.blockSet.delete(block)
     this.falling.delete(block)
     this.characterSupported.delete(block)
     this.detachSupports(block)
@@ -570,7 +575,7 @@ export class PhysicsWorld {
    */
   checkInvariants(): string[] {
     const violations: string[] = []
-    const all = [...this.blocks]
+    const all = [...this.blockSet]
 
     for (const block of all) {
       // 1. resting supports match geometry, recomputed by linear scan.

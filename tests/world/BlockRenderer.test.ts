@@ -1,0 +1,93 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { PhysicsWorld } from '../../src/systems/Physics'
+import { BlockRenderer } from '../../src/world/BlockRenderer'
+import { FakeLoopHost } from '../helpers/FakeLoopHost'
+
+describe('BlockRenderer', () => {
+  it('pools visible blocks and keeps instance matrices at block poses', () => {
+    const scene = new THREE.Scene()
+    const physics = new PhysicsWorld()
+    const host = new FakeLoopHost()
+    const renderer = new BlockRenderer(host.asEngine(), scene)
+    const first = physics.addBlock({
+      center: new THREE.Vector3(1, 2, 3),
+      size: new THREE.Vector3(2, 4, 6),
+      yaw: Math.PI / 2,
+    })
+    const second = physics.addBlock({
+      center: new THREE.Vector3(2, 1, 4),
+      size: new THREE.Vector3(1, 2, 3),
+      invisible: false,
+    })
+    const third = physics.addBlock({
+      center: new THREE.Vector3(3, 1, 5),
+      size: new THREE.Vector3(2, 2, 2),
+    })
+    const fourth = physics.addBlock({
+      center: new THREE.Vector3(4, 1, 6),
+      size: new THREE.Vector3(3, 3, 3),
+    })
+    renderer.register(first, 0xff0000)
+    renderer.register(second, 0xff0000)
+    renderer.register(third, 0xff0000)
+    renderer.register(fourth, 0xff0000)
+
+    expect(renderer.instanceCount).toBe(4)
+    expect(renderer.groupCount).toBe(1)
+    expect(renderer.instancedMeshes).toHaveLength(1)
+    const mesh = renderer.instancedMeshes[0]
+    expect(mesh.count).toBe(4)
+    expect(mesh.instanceMatrix.count).toBeGreaterThanOrEqual(mesh.count)
+
+    const matrix = new THREE.Matrix4()
+    const position = new THREE.Vector3()
+    const quaternion = new THREE.Quaternion()
+    const scale = new THREE.Vector3()
+    for (const [index, expectedPosition] of [
+      [0, [1, 2, 3]],
+      [1, [2, 1, 4]],
+      [2, [3, 1, 5]],
+      [3, [4, 1, 6]],
+    ] as const) {
+      mesh.getMatrixAt(index, matrix)
+      matrix.decompose(position, quaternion, scale)
+      expect(position.toArray()).toEqual(expectedPosition)
+    }
+    expect(scale.toArray()).toEqual([3, 3, 3])
+  })
+
+  it('updates a moved block and dispose empties the scene', () => {
+    const scene = new THREE.Scene()
+    const physics = new PhysicsWorld()
+    const host = new FakeLoopHost()
+    const renderer = new BlockRenderer(host.asEngine(), scene)
+    const block = physics.addBlock({
+      center: new THREE.Vector3(0, 1, 0),
+      size: new THREE.Vector3(1, 1, 1),
+    })
+    renderer.register(block, 0x123456)
+
+    physics.setPose(block, new THREE.Vector3(5, 3, -2), new THREE.Vector3(2, 2, 2), Math.PI / 4)
+    host.render(0)
+
+    const mesh = renderer.instancedMeshes[0]
+    const matrix = new THREE.Matrix4()
+    mesh.getMatrixAt(0, matrix)
+    const position = new THREE.Vector3()
+    const quaternion = new THREE.Quaternion()
+    const scale = new THREE.Vector3()
+    matrix.decompose(position, quaternion, scale)
+    expect(position.toArray()).toEqual([5, 3, -2])
+    expect(scale.x).toBeCloseTo(4)
+    expect(scale.y).toBeCloseTo(4)
+    expect(scale.z).toBeCloseTo(4)
+    expect(mesh.boundingSphere).toBeNull()
+
+    renderer.dispose()
+    renderer.dispose()
+    expect(renderer.instanceCount).toBe(0)
+    expect(renderer.instancedMeshes).toHaveLength(0)
+    expect(scene.children).toHaveLength(0)
+  })
+})

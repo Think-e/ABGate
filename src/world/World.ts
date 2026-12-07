@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
-import type { Block } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/Physics'
+import { BlockRenderer } from './BlockRenderer'
 
 const SKY_COLOR = 0x87ceeb
 const GROUND_COLOR = 0x8fb573
@@ -9,7 +9,7 @@ const OBSTACLE_COLOR = 0xb08e5a
 const WALL_COLOR = 0xcc6b5a
 const BRIDGE_COLOR = 0x6f9fc8
 
-/** Level solid: a block's spec plus whether it renders a box mesh and is operable. */
+/** Level solid: a block's spec plus whether it renders and is player-operable. */
 interface SolidSpec {
   readonly center: THREE.Vector3
   readonly size: THREE.Vector3
@@ -112,35 +112,37 @@ const CRATE_WALL: readonly SolidSpec[] = [
 /**
  * Builds the level: sky, lights, ground with a trench, air walls, fixed
  * obstacles, and movable blocks. Every solid registers a physics block;
- * visible ones also add a unit box mesh whose pose follows the block each
- * frame (blocks can fall or be stretched). dispose() removes the level from
- * the scene, releases its GPU resources, and stops the sync; the blocks stay
- * registered in the physics world.
+ * visible ones register with the block renderer, which draws them as
+ * instanced groups. dispose() removes the level from the scene and disposes
+ * the block renderer (including one injected through the constructor); the
+ * blocks stay registered in the physics world.
  */
 export class World {
-  private readonly engine: Engine
   private readonly scene: THREE.Scene
   private readonly physics: PhysicsWorld
-  private readonly boxGeometry = new THREE.BoxGeometry(1, 1, 1)
-  private readonly solidMeshes: Array<{ mesh: THREE.Mesh; block: Block }> = []
+  readonly blockRenderer: BlockRenderer
   private readonly lights: THREE.Light[] = []
   private readonly grid: THREE.GridHelper
-  // Shared per-color materials, so same-colored solids reference one instance.
-  private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
-  private readonly unsubscribeUpdate: () => void
   private isDisposed = false
 
   /**
-   * Populate the scene with lights and static solids, register their blocks,
-   * and start the per-frame mesh sync.
-   * @param engine The engine providing the scene updates and the blend fraction.
+   * Populate the scene with lights and level solids, register their blocks,
+   * and hand the visible ones to the block renderer.
+   * @param engine The engine providing the frame loop for the block renderer.
    * @param scene The scene to add level geometry to.
    * @param physics The collision world receiving the static blocks.
+   * @param blockRenderer The renderer drawing the visible blocks. Created on
+   *   demand when omitted, and always disposed together with the world.
    */
-  constructor(engine: Engine, scene: THREE.Scene, physics: PhysicsWorld) {
-    this.engine = engine
+  constructor(
+    engine: Engine,
+    scene: THREE.Scene,
+    physics: PhysicsWorld,
+    blockRenderer?: BlockRenderer,
+  ) {
     this.scene = scene
     this.physics = physics
+    this.blockRenderer = blockRenderer ?? new BlockRenderer(engine, scene)
 
     scene.background = new THREE.Color(SKY_COLOR)
 
@@ -171,23 +173,13 @@ export class World {
     for (const wall of AIR_WALLS) {
       this.addSolid(wall)
     }
-
-    this.unsubscribeUpdate = engine.onUpdate(() => this.syncMeshes())
   }
 
-  /** Remove the level from the scene, release its GPU resources, and clear the sky. */
+  /** Remove the level from the scene, dispose the block renderer, and clear the sky. */
   dispose(): void {
     if (this.isDisposed) return
 
-    this.unsubscribeUpdate()
-    for (const entry of this.solidMeshes) {
-      entry.mesh.removeFromParent()
-    }
-    this.solidMeshes.length = 0
-    this.boxGeometry.dispose()
-    for (const material of this.materials.values()) {
-      material.dispose()
-    }
+    this.blockRenderer.dispose()
     for (const light of this.lights) {
       light.removeFromParent()
     }
@@ -205,20 +197,7 @@ export class World {
     this.isDisposed = true
   }
 
-  /** Return the shared material for a color, creating it on first use. */
-  private material(color: number): THREE.MeshStandardMaterial {
-    let material = this.materials.get(color)
-    if (!material) {
-      material = new THREE.MeshStandardMaterial({ color })
-      this.materials.set(color, material)
-    }
-    return material
-  }
-
-  /**
-   * Register a solid as a physics block, plus a unit box mesh (unless the
-   * solid is invisible) scaled to the block's size and moved with it.
-   */
+  /** Register a solid as a physics block and as a visible rendering instance. */
   private addSolid(solid: SolidSpec, color?: number): void {
     const block = this.physics.addBlock({
       center: solid.center,
@@ -229,26 +208,7 @@ export class World {
     })
 
     if (!solid.invisible) {
-      const mesh = new THREE.Mesh(this.boxGeometry, this.material(color ?? 0))
-      mesh.position.copy(solid.center)
-      if (solid.yaw !== undefined) {
-        mesh.rotation.y = solid.yaw
-      }
-      mesh.scale.copy(solid.size)
-      this.scene.add(mesh)
-      this.solidMeshes.push({ mesh, block })
-    }
-  }
-
-  /** Blend each mesh between its block's last two simulation poses. */
-  private syncMeshes(): void {
-    if (this.isDisposed) return
-
-    const alpha = this.engine.fixedAlpha
-    for (const { mesh, block } of this.solidMeshes) {
-      mesh.position.lerpVectors(block.previousPosition, block.position, alpha)
-      mesh.rotation.y = block.yaw
-      mesh.scale.set(block.halfExtents.x * 2, block.halfExtents.y * 2, block.halfExtents.z * 2)
+      this.blockRenderer.register(block, color ?? 0xffffff)
     }
   }
 }

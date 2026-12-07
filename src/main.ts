@@ -7,6 +7,7 @@ import { World } from './world/World'
 import { Player } from './entities/Player'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
 import { DebugPanel } from './ui/DebugPanel'
+import { BlockRenderer } from './world/BlockRenderer'
 
 const engine = new Engine()
 input.init(engine.getRenderer().domElement)
@@ -18,7 +19,8 @@ engine.onFixedUpdate((deltaTime) => physics.step(deltaTime))
 
 const camera = engine.getCamera()
 
-const world = new World(engine, engine.getScene(), physics)
+const blockRenderer = new BlockRenderer(engine, engine.getScene())
+const world = new World(engine, engine.getScene(), physics, blockRenderer)
 const player = new Player(engine, physics)
 new ThirdPersonCamera(engine, camera, player, physics)
 // Registered after the player, so stretching validates against the latest position.
@@ -29,5 +31,11 @@ engine.start()
 
 // Dev-only handle for probes and tests; stripped from production builds.
 if (import.meta.env.DEV) {
-  ;(window as unknown as { __game?: unknown }).__game = { player, physics, camera, world }
+  ;(window as unknown as { __game?: unknown }).__game = {
+    player,
+    physics,
+    camera,
+    world,
+    blockRenderer,
+  }
 }

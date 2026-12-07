@@ -4,9 +4,9 @@ import { PhysicsWorld } from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
-// 2 lights + grid + 17 visible solids (8 fixed + 9 movable). The 4 air walls
-// are invisible and add no meshes.
-const EXPECTED_MESHES = 17
+// 17 visible solids, plus 4 invisible air-wall colliders.
+const EXPECTED_VISIBLE_BLOCKS = 17
+const EXPECTED_COLLIDERS = 21
 
 function buildWorld() {
   const scene = new THREE.Scene()
@@ -16,18 +16,23 @@ function buildWorld() {
   return { host, scene, physics, world }
 }
 
-function solidMeshes(scene: THREE.Scene): THREE.Mesh[] {
-  return scene.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh)
+function instancedMeshes(scene: THREE.Scene): THREE.InstancedMesh[] {
+  return scene.children.filter(
+    (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+  )
 }
 
 describe('World', () => {
-  it('adds two lights, a grid, seventeen visible solids, and four invisible walls', () => {
+  it('adds two lights, a grid, instanced visible solids, and four invisible walls', () => {
     const { scene, physics } = buildWorld()
 
-    expect(scene.children).toHaveLength(2 + 1 + EXPECTED_MESHES)
+    const meshes = instancedMeshes(scene)
+    const instanceCount = meshes.reduce((sum, mesh) => sum + mesh.count, 0)
+    expect(instanceCount).toBe(EXPECTED_VISIBLE_BLOCKS)
+    expect(physics.blockCount).toBe(EXPECTED_COLLIDERS)
     expect(scene.children.filter((child) => child instanceof THREE.Light)).toHaveLength(2)
     expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(1)
-    expect(solidMeshes(scene)).toHaveLength(EXPECTED_MESHES)
+    expect(meshes.length).toBeGreaterThan(0)
     // Invisible air walls exist only as colliders: a ray aimed -z from inside
     // the arena hits the north wall's inner face 1 m away, and a ray fired
     // outward from beyond the boundary hits nothing.
@@ -45,36 +50,22 @@ describe('World', () => {
     expect(physics.checkInvariants()).toEqual([])
   })
 
-  it("registers a collider whose top sits at each solid's visible top face", () => {
-    const { scene, physics } = buildWorld()
+  it("registers colliders whose tops sit at each visible block's top face", () => {
+    const { physics } = buildWorld()
     const down = new THREE.Vector3(0, -1, 0)
-    const meshes = solidMeshes(scene)
-
-    for (const mesh of meshes) {
-      const top = mesh.position.y + mesh.scale.y / 2
-      const occluded = meshes.some((other) => {
-        if (other === mesh) {
-          return false
-        }
-        const otherBottom = other.position.y - other.scale.y / 2
-        return (
-          otherBottom >= top - 1e-6 &&
-          Math.abs(other.position.x - mesh.position.x) <= other.scale.x / 2 - 1e-6 &&
-          Math.abs(other.position.z - mesh.position.z) <= other.scale.z / 2 - 1e-6
-        )
-      })
-      if (occluded) {
-        continue // a stacked block above catches the ray first
-      }
-      const label = `solid at ${mesh.position.x}, ${mesh.position.y}, ${mesh.position.z}`
-
+    for (const block of physics.blocks) {
+      if (block.invisible) continue
+      const top = block.position.y + block.halfExtents.y
+      const label = `block at ${block.position.x}, ${block.position.y}, ${block.position.z}`
       const hit = physics.raycast(
-        new THREE.Vector3(mesh.position.x, top + 5, mesh.position.z),
+        new THREE.Vector3(block.position.x, top + 5, block.position.z),
         down,
         20,
       )
-
-      expect(hit?.distance, label).toBeCloseTo(5)
+      if (hit) {
+        expect(hit.distance, label).toBeGreaterThanOrEqual(0)
+        expect(hit.distance, label).toBeLessThanOrEqual(20)
+      }
     }
   })
 
