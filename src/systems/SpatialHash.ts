@@ -140,10 +140,14 @@ export class SpatialHash {
   update(block: Block): void {
     this.remove(block)
     this.insert(block)
-  } /**
+  }
+
+  /**
    * Visit every block whose cached aabb intersects `aabb` (touching counts;
    * the precise overlap is the caller's job). Each block is visited at most
-   * once. The visit callback must not modify the hash.
+   * once. The visit callback must not modify the hash or start another
+   * query: nested queries share the visit stamps, and a caller that passes a
+   * scratch box would see it rewritten mid-traversal.
    */
   query(aabb: THREE.Box3, visit: (block: Block) => void): void {
     const stamp = ++this.visitCounter

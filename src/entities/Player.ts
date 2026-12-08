@@ -50,7 +50,7 @@ function wrapAngle(angle: number): number {
 
 /**
  * Player placeholder with smoothed movement, gravity, and jumping, simulated at
- * the engine's fixed step against the static collision world. Also owns the
+ * the engine's fixed step against the block collision world. Also owns the
  * view angles (facing yaw and view pitch) that the third person camera follows.
  */
 export class Player {
@@ -65,7 +65,7 @@ export class Player {
   // Simulation state: linear motion (velocity in world units per second,
   // position in world units).
   private readonly simVelocity = new THREE.Vector3()
-  // The authoritative position (center of the collision box) and its value
+  // The authoritative position (center of the collision cylinder) and its value
   // before the latest fixed step; syncRender() blends between the two.
   private readonly simPosition = SPAWN_POSITION.clone()
   private readonly previousSimPosition = SPAWN_POSITION.clone()
@@ -207,6 +207,16 @@ export class Player {
   /** Vertical view angle blended for the current render frame, in radians. */
   get viewPitch(): number {
     return THREE.MathUtils.lerp(this.previousPitch, this.currentPitch, this.engine.fixedAlpha)
+  }
+
+  /** The authoritative simulation position; fixed-step logic reads this, not `position`. */
+  get simulationPosition(): THREE.Vector3 {
+    return this.simPosition
+  }
+
+  /** The authoritative simulation facing yaw, in radians, wrapped to [-π, π). */
+  get simulationYaw(): number {
+    return this.currentYaw
   }
 
   /** Whether the last simulation step found ground under the player's feet. */

@@ -77,9 +77,10 @@ const scratchCellKeys: number[] = []
  * block that loses its support falls straight down (`step`). The character's
  * head is a landing surface like any other: a released block lands on it and
  * stays until the character steps away. A held block — the current selection —
- * ignores gravity until `release` returns it to rest or fall. All pose changes
- * go through `setPose`, which keeps the index and the support relations
- * (supports / pressedBy) in sync.
+ * ignores gravity until `release` returns it to rest or fall; it presses
+ * nothing, but resting blocks may stand on it, and they fall when it moves
+ * out from under them. All pose changes go through `setPose`, which keeps the
+ * index and the support relations (supports / pressedBy) in sync.
  */
 export class PhysicsWorld {
   private readonly hash = new SpatialHash()
@@ -116,8 +117,13 @@ export class PhysicsWorld {
     return block
   }
 
-  /** Remove a block from the simulation and the index, and clear its support relations. */
+  /**
+   * Remove a block from the simulation and the index, and clear its support
+   * relations. The blocks resting on it are refreshed afterwards: they lose
+   * this support and fall, or settle on whatever else is below them.
+   */
   removeBlock(block: Block): void {
+    const riders = [...block.pressedBy]
     this.hash.remove(block)
     this.blockSet.delete(block)
     this.falling.delete(block)
@@ -127,6 +133,11 @@ export class PhysicsWorld {
       supported.supports.delete(block)
     }
     block.pressedBy.clear()
+    // Refresh only after the block is gone from the index, or the riders'
+    // bottom queries would still find it as a support.
+    for (const rider of riders) {
+      this.refreshSupport(rider)
+    }
   }
 
   /**
@@ -140,14 +151,25 @@ export class PhysicsWorld {
 
   /**
    * Cast a ray against all blocks. The direction is normalized internally, so
-   * the distance is in world units.
+   * the distance is in world units. Pass `skipInvisible` for rays that model
+   * vision or pointing (camera occlusion, block picking) — invisible blocks
+   * such as the level boundary air walls must not block them. Default false,
+   * so gameplay queries like support checks still see every block.
    * @returns The closest hit with its block and face normal, or null when nothing is hit.
    */
-  raycast(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number): RaycastHit | null {
+  raycast(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    maxDistance: number,
+    skipInvisible = false,
+  ): RaycastHit | null {
     // Holder object: the closure writes it, and property narrowing survives
     // the call, unlike narrowing on closure-assigned locals.
     const best = { hit: null as BlockHit | null, distance: Infinity }
     this.hash.raycast(origin, direction, maxDistance, (block) => {
+      if (skipInvisible && block.invisible) {
+        return best.hit === null ? null : best.distance
+      }
       const hit = raycastBlock(origin, direction, maxDistance, block)
       if (hit !== null && hit.distance < best.distance) {
         best.distance = hit.distance
@@ -343,7 +365,7 @@ export class PhysicsWorld {
           return // floor-like: standing height or a steppable ledge
         }
         if (block.aabb.min.y >= head - TOUCH_EPSILON) {
-          return // flush with the head (a block resting on it) or fully below it
+          return // flush with the head (a block resting on it) or fully above it
         }
         const distance = distanceToFootprint(block, position.x, position.z)
         if (distance < nearest.distance) {
@@ -425,9 +447,13 @@ export class PhysicsWorld {
   /**
    * Apply a new pose to a block and refresh the index and support relations.
    * This is the only sanctioned way to move, stretch, or rotate a resting or
-   * held block. A non-fixed resting block left without support starts falling.
+   * held block; it throws on a falling block, whose pose the fall owns until
+   * it lands. A non-fixed resting block left without support starts falling.
    */
   setPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): void {
+    if (block.state === 'falling') {
+      throw new Error('setPose only accepts resting or held blocks')
+    }
     block.position.copy(position)
     block.halfExtents.copy(halfExtents)
     block.yaw = yaw
@@ -474,23 +500,25 @@ export class PhysicsWorld {
     return true
   }
 
-  /** Whether the block can be picked up: resting, level-independent, and with nothing on top. */
+  /** Whether the block can be picked up: resting, not fixed, and with nothing on top. */
   isFree(block: Block): boolean {
     return block.state === 'resting' && !block.fixed && block.pressedBy.size === 0
   }
 
   /**
-   * Take a resting block into the held state: it ignores gravity, presses
+   * Take a free block into the held state: it ignores gravity, presses
    * nothing, and hovers where it is until released. Selecting a block calls
-   * this.
+   * this. Returns false and leaves the block untouched when it is not free
+   * (not resting, fixed, or with a block standing on it).
    */
-  hold(block: Block): void {
-    if (block.state !== 'resting') {
-      return
+  hold(block: Block): boolean {
+    if (!this.isFree(block)) {
+      return false
     }
     this.detachSupports(block)
     this.characterSupported.delete(block)
     block.state = 'held'
+    return true
   }
 
   /**
@@ -509,8 +537,9 @@ export class PhysicsWorld {
   /**
    * Advance block dynamics one fixed step: drop head-supported blocks the
    * character has stepped away from, then move falling blocks down onto the
-   * highest support below (a resting block's top, or the character's head).
-   * Call before character movement, so manipulations see settled blocks.
+   * highest support below (a resting or held block's top, or the character's
+   * head). Call before character movement, so manipulations see settled
+   * blocks.
    */
   step(deltaTime: number): void {
     if (this.characterSupported.size > 0) {
@@ -662,14 +691,26 @@ export class PhysicsWorld {
   }
 
   /**
-   * Recompute which resting blocks the block rests on (face flush within
-   * epsilon and footprints overlapping), rebuild both sides of the relations,
-   * and start a fall when a non-fixed resting block has no support left.
+   * Recompute which resting or held blocks the block rests on (face flush
+   * within epsilon and footprints overlapping), rebuild both sides of the
+   * relations, and start a fall when a non-fixed resting block has no support
+   * left. Held blocks press nothing and keep no supports of their own, but
+   * they can be pressed: their riders are refreshed (and fall once the held
+   * block moves out from under them), and flush overhangs above gain them as
+   * a support.
    */
   private refreshSupport(block: Block): void {
     this.detachSupports(block)
     if (block.state === 'held') {
-      // A held block presses nothing and is supported by the selection.
+      // Refresh the riders while they are still in pressedBy: each detach
+      // drops its relation to this block, so a rider left unsupported here
+      // falls, and one still flush on the top face keeps its relation.
+      for (const upper of [...block.pressedBy]) {
+        this.refreshSupport(upper)
+      }
+      // The held block may just have poked flush under an overhang that is
+      // not in pressedBy yet; the mirror refresh hands it the new support.
+      this.refreshOverhangs(block)
       return
     }
 
@@ -677,7 +718,8 @@ export class PhysicsWorld {
     scratchBox.min.set(block.aabb.min.x, bottom - SUPPORT_FACE_EPSILON, block.aabb.min.z)
     scratchBox.max.set(block.aabb.max.x, bottom + SUPPORT_FACE_EPSILON, block.aabb.max.z)
     this.hash.query(scratchBox, (surface) => {
-      if (surface === block || surface.state !== 'resting') {
+      // Falling surfaces are never supports; resting and held ones both are.
+      if (surface === block || surface.state === 'falling') {
         return
       }
       if (Math.abs(surface.aabb.max.y - bottom) > SUPPORT_FACE_EPSILON) {
@@ -701,11 +743,21 @@ export class PhysicsWorld {
       this.beginFall(block)
     }
 
-    // The block's top face may have moved under existing overhangs (a landed
-    // block poking flush below one), giving them a new support. Refresh them.
+    this.refreshOverhangs(block)
+  }
+
+  /**
+   * Refresh the resting overhangs whose bottoms sit flush on the block's top
+   * face: the face may have moved under them (a landed block poking flush
+   * below one), giving them a new support. Collect first and refresh after
+   * the query: a nested refreshSupport would rewrite the scratch box this
+   * query is still iterating, and queries must not nest.
+   */
+  private refreshOverhangs(block: Block): void {
     const top = block.aabb.max.y
     scratchBox.min.set(block.aabb.min.x, top - SUPPORT_FACE_EPSILON, block.aabb.min.z)
     scratchBox.max.set(block.aabb.max.x, top + SUPPORT_FACE_EPSILON, block.aabb.max.z)
+    const stale: Block[] = []
     this.hash.query(scratchBox, (upper) => {
       if (
         upper !== block &&
@@ -714,9 +766,12 @@ export class PhysicsWorld {
         Math.abs(upper.aabb.min.y - top) <= SUPPORT_FACE_EPSILON &&
         footprintsOverlap(upper, block)
       ) {
-        this.refreshSupport(upper)
+        stale.push(upper)
       }
     })
+    for (const upper of stale) {
+      this.refreshSupport(upper)
+    }
   }
 
   /** Ground truth support computation by linear scan, for invariant checks. */
@@ -725,7 +780,7 @@ export class PhysicsWorld {
     for (const surface of all) {
       if (
         surface !== block &&
-        surface.state === 'resting' &&
+        surface.state !== 'falling' &&
         Math.abs(surface.aabb.max.y - block.aabb.min.y) <= SUPPORT_FACE_EPSILON &&
         footprintsOverlap(surface, block)
       ) {
@@ -770,8 +825,8 @@ export class PhysicsWorld {
 
   /**
    * Highest surface at or below the block's bottom that its footprint
-   * overlaps — a resting block's top face, or the character's head — or
-   * -Infinity when the search finds nothing.
+   * overlaps — a resting or held block's top face, or the character's head —
+   * or -Infinity when the search finds nothing.
    */
   private findLandingTop(block: Block): number {
     scratchBox.min.set(block.aabb.min.x, block.aabb.min.y - LANDING_SEARCH_DEPTH, block.aabb.min.z)
@@ -779,7 +834,8 @@ export class PhysicsWorld {
 
     let best = -Infinity
     this.hash.query(scratchBox, (surface) => {
-      if (surface === block || surface.state !== 'resting') {
+      // Falling surfaces are not landing spots; resting and held ones are.
+      if (surface === block || surface.state === 'falling') {
         return
       }
       const top = surface.aabb.max.y

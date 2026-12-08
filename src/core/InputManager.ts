@@ -10,13 +10,17 @@ export const ACTIONS = {
   jump: ['Space'],
   rotateBlockLeft: ['KeyQ'],
   rotateBlockRight: ['KeyE'],
+  // Cycle the stretch axis: x -> z -> y -> x.
+  cycleStretchAxis: ['KeyX'],
   // Block movement, relative to the player's facing.
   moveBlockForward: ['ArrowUp'],
   moveBlockBackward: ['ArrowDown'],
   moveBlockLeft: ['ArrowLeft'],
   moveBlockRight: ['ArrowRight'],
-  raiseBlock: ['ShiftLeft', 'ShiftRight'],
-  lowerBlock: ['ControlLeft', 'ControlRight'],
+  raiseBlock: ['KeyR'],
+  lowerBlock: ['KeyC'],
+  // Toggle the debug panel's visibility.
+  toggleDebugPanel: ['F3'],
 } as const
 
 export type ActionName = keyof typeof ACTIONS

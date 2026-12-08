@@ -38,9 +38,16 @@ const PIT_FLOOR: SolidSpec = {
   size: new THREE.Vector3(50, 1, 5),
 }
 
-// Invisible walls just inside the ground's edges that keep the player and any
-// block inside the level: north and south span the full width, east and west
-// tuck between them so no two walls overlap.
+// Invisible colliders enclosing the whole world so neither the player nor any
+// block can escape, even through the trench. The shell is partitioned around
+// the level solids so no two colliders overlap:
+// - four side walls from the ground's top face (y = 0) up to the ceiling,
+// - two plugs sealing the trench ends (the trench cuts through the ground, so
+//   the side walls and the skirts below it both have a gap there),
+// - below-ground skirts from the air floor up to the ground's underside
+//   (y = -1), skipping the trench span,
+// - an air floor just below the pit floor's underside and an air ceiling
+//   overhead.
 const AIR_WALL_HEIGHT = 20
 const AIR_WALLS: readonly SolidSpec[] = [
   {
@@ -63,7 +70,71 @@ const AIR_WALLS: readonly SolidSpec[] = [
     size: new THREE.Vector3(1, AIR_WALL_HEIGHT, 48),
     invisible: true,
   },
+  // Trench end plugs: y ∈ [-2.5, 0], flush with the pit floor, the ground
+  // slabs, and the side walls.
+  {
+    center: new THREE.Vector3(24.5, -1.25, -8.5),
+    size: new THREE.Vector3(1, 2.5, 5),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(-24.5, -1.25, -8.5),
+    size: new THREE.Vector3(1, 2.5, 5),
+    invisible: true,
+  },
 ]
+
+const AIR_SKIRT_BOTTOM = -3.5
+const AIR_SKIRT_TOP = -1
+const AIR_SKIRT_HEIGHT = AIR_SKIRT_TOP - AIR_SKIRT_BOTTOM
+const AIR_SKIRT_MID_Y = (AIR_SKIRT_BOTTOM + AIR_SKIRT_TOP) / 2
+// East and west skirts split around the trench span z ∈ [-11, -6].
+const AIR_SKIRTS: readonly SolidSpec[] = [
+  {
+    center: new THREE.Vector3(0, AIR_SKIRT_MID_Y, -24.5),
+    size: new THREE.Vector3(50, AIR_SKIRT_HEIGHT, 1),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(0, AIR_SKIRT_MID_Y, 24.5),
+    size: new THREE.Vector3(50, AIR_SKIRT_HEIGHT, 1),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(24.5, AIR_SKIRT_MID_Y, -17.5),
+    size: new THREE.Vector3(1, AIR_SKIRT_HEIGHT, 13),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(24.5, AIR_SKIRT_MID_Y, 9),
+    size: new THREE.Vector3(1, AIR_SKIRT_HEIGHT, 30),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(-24.5, AIR_SKIRT_MID_Y, -17.5),
+    size: new THREE.Vector3(1, AIR_SKIRT_HEIGHT, 13),
+    invisible: true,
+  },
+  {
+    center: new THREE.Vector3(-24.5, AIR_SKIRT_MID_Y, 9),
+    size: new THREE.Vector3(1, AIR_SKIRT_HEIGHT, 30),
+    invisible: true,
+  },
+]
+
+const AIR_FLOOR: SolidSpec = {
+  // Top face sits a hair below the pit floor's underside: face-flush contact
+  // would read as support in checkInvariants, and the pit floor (added first)
+  // would then be missing that relation.
+  center: new THREE.Vector3(0, AIR_SKIRT_BOTTOM - 0.6, 0),
+  size: new THREE.Vector3(50, 1, 50),
+  invisible: true,
+}
+const AIR_CEILING: SolidSpec = {
+  center: new THREE.Vector3(0, AIR_WALL_HEIGHT + 0.5, 0),
+  size: new THREE.Vector3(50, 1, 50),
+  invisible: true,
+}
 
 // Fixed obstacles. The 30° slab sits clear of the step; its 0.8 m top is
 // reachable with a jump.
@@ -170,7 +241,7 @@ export class World {
     for (const solid of [...STACK_A, ...STACK_B, ...CRATE_WALL]) {
       this.addSolid(solid, OBSTACLE_COLOR)
     }
-    for (const wall of AIR_WALLS) {
+    for (const wall of [...AIR_WALLS, ...AIR_SKIRTS, AIR_FLOOR, AIR_CEILING]) {
       this.addSolid(wall)
     }
   }

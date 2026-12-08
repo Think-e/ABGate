@@ -1,12 +1,11 @@
 import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
+import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 
 // Window over which frame times are averaged into the displayed FPS, in seconds.
 const FPS_SAMPLE_INTERVAL = 0.25
-// Key that toggles the panel between visible and hidden.
-const TOGGLE_KEY = 'F3'
 
 /** Format a number to fixed decimal places without a signed "-0" display. */
 function formatNumber(value: number, digits: number): string {
@@ -84,7 +83,7 @@ export class DebugPanel {
     this.refreshMetrics()
 
     this.unsubscribeToggle = eventBus.on('input:keyDown', ({ code }) => {
-      if (code === TOGGLE_KEY) this.setVisible(!this.isVisible)
+      if (isActionKey(code, 'toggleDebugPanel')) this.setVisible(!this.isVisible)
     })
     this.unsubscribeUpdate = engine.onUpdate((deltaTime) => this.update(deltaTime))
   }

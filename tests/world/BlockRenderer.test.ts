@@ -65,6 +65,9 @@ describe('BlockRenderer', () => {
     const block = physics.addBlock({
       center: new THREE.Vector3(0, 1, 0),
       size: new THREE.Vector3(1, 1, 1),
+      // Fixed: this test exercises the renderer, and a simulated block would
+      // start falling with no ground under it.
+      fixed: true,
     })
     renderer.register(block, 0x123456)
 

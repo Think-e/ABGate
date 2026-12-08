@@ -98,6 +98,23 @@ describe('ThirdPersonCamera', () => {
     expectCameraAt(0, LOOK_AT_HEIGHT + 0.5, 0)
   })
 
+  it('ignores invisible blocks such as air walls when pulling in', () => {
+    // The same occluder as the pull-in case, but invisible like the level
+    // boundary air walls: the camera must keep its distance from them.
+    physics.addBlock({
+      center: new THREE.Vector3(0, LOOK_AT_HEIGHT + 2.35, 0),
+      size: new THREE.Vector3(4, 1, 4),
+      fixed: true,
+      invisible: true,
+    })
+    target.viewPitch = Math.PI / 2
+
+    host.render()
+
+    // Straight-down orbit puts the eye directly overhead, at the full distance.
+    expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
+  })
+
   it('pulls in with the same margin when the surface sits just past the desired eye', () => {
     // A slab 6 above the look-at point: 0.29 past the desired eye (5.708), but
     // within the extended ray range of 5.708 / 0.9 ≈ 6.34.

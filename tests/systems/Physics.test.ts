@@ -327,6 +327,24 @@ describe('PhysicsWorld', () => {
       expect(position.z).toBeCloseTo(0)
     })
 
+    it('is stopped by the trench end plugs while walking the pit floor', () => {
+      const { physics, move } = createWorld()
+      // The real level: the trench (pit floor top at y = -2.5) is capped at
+      // both ends, so the player cannot walk out under the side air walls.
+      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics)
+      const position = vec(0, REST_HEIGHT - 2.5, -8.5)
+      const velocity = vec(0, 0, 0)
+
+      for (let step = 0; step < 3600; step++) {
+        velocity.set(5, Math.max(velocity.y - GRAVITY * DT, -30), 0)
+        move(position, velocity)
+      }
+
+      expect(position.x).toBeCloseTo(24 - SHAPE.radius - SKIN)
+      expect(position.y).toBeCloseTo(REST_HEIGHT - 2.5)
+      expect(position.z).toBeCloseTo(-8.5)
+    })
+
     it('keeps the character out of every block while wandering a random field', () => {
       const random = mulberry32(1234)
       const { physics, move } = createWorld()
@@ -485,6 +503,44 @@ describe('PhysicsWorld', () => {
       expect(plank.position.y).toBeCloseTo(0.5)
       expect(physics.checkInvariants()).toEqual([])
     })
+
+    it('gives every overhang flush above a released block its new support, in both add orders', () => {
+      // Two cantilevered overhangs of different heights, bottoms flush at
+      // y = 3, each resting on its own pillar standing clear of the plank's
+      // footprint. Releasing the plank flush below them must refresh both,
+      // whichever overhang was registered first.
+      const addTall = (physics: PhysicsWorld): Block => {
+        addBlock(physics, 2, 1.5, 0, 1, 3, 1)
+        return addMovable(physics, 1, 4.5, 0, 2, 3, 1)
+      }
+      const addShort = (physics: PhysicsWorld): Block => {
+        addBlock(physics, -2.05, 1.5, 0, 1, 3, 1)
+        return addMovable(physics, -1.05, 3.5, 0, 2, 1, 1)
+      }
+      const releaseUnderOverhangs = (tallFirst: boolean) => {
+        const { physics } = createWorld()
+        addBlock(physics, 0, -0.5, 0, 30, 1, 30)
+        const overhangs = tallFirst
+          ? [addTall(physics), addShort(physics)]
+          : [addShort(physics), addTall(physics)]
+        addBlock(physics, 6, 0.5, 0, 1, 1, 1) // the plank's starting pillar
+        addBlock(physics, 0, 0.5, 0, 1, 1, 1) // the pillar it ends up on
+        const plank = addMovable(physics, 6, 2, 0, 2, 2, 1)
+
+        physics.hold(plank)
+        physics.setPose(plank, vec(0, 2, 0), vec(1, 1, 0.5), 0)
+        physics.release(plank)
+
+        expect(plank.state).toBe('resting')
+        for (const overhang of overhangs) {
+          expect(overhang.supports.has(plank)).toBe(true)
+        }
+        expect(physics.checkInvariants()).toEqual([])
+      }
+
+      releaseUnderOverhangs(true)
+      releaseUnderOverhangs(false)
+    })
   })
 
   describe('canPose and setPose', () => {
@@ -513,6 +569,16 @@ describe('PhysicsWorld', () => {
       expect(block.position.y).toBeCloseTo(0.5)
       // Half extents (1, ·, 1) rotated 45° give an aabb half width of √2.
       expect(block.aabb.min.x).toBeCloseTo(-Math.SQRT2)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('throws when asked to pose a falling block', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const falling = addMovable(physics, 0, 6, 2, 1, 1, 1)
+      expect(falling.state).toBe('falling')
+
+      expect(() => physics.setPose(falling, vec(0, 6, 2), vec(0.5, 0.5, 0.5), 0)).toThrow()
       expect(physics.checkInvariants()).toEqual([])
     })
   })
@@ -581,11 +647,12 @@ describe('PhysicsWorld', () => {
     it('a held block released above the character lands on the head', () => {
       const { physics, move } = createWorld()
       addBlock(physics, 0, -0.5, 0, 10, 1, 10)
-      // Above the standing character's head (2.25), so they do not intersect.
-      const block = addMovable(physics, 0, 3, 0, 1, 1, 1)
+      // Starts resting on the ground, so hold() accepts it.
+      const block = addMovable(physics, 4, 0.5, 0, 1, 1, 1)
 
       move(vec(0, 1.15, 0), vec(0, 0, 0))
       physics.hold(block)
+      // Hover one block above the standing character's head (2.25).
       physics.setPose(block, vec(0, 4, 0), block.halfExtents, 0)
       physics.release(block)
 
@@ -596,6 +663,81 @@ describe('PhysicsWorld', () => {
       // Resting on the character's head: bottom at 2.25.
       expect(block.state).toBe('resting')
       expect(block.position.y).toBeCloseTo(2.75)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('a falling block lands on a held block and follows when it moves away', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      // A pedestal below the held block: without the held top as a landing
+      // spot, the dropped block would fall through and end up inside it.
+      addBlock(physics, 0, 0.5, 0, 2, 1, 2)
+      const holder = addMovable(physics, 4, 0.5, 4, 2, 1, 2)
+      physics.hold(holder)
+      // Hover flush half a meter above the pedestal, top face at y = 2.5.
+      physics.setPose(holder, vec(0, 2, 0), vec(1, 0.5, 1), 0)
+
+      const dropped = addMovable(physics, 0, 5, 0, 1, 1, 1)
+      expect(dropped.state).toBe('falling')
+      for (let i = 0; i < 240 && dropped.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      // Landed on the held block's top instead of falling through it.
+      expect(dropped.state).toBe('resting')
+      expect(dropped.position.y).toBeCloseTo(3)
+      expect(dropped.supports.has(holder)).toBe(true)
+      expect(holder.pressedBy.has(dropped)).toBe(true)
+      expect(physics.checkInvariants()).toEqual([])
+
+      // Slide the held block away: the rider loses its support and falls
+      // onto the pedestal.
+      physics.setPose(holder, vec(8, 2, 0), vec(1, 0.5, 1), 0)
+      expect(dropped.state).toBe('falling')
+      for (let i = 0; i < 240 && dropped.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(dropped.state).toBe('resting')
+      expect(dropped.position.y).toBeCloseTo(1.5)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('refuses to hold blocks that are not free', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      const top = addMovable(physics, 0, 1.5, 0, 1, 1, 1)
+      const fixedBlock = addBlock(physics, 4, 0.5, 0, 1, 1, 1)
+
+      // Pressed, fixed, and already held blocks are not free.
+      expect(physics.hold(base)).toBe(false)
+      expect(physics.hold(fixedBlock)).toBe(false)
+      expect(base.state).toBe('resting')
+      expect(fixedBlock.state).toBe('resting')
+
+      expect(physics.hold(top)).toBe(true)
+      expect(top.state).toBe('held')
+      expect(physics.hold(top)).toBe(false)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('removeBlock', () => {
+    it('makes the blocks resting on the removed one fall', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      const top = addMovable(physics, 0, 1.5, 0, 1, 1, 1)
+      expect(top.supports.has(base)).toBe(true)
+
+      physics.removeBlock(base)
+
+      expect(top.state).toBe('falling')
+      expect(top.supports.has(base)).toBe(false)
+      for (let i = 0; i < 240 && top.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(top.state).toBe('resting')
+      expect(top.position.y).toBeCloseTo(0.5)
       expect(physics.checkInvariants()).toEqual([])
     })
   })
@@ -677,6 +819,12 @@ describe('PhysicsWorld', () => {
           )
           const step = vec(0, 0, 0)
           for (let m = 0; m < 12; m++) {
+            if (block.state !== 'resting') {
+              // A sub-step left the block unsupported, so the fall owns its
+              // pose until it lands. Manipulation never sees this: its block
+              // is held and cannot fall mid-move.
+              break
+            }
             step.copy(destination).sub(block.position)
             if (step.length() < 1e-9) {
               break

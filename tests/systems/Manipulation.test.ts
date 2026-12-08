@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { Manipulation } from '../../src/systems/Manipulation'
@@ -69,6 +69,33 @@ function wheel(deltaY: number): void {
 describe('Manipulation', () => {
   it('hovers the free block under the pointer', () => {
     expect(manipulation.hoveredBlock).toBe(target)
+  })
+
+  it('does not hover invisible blocks such as air walls', () => {
+    // An invisible wall between the camera and empty space: the pick ray must
+    // pass through it and find nothing, and the highlight must stay hidden.
+    physics.addBlock({
+      center: new THREE.Vector3(0, 1, -2.5),
+      size: new THREE.Vector3(8, 2, 0.5),
+      fixed: true,
+      invisible: true,
+    })
+    // Aim off to the side, so the ray crosses the wall but misses the target.
+    host.getCamera().position.set(0, 2, 0)
+    host.getCamera().lookAt(2.5, 0.5, -5)
+    mouse('mousemove', { clientX: CENTER_X, clientY: CENTER_Y })
+    host.render()
+
+    expect(manipulation.hoveredBlock).toBeNull()
+    // The wireframe highlight (recognized by its colors) stays hidden.
+    const highlight = host
+      .getScene()
+      .getObjectsByProperty('type', 'LineSegments')
+      .find((object) => {
+        const material = (object as THREE.LineSegments).material as THREE.LineBasicMaterial
+        return [0x22cc55, 0xcc3344, 0xeecc33].includes(material?.color?.getHex())
+      })
+    expect(highlight?.visible).toBe(false)
   })
 
   it('selects on a click and deselects on a second click', () => {
@@ -380,17 +407,86 @@ describe('Manipulation', () => {
     expect(physics.checkInvariants()).toEqual([])
   })
 
-  it('raises and lowers the held block with Shift and Ctrl', () => {
+  it('steers keyboard movement by the simulation yaw, not the render blend', () => {
     click()
-    press('ShiftLeft')
+    // Turn the view a quarter turn right, then advance exactly one fixed step:
+    // the simulation yaw has started to turn, the render blend still shows the
+    // old facing (the blend fraction is 0 between the steps).
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY) })
+    mouse('mouseup', {
+      button: MouseButton.Right,
+      clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY),
+    })
+    host.step(STEP)
+    expect(player.simulationYaw).toBeLessThan(-0.05)
+    expect(player.facingYaw).toBe(0)
+
+    press('ArrowUp')
+    host.step(STEP)
+    release('ArrowUp')
+    // Forward follows the simulation yaw, which is already swinging toward +x;
+    // the render blend's forward would be straight -z and leave x untouched.
+    expect(target.position.x).toBeGreaterThan(0.01)
+    expect(target.position.z).toBeLessThan(-5.1)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('measures the keyboard-move reach from the simulation position', () => {
+    click()
+    // Walk the character back while pushing the block away: while the
+    // character moves, the render blend lags the simulation by a step, and a
+    // gate reading the blend would let the block push past the 8 m cap.
+    press('KeyS')
+    press('ArrowUp')
+
+    // Step until the block stops moving, then measure the reach right where
+    // the gate cut it off, against the character's simulation position at
+    // that moment: the cap plus one step of walking drift and sub-step slack
+    // bounds it at 8.1. A blend-reading gate lands around 8.2 or further.
+    let previousZ = target.position.z
+    for (let i = 0; i < 45; i++) {
+      host.step(STEP)
+      if (target.position.z >= previousZ - 1e-9) break
+      previousZ = target.position.z
+    }
+    release('KeyS')
+    release('ArrowUp')
+
+    const reach = (position: THREE.Vector3) => {
+      const horizontal = distanceToFootprint(target, position.x, position.z)
+      const vertical = Math.max(0, target.aabb.min.y - position.y, position.y - target.aabb.max.y)
+      return Math.hypot(horizontal, vertical)
+    }
+    expect(reach(player.simulationPosition)).toBeGreaterThan(6) // it did travel out
+    expect(reach(player.simulationPosition)).toBeLessThanOrEqual(8.1)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('does not log to the console while moving the held block', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    click()
+    press('ArrowUp')
+    host.step(0.25)
+    release('ArrowUp')
+    press('ArrowRight')
+    host.step(0.25)
+    release('ArrowRight')
+    expect(log).not.toHaveBeenCalled()
+    log.mockRestore()
+  })
+
+  it('raises and lowers the held block with R and C', () => {
+    click()
+    press('KeyR')
     host.step(0.3)
-    release('ShiftLeft')
+    release('KeyR')
     expect(target.state).toBe('held')
     expect(target.position.y).toBeGreaterThan(2.5)
 
-    press('ControlLeft')
+    press('KeyC')
     host.step(0.35)
-    release('ControlLeft')
+    release('KeyC')
     // Descends until the bottom face touches the ground (a held block may
     // rest flush on it without intersecting).
     expect(target.position.y).toBeCloseTo(0.5, 1)
@@ -462,9 +558,10 @@ describe('Manipulation', () => {
     }
     expect(reach()).toBeGreaterThan(6)
 
-    // Walk away from the block: its distance grows past the limit.
+    // Walk away from the block: its distance grows past the limit. The walk
+    // stays inside the 12 m hold range, so the selection survives.
     press('KeyS')
-    host.step(1)
+    host.step(0.5)
     release('KeyS')
     const stranded = reach()
     expect(stranded).toBeGreaterThan(8.5)
@@ -474,6 +571,32 @@ describe('Manipulation', () => {
     host.step(1)
     release('ArrowDown')
     expect(reach()).toBeLessThan(stranded)
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('releases a held block automatically once the character walks beyond the hold range', () => {
+    // Ground to walk on past the first slab, so the character stays level.
+    physics.addBlock({
+      center: new THREE.Vector3(0, -0.5, 25),
+      size: new THREE.Vector3(10, 1, 40),
+      fixed: true,
+    })
+
+    click()
+    expect(target.state).toBe('held')
+
+    // Walk backward away from the block (the character faces -z, so backward
+    // is +z). Just past the 8 m interaction range the hold persists; past the
+    // 12 m hold range the selection drops by itself.
+    press('KeyS')
+    host.step(1)
+    expect(manipulation.selectedBlock).toBe(target)
+
+    host.step(1.5)
+    release('KeyS')
+    expect(manipulation.selectedBlock).toBeNull()
+    // Released where it started, over the ground slab: resting again.
+    expect(target.state).toBe('resting')
     expect(physics.checkInvariants()).toEqual([])
   })
 
@@ -525,9 +648,9 @@ describe('Manipulation', () => {
   it('keeps a held block hovering while it is moved, releasing it only on deselect', () => {
     click()
     // Lift, carry forward, and carry back: three manipulations, still held.
-    press('ShiftLeft')
+    press('KeyR')
     host.step(0.3)
-    release('ShiftLeft')
+    release('KeyR')
     press('ArrowUp')
     host.step(0.2)
     release('ArrowUp')

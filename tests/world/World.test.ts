@@ -4,9 +4,11 @@ import { PhysicsWorld } from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
-// 17 visible solids, plus 4 invisible air-wall colliders.
+// 17 visible solids, plus 14 invisible colliders enclosing the world: 4 side
+// air walls, 2 trench end plugs, 6 below-ground skirts, an air floor, and an
+// air ceiling.
 const EXPECTED_VISIBLE_BLOCKS = 17
-const EXPECTED_COLLIDERS = 21
+const EXPECTED_COLLIDERS = 31
 
 function buildWorld() {
   const scene = new THREE.Scene()
@@ -23,7 +25,7 @@ function instancedMeshes(scene: THREE.Scene): THREE.InstancedMesh[] {
 }
 
 describe('World', () => {
-  it('adds two lights, a grid, instanced visible solids, and four invisible walls', () => {
+  it('adds two lights, a grid, instanced visible solids, and fourteen invisible boundary colliders', () => {
     const { scene, physics } = buildWorld()
 
     const meshes = instancedMeshes(scene)
@@ -53,18 +55,35 @@ describe('World', () => {
   it("registers colliders whose tops sit at each visible block's top face", () => {
     const { physics } = buildWorld()
     const down = new THREE.Vector3(0, -1, 0)
-    for (const block of physics.blocks) {
+    const blocks = [...physics.blocks]
+    for (const block of blocks) {
       if (block.invisible) continue
       const top = block.position.y + block.halfExtents.y
       const label = `block at ${block.position.x}, ${block.position.y}, ${block.position.z}`
+      // A stack mate resting flush on top of the block hides its top face from
+      // a downward ray; the first hit then lands on the covering block, whose
+      // top still sits at or above the covered block's top face.
+      const covered = blocks.some(
+        (other) =>
+          other !== block &&
+          other.aabb.min.x <= block.position.x &&
+          block.position.x <= other.aabb.max.x &&
+          other.aabb.min.z <= block.position.z &&
+          block.position.z <= other.aabb.max.z &&
+          other.aabb.min.y < top + 5 &&
+          other.aabb.max.y > top,
+      )
       const hit = physics.raycast(
         new THREE.Vector3(block.position.x, top + 5, block.position.z),
         down,
         20,
       )
-      if (hit) {
-        expect(hit.distance, label).toBeGreaterThanOrEqual(0)
-        expect(hit.distance, label).toBeLessThanOrEqual(20)
+      if (covered) {
+        expect(hit, label).not.toBeNull()
+        expect(hit?.distance, label).toBeLessThanOrEqual(5)
+      } else {
+        expect(hit?.block, label).toBe(block)
+        expect(hit?.distance, label).toBeCloseTo(5)
       }
     }
   })

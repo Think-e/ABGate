@@ -33,7 +33,7 @@ export class ThirdPersonCamera {
    * @param engine The engine providing the update loop.
    * @param camera The camera to position and orient.
    * @param target The player whose facing yaw and view pitch drive the orbit.
-   * @param physics The collision world used to keep the eye outside static geometry.
+   * @param physics The collision world used to keep the eye outside solid geometry.
    */
   constructor(engine: Engine, camera: THREE.Camera, target: Player, physics: PhysicsWorld) {
     this.camera = camera
@@ -65,9 +65,12 @@ export class ThirdPersonCamera {
     this.lookAtPosition.copy(this.target.position)
     this.lookAtPosition.y += 1
 
-    // Pull the eye in front of static geometry along the ray from the pivot to
+    // Pull the eye in front of solid geometry along the ray from the pivot to
     // the desired eye position, so the camera never clips through ground or
-    // walls. The ray reaches 1/OCCLUSION_MARGIN past the eye, where the 0.9
+    // walls. Invisible blocks (level boundary air walls) are skipped: they are
+    // not part of the visible world, and letting them occlude would yank the
+    // camera in whenever the character stands near the map edge. The ray
+    // reaches 1/OCCLUSION_MARGIN past the eye, where the 0.9
     // factor maps the pull back onto the eye itself — so the response is
     // continuous and never pops as the ground passes the desired position.
     this.toEye.copy(this.camera.position).sub(this.lookAtPosition)
@@ -76,6 +79,7 @@ export class ThirdPersonCamera {
       this.lookAtPosition,
       this.toEye,
       eyeDistance / OCCLUSION_MARGIN,
+      true,
     )
     if (hit) {
       const pulledDistance = Math.max(hit.distance * OCCLUSION_MARGIN, MIN_EYE_DISTANCE)

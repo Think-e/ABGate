@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
-import { input, MouseButton } from '../core/InputManager'
+import { input, isActionKey, MouseButton } from '../core/InputManager'
 import { distanceToFootprint } from './Blocks'
 import type { Block, BlockShape } from './Blocks'
 import type { PhysicsWorld } from './Physics'
@@ -11,6 +11,10 @@ import type { Player } from '../entities/Player'
 
 // Interaction range, from the character's center to the block's surface.
 const REACH_DISTANCE = 8
+// Hold range: a held block is released automatically once the character walks
+// farther than this from it, so manipulations cannot act blindly across the
+// map. Larger than the interaction range, so normal carrying never trips it.
+const HOLD_DISTANCE = 12
 // Stretch per wheel notch, in meters.
 const STRETCH_NOTCH = 0.25
 // Half-extent clamp, so blocks stay 0.5–12 m per side.
@@ -45,11 +49,12 @@ function wrapAngle(angle: number): number {
 /**
  * Lets the player operate free blocks: hover highlighting, click selection,
  * wheel stretching along a chosen axis, Q / E rotation around the center, and
- * arrow-key movement relative to the player's facing (Shift / Ctrl for
- * height). A selected block is held: it ignores gravity, so all three
- * manipulations compose freely until deselection releases it. Selection and
- * pose validation run in the fixed step; hover picking runs per rendered
- * frame, both through a raycast against the physics world.
+ * arrow-key movement relative to the player's facing (R / C for height). A
+ * selected block is held: it ignores gravity, so all three
+ * manipulations compose freely until deselection releases it — by clicking
+ * again, or automatically once the character walks beyond the hold range.
+ * Selection and pose validation run in the fixed step; hover picking runs per
+ * rendered frame, both through a raycast against the physics world.
  */
 export class Manipulation {
   private readonly engine: Engine
@@ -117,7 +122,7 @@ export class Manipulation {
     })
 
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
-      if (code === 'KeyX' && this.selected) {
+      if (isActionKey(code, 'cycleStretchAxis') && this.selected) {
         // Cycle: first horizontal axis -> other horizontal axis -> vertical.
         this.stretchAxis = this.stretchAxis === 'x' ? 'z' : this.stretchAxis === 'z' ? 'y' : 'x'
       }
@@ -201,6 +206,19 @@ export class Manipulation {
       return
     }
 
+    // The hold is not an infinite leash: past the hold range every
+    // manipulation would act blindly, so the block is released and drops back
+    // into rest or fall. Measured like every other reach check, from the
+    // simulation position.
+    const held = this.selected
+    if (
+      this.reachDistance(held, held.position, held.halfExtents, this.player.simulationPosition) >
+      HOLD_DISTANCE
+    ) {
+      this.releaseSelected()
+      return
+    }
+
     // All three manipulations compose freely: the held block ignores gravity
     // until deselection releases it.
     this.applyStretch()
@@ -210,9 +228,10 @@ export class Manipulation {
 
   /**
    * Move the selected block with the arrow keys, relative to the player's
-   * facing; Shift raises it and Ctrl lowers it. Movement is split into
-   * validated sub-steps, so the block stops against obstructions until the
-   * keys steer it around them.
+   * facing; R raises it and C lowers it. Movement is split into validated
+   * sub-steps, so the block stops against obstructions until the keys steer
+   * it around them. Direction and reach read the simulation state, not the
+   * render blend, so a step's outcome does not depend on the frame rate.
    */
   private applyKeyboardMove(deltaTime: number): void {
     const block = this.selected
@@ -231,7 +250,7 @@ export class Manipulation {
       return
     }
 
-    const yaw = this.player.facingYaw
+    const yaw = this.player.simulationYaw
     const direction = this.scratchMoveDirection.set(0, 0, 0)
     if (forward !== 0) {
       // The player's forward: -sin(yaw) on x, -cos(yaw) on z.
@@ -257,33 +276,14 @@ export class Manipulation {
     // walked away from a held block, any move that shrinks its distance —
     // however far it currently is — must stay available, or the block would be
     // stuck until the character walked back.
-    let currentReach = this.reachDistance(block, block.position, block.halfExtents)
-    let dbgIterations = 0
+    const playerPosition = this.player.simulationPosition
+    let currentReach = this.reachDistance(block, block.position, block.halfExtents, playerPosition)
     for (let i = 0; i < subSteps; i++) {
       const candidate = this.scratchMoveCandidate.copy(block.position).add(delta)
-      const candidateReach = this.reachDistance(block, candidate, block.halfExtents)
+      const candidateReach = this.reachDistance(block, candidate, block.halfExtents, playerPosition)
       const allowed =
         this.physics.canPose(block, candidate, block.halfExtents, block.yaw) &&
         (candidateReach <= REACH_DISTANCE + 1e-9 || candidateReach <= currentReach + 1e-9)
-      if (dbgIterations < 8) {
-        dbgIterations++
-        console.log(
-          '[dbg] step',
-          candidateReach.toFixed(4),
-          'cur',
-          currentReach.toFixed(4),
-          'allowed',
-          allowed,
-          'z',
-          block.position.z.toFixed(3),
-          'cand z',
-          candidate.z.toFixed(4),
-          'delta',
-          delta.toArray().map((v) => v.toFixed(5)),
-          'subSteps',
-          subSteps,
-        )
-      }
       if (!allowed) {
         break // stopped against a neighbor, the character, or the reach limit
       }
@@ -457,7 +457,9 @@ export class Manipulation {
   /** The closest block under the pointer, via a camera ray through its position. */
   private pickBlock(): Block | null {
     const ray = this.getPointerRay()
-    const hit = this.physics.raycast(ray.origin, ray.direction, 200)
+    // Invisible blocks are not operable, so skip them instead of flashing a
+    // highlight on an air wall whenever the pointer crosses the map edge.
+    const hit = this.physics.raycast(ray.origin, ray.direction, 200, true)
     return hit?.block ?? null
   }
 
@@ -477,7 +479,7 @@ export class Manipulation {
     position: THREE.Vector3,
     halfExtents: THREE.Vector3,
   ): boolean {
-    return this.reachDistance(shape, position, halfExtents) <= REACH_DISTANCE
+    return this.reachDistance(shape, position, halfExtents, this.player.position) <= REACH_DISTANCE
   }
 
   /**
@@ -486,22 +488,24 @@ export class Manipulation {
    * and the gap to the block's vertical interval. The horizontal term must be
    * measured against the given pose — measuring the block's current footprint
    * instead would make every candidate look identical to the status quo.
+   * @param playerPosition Which player state to measure from: the fixed step
+   *   passes the simulation position, hover and click the render blend.
    */
   private reachDistance(
     shape: BlockShape,
     position: THREE.Vector3,
     halfExtents: THREE.Vector3,
+    playerPosition: THREE.Vector3,
   ): number {
-    const player = this.player.position
     const horizontal = distanceToFootprint(
       { position, halfExtents, yaw: shape.yaw },
-      player.x,
-      player.z,
+      playerPosition.x,
+      playerPosition.z,
     )
     const vertical = Math.max(
       0,
-      position.y - halfExtents.y - player.y,
-      player.y - (position.y + halfExtents.y),
+      position.y - halfExtents.y - playerPosition.y,
+      playerPosition.y - (position.y + halfExtents.y),
     )
     return Math.hypot(horizontal, vertical)
   }

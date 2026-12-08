@@ -3,9 +3,10 @@ import * as THREE from 'three'
 /**
  * Lifecycle state of a block:
  * - `resting`: stationary, sitting on whatever is below it — resting blocks,
- *   the ground, or the character's head.
+ *   held blocks, the ground, or the character's head.
  * - `held`: owned by the selection while the player operates it; ignores
- *   gravity, presses nothing, and hovers where it was picked up.
+ *   gravity, presses nothing, and hovers where it was picked up. Other
+ *   blocks may stand on it, and fall when it moves out from under them.
  * - `falling`: unsupported, moving straight down until it lands on a support
  *   (which may be the character's head).
  */
@@ -23,8 +24,6 @@ export interface BlockSpec {
   fixed?: boolean
   /** Air walls and other colliders that exist only in the physics world. */
   invisible?: boolean
-  /** Free-form tag, e.g. for choosing a renderer material. */
-  kind?: string
 }
 
 /** The pose part of a block: everything the geometry helpers need. */
