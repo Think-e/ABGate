@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+import { LEVELS } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/Physics'
+import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
+import type { LevelData } from '../../src/world/LevelData'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
@@ -102,13 +105,112 @@ describe('World', () => {
   })
 
   it('dispose() empties the scene, unsubscribes, and is safe to repeat', () => {
-    const { host, scene, world } = buildWorld()
+    const { host, scene, physics, world } = buildWorld()
 
     world.dispose()
     world.dispose()
 
     expect(scene.children).toHaveLength(0)
     expect(scene.background).toBeNull()
+    expect(physics.blockCount).toBe(0)
+    expect(world.currentLevel).toBeNull()
     expect(host.subscriberCount).toBe(0)
+  })
+
+  it('load() switches cleanly between levels with auto-generated bounds and goal markers', () => {
+    const { scene, physics, world } = buildWorld()
+    const customLevel: LevelData = {
+      id: 'custom-test',
+      name: 'Custom',
+      spawn: { position: [0, 1.15, 4], yaw: 0 },
+      goal: { center: [0, 1.5, -4], size: [3, 3, 3] },
+      fallDeathY: -10,
+      environment: {
+        skyColor: 0x0b1020,
+        ambientColor: 0x405070,
+        ambientIntensity: 0.25,
+        directionalColor: 0x88aadd,
+        directionalIntensity: 0.3,
+        directionalPosition: [2, 8, 4],
+      },
+      bounds: { minX: -10, maxX: 10, minZ: -10, maxZ: 10, minY: -2, maxY: 12 },
+      blocks: [
+        { center: [0, -0.5, 0], size: [20, 1, 20], color: 0x334455 },
+        { center: [0, 0.5, 0], size: [2, 1, 2], movable: true, color: 0x998877 },
+      ],
+      searchlights: [],
+    }
+
+    world.load(customLevel)
+
+    expect(world.currentLevel).toBe(customLevel)
+    // 2 visible blocks + 5 generated boundary walls (4 sides + ceiling).
+    expect(physics.blockCount).toBe(7)
+    expect(world.blockRenderer.instanceCount).toBe(2)
+    expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(0)
+    expect(physics.checkInvariants()).toEqual([])
+
+    // Unload clears scene and physics, while keeping the world reusable.
+    world.unload()
+    expect(physics.blockCount).toBe(0)
+    expect(scene.children).toHaveLength(0)
+    expect(world.currentLevel).toBeNull()
+
+    world.load(customLevel)
+    expect(physics.blockCount).toBe(7)
+    expect(world.blockRenderer.instanceCount).toBe(2)
+  })
+
+  it('validates every registered level in LEVELS', () => {
+    for (const level of LEVELS) {
+      const scene = new THREE.Scene()
+      const physics = new PhysicsWorld()
+      const host = new FakeLoopHost()
+      const world = new World(host.asEngine(), scene, physics, undefined, level)
+
+      expect(physics.checkInvariants(), level.id).toEqual([])
+      const pos = toVector3(level.spawn.position)
+      const result = physics.moveCharacter(pos, new THREE.Vector3(0, -1, 0), 1 / 60, {
+        radius: 0.5,
+        halfHeight: 1.1,
+      })
+      expect(result.grounded, `${level.id} spawn should have support`).toBe(true)
+
+      world.dispose()
+    }
+  })
+
+  it('buildBoundaryWalls generates non-overlapping colliders including optional floor', () => {
+    const physics = new PhysicsWorld()
+    const walls = buildBoundaryWalls({
+      minX: -12,
+      maxX: 12,
+      minZ: -20,
+      maxZ: 10,
+      minY: -2,
+      maxY: 15,
+      includeFloor: true,
+    })
+    expect(walls).toHaveLength(6)
+    for (const wall of walls) {
+      physics.addBlock({
+        center: toVector3(wall.center),
+        size: toVector3(wall.size),
+        fixed: true,
+        invisible: wall.invisible,
+      })
+    }
+    expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('isInsideGoal detects cylinder overlap with the goal zone', () => {
+    const goal = { center: [0, 1.5, -10] as const, size: [3, 3, 3] as const }
+    expect(isInsideGoal(new THREE.Vector3(0, 1.15, -10), 0.5, 1.1, goal)).toBe(true)
+    // Edge overlap within cylinder radius (goal x extends to ±1.5).
+    expect(isInsideGoal(new THREE.Vector3(1.9, 1.15, -10), 0.5, 1.1, goal)).toBe(true)
+    // Outside horizontally.
+    expect(isInsideGoal(new THREE.Vector3(2.2, 1.15, -10), 0.5, 1.1, goal)).toBe(false)
+    // Above vertically (goal y extends to 3.0; feet at 3.2).
+    expect(isInsideGoal(new THREE.Vector3(0, 4.3, -10), 0.5, 1.1, goal)).toBe(false)
   })
 })

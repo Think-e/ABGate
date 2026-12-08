@@ -150,17 +150,33 @@ export class Player {
   }
 
   /**
-   * Place the player at the spawn point, reset its velocity, and announce the position.
-   * Call after all systems are wired up, so `player:spawn` listeners exist.
+   * Place the player at `position` (defaulting to the fallback spawn point),
+   * optionally reset its view yaw and pitch, zero velocity, and announce the
+   * position. Call after all systems are wired up, so `player:spawn` listeners
+   * exist.
    */
-  spawn(): void {
+  spawn(position?: THREE.Vector3, yaw?: number): void {
     if (this.isDisposed) return
 
+    const target = position ?? SPAWN_POSITION
     // Reset the history too, so blending cannot streak across the teleport.
-    this.simPosition.copy(SPAWN_POSITION)
-    this.previousSimPosition.copy(SPAWN_POSITION)
-    this.model.position.copy(SPAWN_POSITION)
+    this.simPosition.copy(target)
+    this.previousSimPosition.copy(target)
+    this.model.position.copy(target)
     this.simVelocity.set(0, 0, 0)
+    this.isGrounded = false
+    this.timeSinceGrounded = 0
+    this.jumpBufferTimer = 0
+    if (yaw !== undefined) {
+      const wrapped = wrapAngle(yaw)
+      this.currentYaw = wrapped
+      this.previousYaw = wrapped
+      this.targetYaw = wrapped
+      this.currentPitch = INITIAL_PITCH
+      this.previousPitch = INITIAL_PITCH
+      this.targetPitch = INITIAL_PITCH
+      this.model.rotation.y = wrapped
+    }
     eventBus.emit('player:spawn', { position: this.model.position.clone() })
   }
 

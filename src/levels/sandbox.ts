@@ -1,0 +1,83 @@
+import type { LevelBlockSpec, LevelData } from '../world/LevelData'
+
+const SKY_COLOR = 0x87ceeb
+const GROUND_COLOR = 0x8fb573
+const OBSTACLE_COLOR = 0xb08e5a
+const WALL_COLOR = 0xcc6b5a
+const BRIDGE_COLOR = 0x6f9fc8
+
+const AIR_WALL_HEIGHT = 20
+const AIR_SKIRT_BOTTOM = -3.5
+const AIR_SKIRT_TOP = -1
+const AIR_SKIRT_HEIGHT = AIR_SKIRT_TOP - AIR_SKIRT_BOTTOM
+const AIR_SKIRT_MID_Y = (AIR_SKIRT_BOTTOM + AIR_SKIRT_TOP) / 2
+
+// The course runs along -Z from the spawn. A 5 m trench splits the ground
+// across the path at z ∈ [-11, -6]; the pit floor sits 2.5 m down, so the
+// player (head at -0.25) fits under the bridge plank hanging over the trench.
+const GROUND_AND_OBSTACLES: readonly LevelBlockSpec[] = [
+  { center: [0, -0.5, 9.5], size: [50, 1, 31], color: GROUND_COLOR },
+  { center: [0, -0.5, -18], size: [50, 1, 14], color: GROUND_COLOR },
+  { center: [0, -3, -8.5], size: [50, 1, 5], color: GROUND_COLOR },
+  { center: [0, 0.2, -4], size: [2, 0.4, 1], color: OBSTACLE_COLOR },
+  { center: [-2.5, 0.5, -3], size: [2, 1, 2], color: OBSTACLE_COLOR },
+  { center: [0, 1, -13], size: [4, 2, 1], color: WALL_COLOR },
+  { center: [-6, 0.5, -3.5], size: [3, 1, 3], color: OBSTACLE_COLOR },
+  { center: [3.5, 0.4, -2.5], size: [4, 0.8, 1.5], yaw: Math.PI / 6, color: OBSTACLE_COLOR },
+]
+
+// Movable props: bridge plank, two stacks, and a 2×2 crate wall.
+const MOVABLE_PROPS: readonly LevelBlockSpec[] = [
+  { center: [2, 0.5, -7.5], size: [1.5, 1, 4], movable: true, color: BRIDGE_COLOR },
+  { center: [-2.5, 0.5, 3], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [-2.5, 1.5, 3], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [-5, 0.5, -15], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [-5, 1.5, -15], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [3, 0.5, -14], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [4.5, 0.5, -14], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [3, 1.5, -14], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+  { center: [4.5, 1.5, -14], size: [1.5, 1, 1.5], movable: true, color: OBSTACLE_COLOR },
+]
+
+// Fourteen invisible colliders enclosing the sandbox without overlaps:
+// 4 side air walls, 2 trench end plugs, 6 below-ground skirts, air floor, air ceiling.
+const ENCLOSURE_COLLIDERS: readonly LevelBlockSpec[] = [
+  { center: [0, AIR_WALL_HEIGHT / 2, -24.5], size: [50, AIR_WALL_HEIGHT, 1], invisible: true },
+  { center: [0, AIR_WALL_HEIGHT / 2, 24.5], size: [50, AIR_WALL_HEIGHT, 1], invisible: true },
+  { center: [24.5, AIR_WALL_HEIGHT / 2, 0], size: [1, AIR_WALL_HEIGHT, 48], invisible: true },
+  { center: [-24.5, AIR_WALL_HEIGHT / 2, 0], size: [1, AIR_WALL_HEIGHT, 48], invisible: true },
+  { center: [24.5, -1.25, -8.5], size: [1, 2.5, 5], invisible: true },
+  { center: [-24.5, -1.25, -8.5], size: [1, 2.5, 5], invisible: true },
+  { center: [0, AIR_SKIRT_MID_Y, -24.5], size: [50, AIR_SKIRT_HEIGHT, 1], invisible: true },
+  { center: [0, AIR_SKIRT_MID_Y, 24.5], size: [50, AIR_SKIRT_HEIGHT, 1], invisible: true },
+  { center: [24.5, AIR_SKIRT_MID_Y, -17.5], size: [1, AIR_SKIRT_HEIGHT, 13], invisible: true },
+  { center: [24.5, AIR_SKIRT_MID_Y, 9], size: [1, AIR_SKIRT_HEIGHT, 30], invisible: true },
+  { center: [-24.5, AIR_SKIRT_MID_Y, -17.5], size: [1, AIR_SKIRT_HEIGHT, 13], invisible: true },
+  { center: [-24.5, AIR_SKIRT_MID_Y, 9], size: [1, AIR_SKIRT_HEIGHT, 30], invisible: true },
+  // Top face sits 0.1 m below the pit floor's underside to avoid spurious support contact.
+  { center: [0, AIR_SKIRT_BOTTOM - 0.6, 0], size: [50, 1, 50], invisible: true },
+  { center: [0, AIR_WALL_HEIGHT + 0.5, 0], size: [50, 1, 50], invisible: true },
+]
+
+/** Original test arena preserved as a selectable sandbox level. */
+export const SANDBOX_LEVEL: LevelData = {
+  id: 'sandbox',
+  name: '积木演练场',
+  description: '无探照灯的开放练习场地，自由测试积木搬运、拉伸与旋转。',
+  spawn: {
+    position: [0, 1.15, 0],
+    yaw: 0,
+  },
+  fallDeathY: -20,
+  environment: {
+    skyColor: SKY_COLOR,
+    ambientColor: 0xffffff,
+    ambientIntensity: 0.4,
+    directionalColor: 0xffffff,
+    directionalIntensity: 1,
+    directionalPosition: [5, 10, 7],
+    grid: { size: 50, divisions: 50, y: 0.01 },
+  },
+  blocks: [...GROUND_AND_OBSTACLES, ...MOVABLE_PROPS, ...ENCLOSURE_COLLIDERS],
+  searchlights: [],
+}

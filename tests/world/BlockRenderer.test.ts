@@ -92,5 +92,43 @@ describe('BlockRenderer', () => {
     expect(renderer.instanceCount).toBe(0)
     expect(renderer.instancedMeshes).toHaveLength(0)
     expect(scene.children).toHaveLength(0)
+
+    // Registering after dispose must not re-add meshes to the scene.
+    renderer.register(block, 0x123456)
+    expect(renderer.instanceCount).toBe(0)
+    expect(scene.children).toHaveLength(0)
+  })
+
+  it('clear() removes instances while keeping the renderer usable for new blocks', () => {
+    const scene = new THREE.Scene()
+    const physics = new PhysicsWorld()
+    const host = new FakeLoopHost()
+    const renderer = new BlockRenderer(host.asEngine(), scene)
+
+    const first = physics.addBlock({
+      center: new THREE.Vector3(0, 1, 0),
+      size: new THREE.Vector3(1, 1, 1),
+      fixed: true,
+    })
+    renderer.register(first, 0xaa0000)
+    expect(renderer.instanceCount).toBe(1)
+    expect(scene.children).toHaveLength(1)
+
+    renderer.clear()
+    expect(renderer.instanceCount).toBe(0)
+    expect(renderer.groupCount).toBe(0)
+    expect(scene.children).toHaveLength(0)
+
+    const second = physics.addBlock({
+      center: new THREE.Vector3(4, 2, -3),
+      size: new THREE.Vector3(2, 2, 2),
+      fixed: true,
+    })
+    renderer.register(second, 0x00aa00)
+    host.render(1)
+    expect(renderer.instanceCount).toBe(1)
+    expect(scene.children).toHaveLength(1)
+
+    renderer.dispose()
   })
 })

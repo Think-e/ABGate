@@ -21,8 +21,10 @@
 | `src/entities/Player.ts`            | 角色：移动、重力、跳跃、视角；区分模拟状态和渲染插值状态                                                                         | Engine、InputManager、Physics                              |
 | `src/entities/ThirdPersonCamera.ts` | 跟随相机，用物理射线做遮挡                                                                                                       | Engine、Physics、Player                                    |
 | `src/systems/Manipulation.ts`       | 悬停、选中、拉伸、旋转、键盘移动                                                                                                 | EventSystem、InputManager、Physics、Player、Engine（类型） |
-| `src/world/BlockRenderer.ts`        | 块组实例化渲染                                                                                                                   | Engine（类型）、Blocks（类型）                             |
-| `src/world/World.ts`                | 关卡数据（写死在文件里）、灯光和网格、把实体注册进物理世界和渲染器                                                               | Physics、BlockRenderer                                     |
+| `src/world/LevelData.ts`            | 纯 JSON 兼容关卡数据结构（`LevelData`）、边界空气墙生成、终点区域判定                                                            | three                                                      |
+| `src/levels/sandbox.ts`、`index.ts` | 关卡数据定义与 `LEVELS` 注册表（当前含演练场 `SANDBOX_LEVEL`）                                                                   | LevelData（类型）                                          |
+| `src/world/BlockRenderer.ts`        | 块组实例化渲染，支持 `clear()` 切关复用                                                                                          | Engine（类型）、Blocks（类型）                             |
+| `src/world/World.ts`                | 按 `LevelData` 加载/卸载关卡：灯光、网格、起点/终点地标，同步注册并清理物理世界与渲染器                                          | Physics、BlockRenderer、LevelData、levels                  |
 | `src/ui/DebugPanel.ts`              | 左上角调试面板，F3 开关                                                                                                          | EventSystem、Player                                        |
 | `src/main.ts`                       | 组装入口，DEV 下挂 `window.__game`                                                                                               | 全部                                                       |
 
@@ -39,7 +41,7 @@
 
 下落排在角色移动之前，所以角色和操作看到的都是已落定的积木；操作排在角色之后，所以 `canPose` 校验用的是角色最新一步的位置。
 
-`window.__game`（仅 DEV）暴露 `player`、`physics`、`camera`、`world`、`blockRenderer`。`Manipulation` 没有留引用，调试面板要显示悬停和选中时需要补上。
+`window.__game`（仅 DEV）暴露 `player`、`physics`、`camera`、`world`、`blockRenderer`、`manipulation`。
 
 ## 已定约定与参数
 
@@ -153,7 +155,7 @@ interface Block {
 - **结构**：格坐标是整数，三个坐标各占 17 位（偏置 2^16）拼成一个 `Map` 的键，范围 ±65536 格，4 米一格时约 ±262 公里。键存进 `block.cells`，移除时直接用，不重算。
 - **内存**：只有有积木的格占内存，格空了就删掉。内存只和积木数量有关，地图范围可以无限，也方便以后按区块加载。
 - **三维**：只用 XZ 的话，一座高塔的所有积木会挤在同一格里。
-- **接口**：`insert` / `remove` / `update` / `query(aabb, visit)` / `raycast(origin, direction, maxDistance, visit)`。
+- **接口**：`insert` / `remove` / `update` / `clear` / `query(aabb, visit)` / `raycast(origin, direction, maxDistance, visit)`。
 - **去重**：每次查询递增一个计数器，被访问的项记录上次访问时的计数，重复的跳过。查询用回调，不分配内存。
 - **射线**：沿射线做 3D DDA 逐格前进，访问每格里的积木；当前最近命中的距离一旦小于射线进入下一格的距离就停止。
 - **越界**：查询范围会被夹到索引体积内；`insert` 时积木超出 ±262144 米则抛异常。
@@ -238,7 +240,7 @@ interface Block {
 - 落点只认三种面：`resting` 积木的顶面、`held` 积木的顶面，和角色头顶。头顶的判定是圆柱和投影有重叠、且头顶不高于积木底面。头顶支撑的积木记在 `characterSupported` 集合里。
 - 落点每步重查一次，所以下落途中被塞到下面的积木也接得住。
 - **下落中的积木不是落点**，下落的积木会直接穿过它。正常流程到不了这个状态：下落中的积木不可选中，`setPose` 也拒绝对它调用。
-- 世界被空气墙和地面围住，按设计不存在没有落点的情况。`step` 里对落点查询为空的积木向控制台报一次警告，作为关卡写错时的提示；这块积木会一直落下去。
+- 世界被空气墙和地面围住，正常关卡不存在没有落点的情况。`step` 里对落点查询为空的积木向控制台报一次警告，并在安全下限 `y = -1000` 处停止下移、归零速度（仍保持 `falling`），不会越出索引体积或阻塞同一集合里的其它下落积木。
 
 ### 渲染：块组实例化
 
@@ -249,11 +251,11 @@ interface Block {
 - 每帧 `sync()` 遍历全部实例，按 `fixedAlpha` 插值位姿，只重写有变化的实例矩阵（`addUpdateRange` 局部上传），并把该组的 `boundingSphere` 置空，交给 three 重算。
 - **容量必须预扩**：three 的实例缓冲在构造时定长，超出容量的实例没有矩阵数据（GPU 读到全零，缩放为零，不可见）。`ensureCapacity` 溢出时以双倍容量重建 `InstancedBufferAttribute`（拷贝旧矩阵、释放旧 GPU 缓冲、整包上传）。three 的 `WebGLBindingStates.needsUpdate` 会比较 `object.instanceMatrix` 的对象身份，所以替换后 VAO 会自动重建（2026-12-07 修复"部分积木不渲染"）。
 - 高亮用独立线框，不改实例颜色；射线拾取走物理世界不走网格，交互逻辑与实例渲染解耦。
-- 渲染器所有权：注入 `World` 的 `BlockRenderer` 随 `World.dispose()` 一并释放。渲染器没有"注销"接口，`removeBlock` 之后实例仍会留着（目前游戏没有调用 `removeBlock`）；`register()` 也不检查 `isDisposed`，`dispose()` 之后再调用会把网格加回场景，且不会被任何清理回收。
+- 渲染器所有权：注入 `World` 的 `BlockRenderer` 随 `World.dispose()` 一并释放。支持 `clear()` 清空画池与实例条目并保留共享几何、材质和帧循环订阅，供 `World.load()` 切关复用；`register()` 在 `isDisposed` 时直接忽略。暂没有按单块粒度的"注销"接口。
 
 ## 关卡
 
-关卡数据写死在 `World.ts` 里。路线沿 −Z 方向推进，出生在 (0, 1.15, 0)。可玩区域 50 米 × 50 米（x、z ∈ [−25, 25]），空气墙内表面在 ±24，角色在地面上最远到 ±23.45。
+关卡数据抽离为纯 JSON 兼容的 `LevelData`（见 `src/world/LevelData.ts`，含 `spawn`、可选 `goal`、`fallDeathY`、`environment`、可选自动边界 `bounds`、`blocks`、`searchlights`），注册表在 `src/levels/index.ts`。当前注册了原演练场 `SANDBOX_LEVEL`（`src/levels/sandbox.ts`）：路线沿 −Z 方向推进，出生在 (0, 1.15, 0)，可玩区域 50 米 × 50 米（x、z ∈ [−25, 25]），空气墙内表面在 ±24，角色在地面上最远到 ±23.45。`World` 会在起点地面绘制绿色圆环；配置了 `goal` 的关卡还会绘制青色终点底座与半透明光柱。
 
 | 实体          | 中心                                | 尺寸                   | 备注                               |
 | ------------- | ----------------------------------- | ---------------------- | ---------------------------------- |
@@ -274,14 +276,14 @@ interface Block {
 
 沟槽贯穿整个地图宽度：5 米宽（满速跳不过去）、2.5 米深，掉进去跳不出来（跳高 1.09 米），也没有游戏内复位，只能刷新页面。玩家在沟里可以从桥板下方钻过，头顶净空 0.25 米。
 
-`SolidSpec` 里带 `movable: true` 的是可动积木（共 9 块），其余一律 `fixed`，包括台阶和方块这些小障碍。颜色：天空 `0x87ceeb`，地面 `0x8fb573`，障碍和可动积木 `0xb08e5a`，墙 `0xcc6b5a`，桥板 `0x6f9fc8`。场景里有一盏环境光（强度 0.4）和一盏方向光（位置 5, 10, 7），没有阴影，另有一个 50 × 50 的网格辅助线。
+`LevelBlockSpec` 里带 `movable: true` 的是可动积木（共 9 块），其余一律 `fixed`，包括台阶和方块这些小障碍。演练场配色：天空 `0x87ceeb`，地面 `0x8fb573`，障碍和可动积木 `0xb08e5a`，墙 `0xcc6b5a`，桥板 `0x6f9fc8`，有一盏环境光（强度 0.4）、一盏方向光（位置 5, 10, 7，暂无阴影）和 50 × 50 网格辅助线。
 
 实测结论（Node 下用真实的 `Player` 模拟）：
 
 - 5 米宽的沟，满速助跑加跳跃过不去，最远到 z ≈ −10.4 就落到沟底。
 - 桥板**不拉伸也能过沟**：桥板北端离北岸只有 1.5 米，北岸又比桥面低 0.95 米，从桥板末端直接走出去就能落到北岸（z = −10.08 处失去支撑，z = −11.67 处落地），助跑跳跃更没问题。"拉伸过沟"这个谜题目前可以绕过。
 
-`World.dispose()` 只清场景和渲染器，积木仍留在物理世界里。
+`World.unload()` 和 `World.dispose()` 会同步清空场景、块组渲染器和物理世界（调用 `PhysicsWorld.clear()`），`World.load()` 先卸载旧关再加载新关，支持关卡切换与重开。`Player.spawn(position?, yaw?)` 支持按关卡指定出生点和初始朝向。
 
 ## 规模账
 
@@ -312,23 +314,23 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 - 随机数用固定种子，失败可以复现。
 - 浏览器实测沿用既有方式：跑场景清单，用 `window.__game` 读状态，截图确认，console 无错误。
 
-测试地图（2026-12-08，共 146 个）：
+测试地图（2026-12-08，共 155 个）：
 
-| 文件                                       | 覆盖                                                                                       |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `tests/core/EventSystem.test.ts`           | 订阅、退订、处理函数出错隔离                                                               |
-| `tests/core/InputManager.test.ts`          | 按键和鼠标状态、拦截策略、失焦释放、滚轮（happy-dom）                                      |
-| `tests/entities/Player.test.ts`            | 移动、视角、跳跃缓冲、土狼时间、渲染插值                                                   |
-| `tests/entities/ThirdPersonCamera.test.ts` | 轨道、遮挡收缩、最小距离                                                                   |
-| `tests/systems/Blocks.test.ts`             | 包围盒、分离轴测试（和通用多边形判定对拍）、射线                                           |
-| `tests/systems/SpatialHash.test.ts`        | 查询和暴力筛选对拍、去重、格边界、DDA 射线                                                 |
-| `tests/systems/Physics.test.ts`            | 射线、角色移动、支撑关系、下落、头顶支撑、持有、`removeBlock`、`checkInvariants`、差分测试 |
-| `tests/systems/Manipulation.test.ts`       | 悬停、选中、拉伸、旋转、键盘移动、作用距离                                                 |
-| `tests/world/World.test.ts`                | 关卡加载后的实例数、不变量、出生点有支撑、顶面射线对齐                                     |
-| `tests/world/BlockRenderer.test.ts`        | 实例矩阵和位姿一致、位姿变化后更新、`dispose`                                              |
-| `tests/ui/DebugPanel.test.ts`              | 读数更新、FPS 统计、F3 开关                                                                |
+| 文件                                       | 覆盖                                                                                                            |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `tests/core/EventSystem.test.ts`           | 订阅、退订、处理函数出错隔离                                                                                    |
+| `tests/core/InputManager.test.ts`          | 按键和鼠标状态、拦截策略、失焦释放、滚轮（happy-dom）                                                           |
+| `tests/entities/Player.test.ts`            | 移动、视角、跳跃缓冲、土狼时间、渲染插值、自定义出生位姿                                                        |
+| `tests/entities/ThirdPersonCamera.test.ts` | 轨道、遮挡收缩、最小距离                                                                                        |
+| `tests/systems/Blocks.test.ts`             | 包围盒、分离轴测试（和通用多边形判定对拍）、射线                                                                |
+| `tests/systems/SpatialHash.test.ts`        | 查询和暴力筛选对拍、去重、格边界、DDA 射线、`clear()`                                                           |
+| `tests/systems/Physics.test.ts`            | 射线、角色移动、支撑关系、下落、头顶支撑、持有、`removeBlock`、`clear()`、安全下限、`checkInvariants`、差分测试 |
+| `tests/systems/Manipulation.test.ts`       | 悬停、选中、拉伸、旋转、键盘移动、作用距离                                                                      |
+| `tests/world/World.test.ts`                | 关卡加载与切换卸载、`LEVELS` 全量校验、自动边界生成、终点区判定、实例数、不变量、出生点有支撑、顶面射线对齐     |
+| `tests/world/BlockRenderer.test.ts`        | 实例矩阵和位姿一致、位姿变化后更新、`clear()` 复用、`dispose` 与释放后注册保护                                  |
+| `tests/ui/DebugPanel.test.ts`              | 读数更新、FPS 统计、F3 开关                                                                                     |
 
-没有覆盖到的行为：差分测试里的持有操作（操作循环不经过 `hold` / `release`）；差分场地里没有悬挑、桥形这类多级支撑的形状（操作循环可加入 hold / 移动 / release，场地加悬挑和桥形布局）；逃出世界的积木（下落下限，见"后续待办"）没有回归测试。
+没有覆盖到的行为：差分测试里的持有操作（操作循环不经过 `hold` / `release`）；差分场地里没有悬挑、桥形这类多级支撑的形状（操作循环可加入 hold / 移动 / release，场地加悬挑和桥形布局）。
 
 ### 测试基建的坑（写新测试前先读）
 
@@ -342,9 +344,8 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 
 ## 已知问题
 
-- **逃出世界的积木**最终掉出索引体积，`step()` 从此每步抛异常，排在它之后的所有下落积木都被冻结。
-- **桥板谜题可以绕过**：不拉伸也能走到对岸。
-- 没有 README、游戏内按键提示，也没有游戏内复位（掉进沟里只能刷新页面）。
+- **演练场桥板谜题可以绕过**：不拉伸也能走到对岸（计划在正式第 1 关设计中解决）。
+- 没有 README、游戏内按键提示，也没有游戏内复位（掉进沟里只能刷新页面；见 `.zcode/plans/playable-level.md`）。
 
 ## 决策记录
 
@@ -376,34 +377,18 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 
 ## 后续待办
 
+核心玩法（选关、血量与法力、旋转探照灯与暗夜光照、正式第 1 关）的实施计划见 `.zcode/plans/playable-level.md`。`report/acmtog.tex` 仅作中期留档，不再修改。
+
 ### 修复已知问题
 
-2026-12-07 评审的其余条目已修完，剩下两项暂不改，要点留档：
-
-- **逃出世界的积木**：加一个下落下限（取 −1000 左右，低于任何合法关卡几何）。落点为空、且已经掉到下限的积木不再下移，保持 `falling`，落点查询为空的那一次警告保留，三四行就够。回归测试：落点为空的积木掉到下限后停住，同一集合里的其它积木照常下落。真要清理这类积木，得先给 `BlockRenderer` 补"注销"接口。
-- **桥板谜题可以绕过**（新位置待用户裁定）：把桥板整体挪回南岸，北端离北岸 5.5 米以上（比 4.4 米的极限跳多 1 米余量）。中心放在 x = 2、z = −3.5 会和斜板重叠，换个 x 即可，比如中心 (8, 0.5, −3.5)。挪完过沟仍可行：用方向键把桥板往前推，或把 z 轴拉到上限（北端到 z = −9.5，剩 1.5 米的缺口走出去就能过）。跳跃距离实测（按 6.6 m/s 起跳、20 m/s² 重力估算，与模拟一致）：平地满速跳约 3.3 米，两侧各有 0.5 米的支撑容差；从高 1 米的桥板末端助跑跳、落到低 1 米的岸上约 4.4 米；不跳直接走出末端能过 2.2 米（1.5 米缺口 + 0.95 米落差）。可选回归测试：从初始桥板末端助跑跳，落点在沟底。
+- **演练场桥板谜题可以绕过**（如后续调整演练场）：把桥板整体挪回南岸，北端离北岸 5.5 米以上（比 4.4 米的极限跳多 1 米余量）。中心放在 x = 2、z = −3.5 会和斜板重叠，换个 x 即可，比如中心 (8, 0.5, −3.5)。跳跃距离实测（按 6.6 m/s 起跳、20 m/s² 重力估算，与模拟一致）：平地满速跳约 3.3 米，两侧各有 0.5 米的支撑容差；从高 1 米的桥板末端助跑跳、落到低 1 米的岸上约 4.4 米；不跳直接走出末端能过 2.2 米（1.5 米缺口 + 0.95 米落差）。
 
 ### 推迟的收尾工作（原第 7 步，2026-12-07 决定暂不做）
 
 - `DebugPanel` 加几行：积木数（静止 / 持有 / 下落中）、悬停和选中的积木、是否自由、索引占用的格数、最近一步模拟的耗时。
 - DEV 快捷键触发 `checkInvariants()`，把违反项打到控制台。
-- 关卡数据整理成 `BlockSpec[]`。单元测试校验关卡：空气墙围住整个地面范围（包括沟槽两端），可玩区域内没有初始重叠。
-- 报告 `report/acmtog.tex` 同步改写，保证代码和报告一致。报告现在是中期稿，描述的还是重构前的状态（静态 AABB、盒形角色、63 个测试、PBD 变形），逐句清单见下面的"报告改写清单"。
 - 操作提示：游戏内 HUD 或 README，列出"按键"表。
 - 1 万块积木的压测地图生成器（DEV），1080p 60 FPS 验收。
-
-### 报告改写清单（`report/acmtog.tex` 中期稿逐句核对，2026-12-07）
-
-行号以中期稿为准，改写时逐条对照：
-
-- 第 190–191 行表格：Collision handling 标着 Planned；Soft/deformable objects 写的是 "Position-based dynamics bodies the player can bend and squash"。实际做法是可旋转长方体的选中、拉伸、旋转、移动，没有 PBD。
-- 第 213–218 行 Schedule 表：第 12–14 周的计划和实际进度对不上。
-- 第 229 行动作表：只列了 move 和 jump，现在还有积木操作（选中、拉伸、旋转、移动）。
-- 第 231 行 Collision world 整段：写的是静态 AABB、盒形角色、逐轴解算；现在是可旋转积木加稀疏哈希、圆柱角色、先竖直后水平，射线返回命中积木和法线。
-- 第 237 行：测试关卡的描述和 "63 unit tests"；现在是 146 个测试，关卡有沟槽、空气墙、可动积木和实例化渲染。
-- 第 255 行："The raycast will also return the hit object and surface normal" 已经完成，删掉将来时。
-- 第 259 行 Scene interaction and deformation 整段：写的是 crosshair raycast、carry、throw、resize 和 PBD，见第 190–191 行。
-- 第 263 行 Performance：写的是 "checks every collider on each move and raycast"，说需要 uniform grid 和 sleeping；现在已有稀疏哈希，静止的积木不参与模拟。
 
 ### 可选后续
 

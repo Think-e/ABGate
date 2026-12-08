@@ -102,6 +102,22 @@ describe('Player', () => {
     expectPosition(0, REST_HEIGHT, 0)
   })
 
+  it('spawn(position, yaw) places the player at a custom pose and resets facing', () => {
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: 120, clientY: 80 })
+    host.step(1)
+    mouse('mouseup', { button: MouseButton.Right, clientX: 120 })
+
+    const target = new THREE.Vector3(4, REST_HEIGHT, -6)
+    player.spawn(target, Math.PI / 2)
+
+    expectPosition(4, REST_HEIGHT, -6)
+    expect(player.facingYaw).toBeCloseTo(Math.PI / 2, 5)
+    expect(player.simulationYaw).toBeCloseTo(Math.PI / 2, 5)
+    expect(player.viewPitch).toBeCloseTo(Math.atan2(3, 6), 5)
+    expect(player.velocity.lengthSq()).toBe(0)
+  })
+
   it('walks forward at the move speed without leaving the ground', () => {
     press('KeyW')
     host.step(1.5) // reaches full speed

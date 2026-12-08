@@ -34,6 +34,9 @@ const FALL_GRAVITY = 20
 const FALL_TERMINAL_SPEED = 30
 // How far below a falling block the landing search looks.
 const LANDING_SEARCH_DEPTH = 1000
+// Safety floor below any valid level geometry: a falling block with no landing
+// surface stops descending here instead of leaving the spatial hash volume.
+const FALL_FLOOR_Y = -1000
 
 /** The character's collision cylinder: a circular footprint plus a height. */
 export interface CharacterShape {
@@ -138,6 +141,23 @@ export class PhysicsWorld {
     for (const rider of riders) {
       this.refreshSupport(rider)
     }
+  }
+
+  /**
+   * Remove every block and reset simulation tracking state so a new level can
+   * be loaded into the same physics world without stale state or references.
+   */
+  clear(): void {
+    for (const block of this.blockSet) {
+      block.supports.clear()
+      block.pressedBy.clear()
+    }
+    this.hash.clear()
+    this.blockSet.clear()
+    this.falling.clear()
+    this.characterSupported.clear()
+    this.characterPosition = null
+    this.characterShape = null
   }
 
   /**
@@ -562,17 +582,31 @@ export class PhysicsWorld {
     const landed: Array<{ block: Block; onCharacter: boolean }> = []
     for (const block of this.falling) {
       const landingTop = this.findLandingTop(block)
-      if (landingTop === -Infinity && !this.noLandingWarned.has(block)) {
-        this.noLandingWarned.add(block)
-        console.warn(
-          `block ${block.id} has no landing surface below; ` +
-            'the level is missing ground under its footprint.',
-        )
+      if (landingTop === -Infinity) {
+        if (!this.noLandingWarned.has(block)) {
+          this.noLandingWarned.add(block)
+          console.warn(
+            `block ${block.id} has no landing surface below; ` +
+              'the level is missing ground under its footprint.',
+          )
+        }
+        if (block.position.y <= FALL_FLOOR_Y) {
+          // Stop descending at the safety floor so an escaped block never leaves
+          // the indexed volume and freezes other falling blocks.
+          block.previousPosition.copy(block.position)
+          block.fallSpeed = 0
+          continue
+        }
       }
 
       block.previousPosition.copy(block.position)
       block.fallSpeed = Math.min(block.fallSpeed + FALL_GRAVITY * deltaTime, FALL_TERMINAL_SPEED)
-      block.position.y -= block.fallSpeed * deltaTime
+      let nextY = block.position.y - block.fallSpeed * deltaTime
+      if (landingTop === -Infinity && nextY < FALL_FLOOR_Y) {
+        nextY = FALL_FLOOR_Y
+        block.fallSpeed = 0
+      }
+      block.position.y = nextY
       computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
       this.hash.update(block)
 

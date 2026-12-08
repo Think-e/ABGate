@@ -263,4 +263,26 @@ describe('SpatialHash', () => {
       hash.raycast(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0), 20, () => null),
     ).toBeNull()
   })
+
+  it('clear() empties every cell, resets block.cells, and allows reinserting blocks', () => {
+    const hash = new SpatialHash()
+    const a = blockAt(0, 0, 0, 4, 4, 4)
+    const b = blockAt(12, 2, -8, 2, 2, 2)
+    hash.insert(a)
+    hash.insert(b)
+
+    hash.clear()
+
+    expect(hash.blockCount).toBe(0)
+    expect(hash.cellCount).toBe(0)
+    expect(a.cells).toEqual([])
+    expect(b.cells).toEqual([])
+    let visits = 0
+    hash.query(cubeAround(new THREE.Vector3(0, 0, 0), 50), () => visits++)
+    expect(visits).toBe(0)
+
+    // Blocks can be inserted cleanly after clear().
+    hash.insert(a)
+    expect(hash.blockCount).toBe(1)
+  })
 })

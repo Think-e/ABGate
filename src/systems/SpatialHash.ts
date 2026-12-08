@@ -142,6 +142,18 @@ export class SpatialHash {
     this.insert(block)
   }
 
+  /** Remove every registered block and release all occupied cells. */
+  clear(): void {
+    for (const bucket of this.cells.values()) {
+      for (const block of bucket) {
+        block.cells.length = 0
+      }
+    }
+    this.cells.clear()
+    this.visitStamps.clear()
+    this.registeredCount = 0
+  }
+
   /**
    * Visit every block whose cached aabb intersects `aabb` (touching counts;
    * the precise overlap is the caller's job). Each block is visited at most

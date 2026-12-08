@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import type { Block } from '../../src/systems/Blocks'
 import { PhysicsWorld, type CharacterShape } from '../../src/systems/Physics'
@@ -738,6 +738,54 @@ describe('PhysicsWorld', () => {
       }
       expect(top.state).toBe('resting')
       expect(top.position.y).toBeCloseTo(0.5)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('safety floor and clear', () => {
+    it('clamps an escaping falling block at the safety floor without stalling other blocks', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const { physics } = createWorld()
+        // Ground only under x = 10; the escaping block at x = 0 has no ground below.
+        addBlock(physics, 10, -0.5, 0, 4, 1, 4)
+        const escaped = addMovable(physics, 0, -990, 0, 1, 1, 1)
+        const grounded = addMovable(physics, 10, 5, 0, 1, 1, 1)
+
+        // Enough steps for the escaped block to pass -1000 and for the other to land.
+        for (let i = 0; i < 180; i++) {
+          physics.step(DT)
+        }
+
+        expect(escaped.state).toBe('falling')
+        expect(escaped.position.y).toBe(-1000)
+        expect(escaped.fallSpeed).toBe(0)
+        expect(grounded.state).toBe('resting')
+        expect(grounded.position.y).toBeCloseTo(0.5)
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(physics.checkInvariants()).toEqual([])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('clear() empties blocks and simulation state so a fresh level can be loaded', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const crate = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      move(vec(3, REST_HEIGHT, 0), vec(0, 0, 0))
+      expect(physics.blockCount).toBe(2)
+
+      physics.clear()
+
+      expect(physics.blockCount).toBe(0)
+      expect(crate.supports.size).toBe(0)
+      expect(crate.cells).toEqual([])
+      expect(physics.raycast(vec(0, 5, 0), vec(0, -1, 0), 20)).toBeNull()
+
+      const freshGround = addBlock(physics, 0, -0.5, 0, 6, 1, 6)
+      expect(physics.blockCount).toBe(1)
+      expect(physics.raycast(vec(0, 5, 0), vec(0, -1, 0), 20)?.block).toBe(freshGround)
       expect(physics.checkInvariants()).toEqual([])
     })
   })

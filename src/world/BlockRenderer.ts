@@ -64,7 +64,7 @@ export class BlockRenderer {
 
   /** Add a visible block to its 32 m group and material pool. */
   register(block: Block, color: number): void {
-    if (block.invisible || this.entries.has(block)) return
+    if (this.isDisposed || block.invisible || this.entries.has(block)) return
     const gx = Math.floor(block.position.x / GROUP_SIZE)
     const gz = Math.floor(block.position.z / GROUP_SIZE)
     const key = `${gx}:${gz}:${color}`
@@ -123,17 +123,24 @@ export class BlockRenderer {
     }
   }
 
-  /** Remove all pools and subscriptions, releasing geometry, materials, and GPU buffers. */
-  dispose(): void {
+  /** Remove all pooled meshes and registered entries while keeping the renderer reusable. */
+  clear(): void {
     if (this.isDisposed) return
 
-    this.unsubscribeUpdate()
     for (const group of this.groups.values()) {
       group.mesh.removeFromParent()
       group.mesh.dispose()
     }
     this.groups.clear()
     this.entries.clear()
+  }
+
+  /** Remove all pools and subscriptions, releasing geometry, materials, and GPU buffers. */
+  dispose(): void {
+    if (this.isDisposed) return
+
+    this.clear()
+    this.unsubscribeUpdate()
     this.geometry.dispose()
     for (const material of this.materials.values()) {
       material.dispose()

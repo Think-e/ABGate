@@ -181,7 +181,8 @@ export class Manipulation {
   }
 
   /** Deselect the held block, releasing it back into rest or fall. */
-  private releaseSelected(): void {
+  releaseSelected(): void {
+    this.pendingStretch = 0
     const block = this.selected
     if (!block) {
       return
