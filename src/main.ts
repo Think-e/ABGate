@@ -6,6 +6,7 @@ import { DEFAULT_LEVEL } from './levels'
 import { PhysicsWorld } from './systems/Physics'
 import { Manipulation } from './systems/Manipulation'
 import { PlayerVitals } from './systems/PlayerVitals'
+import { Searchlights } from './systems/Searchlights'
 import { BlockRenderer } from './world/BlockRenderer'
 import { toVector3 } from './world/LevelData'
 import { World } from './world/World'
@@ -50,11 +51,25 @@ engine.onFixedUpdate((deltaTime) => {
 const camera = engine.getCamera()
 
 const blockRenderer = new BlockRenderer(engine, engine.getScene())
-const world = new World(engine, engine.getScene(), physics, blockRenderer, DEFAULT_LEVEL)
+// Searchlight beams drain health; occlusion is simulated with the same raycast
+// the shadow map renders, so hiding in a block's shadow stops the damage.
+const searchlights = new Searchlights(physics, vitals)
+const world = new World(
+  engine,
+  engine.getScene(),
+  physics,
+  blockRenderer,
+  DEFAULT_LEVEL,
+  searchlights,
+)
 const player = new Player(engine, physics)
 new ThirdPersonCamera(engine, camera, player, physics)
 // Registered after the player, so stretching validates against the latest position.
 const manipulation = new Manipulation(engine, physics, player, vitals)
+// Registered after manipulation, so beams test the latest player and block poses.
+engine.onFixedUpdate((deltaTime) => {
+  searchlights.tick(deltaTime, player.simulationPosition)
+})
 new Hud(engine, vitals, manipulation)
 new DebugPanel(engine, player, camera)
 
@@ -93,6 +108,7 @@ if (import.meta.env.DEV) {
     world,
     blockRenderer,
     manipulation,
+    searchlights,
     vitals,
   }
 }

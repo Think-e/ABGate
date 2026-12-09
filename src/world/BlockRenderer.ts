@@ -74,6 +74,9 @@ export class BlockRenderer {
       // Blocks are moved, stretched, and rotated during play, so their
       // matrices change often.
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      // Every instance both casts searchlight shadows and receives them.
+      mesh.castShadow = true
+      mesh.receiveShadow = true
       mesh.boundingSphere = null
       this.scene.add(mesh)
       group = { mesh, entries: [] }

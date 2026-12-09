@@ -1,6 +1,8 @@
-import type { LevelBlockSpec, LevelData } from '../world/LevelData'
+import type { LevelBlockSpec, LevelData, SearchlightSpec } from '../world/LevelData'
 
-const SKY_COLOR = 0x87ceeb
+// Night theme: the dim cool moonlight makes the searchlight beams and their
+// shadows the dominant visual, which is the core gameplay read of step 3.
+const SKY_COLOR = 0x0b1020
 const GROUND_COLOR = 0x8fb573
 const OBSTACLE_COLOR = 0xb08e5a
 const WALL_COLOR = 0xcc6b5a
@@ -59,11 +61,32 @@ const ENCLOSURE_COLLIDERS: readonly LevelBlockSpec[] = [
   { center: [0, AIR_WALL_HEIGHT + 0.5, 0], size: [50, 1, 50], invisible: true },
 ]
 
+// Two rotating searchlights over the course, so the step-3 beam system can be
+// verified in the browser: one sweeping the warm-up area, one the far half.
+const SEARCHLIGHTS: readonly SearchlightSpec[] = [
+  {
+    position: [5, 9, -3],
+    halfAngle: 0.28,
+    range: 25,
+    pitch: 0.6,
+    initialYaw: Math.PI / 2,
+    angularSpeed: 0.5,
+  },
+  {
+    position: [-6, 10, -14],
+    halfAngle: 0.32,
+    range: 28,
+    pitch: 0.55,
+    initialYaw: 0,
+    angularSpeed: -0.42,
+  },
+]
+
 /** Original test arena preserved as a selectable sandbox level. */
 export const SANDBOX_LEVEL: LevelData = {
   id: 'sandbox',
-  name: '积木演练场',
-  description: '无探照灯的开放练习场地，自由测试积木搬运、拉伸与旋转。',
+  name: '暗夜演练场',
+  description: '黑夜练习场地，含两盏旋转探照灯；自由测试积木搬运、拉伸、旋转与躲光。',
   spawn: {
     position: [0, 1.15, 0],
     yaw: 0,
@@ -71,13 +94,13 @@ export const SANDBOX_LEVEL: LevelData = {
   fallDeathY: -20,
   environment: {
     skyColor: SKY_COLOR,
-    ambientColor: 0xffffff,
-    ambientIntensity: 0.4,
-    directionalColor: 0xffffff,
-    directionalIntensity: 1,
+    ambientColor: 0x405070,
+    ambientIntensity: 0.25,
+    directionalColor: 0x88aadd,
+    directionalIntensity: 0.3,
     directionalPosition: [5, 10, 7],
     grid: { size: 50, divisions: 50, y: 0.01 },
   },
   blocks: [...GROUND_AND_OBSTACLES, ...MOVABLE_PROPS, ...ENCLOSURE_COLLIDERS],
-  searchlights: [],
+  searchlights: SEARCHLIGHTS,
 }

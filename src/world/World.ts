@@ -2,9 +2,11 @@ import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
 import { SANDBOX_LEVEL } from '../levels/sandbox'
 import type { PhysicsWorld } from '../systems/Physics'
+import { Searchlights } from '../systems/Searchlights'
 import { BlockRenderer } from './BlockRenderer'
 import { buildBoundaryWalls, toVector3 } from './LevelData'
 import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
+import { SearchlightRenderer } from './SearchlightRenderer'
 
 // Vertical offset from the player cylinder center at rest (top + 1.15) to just
 // above the supporting ground face, avoiding z-fighting on the start pad.
@@ -12,6 +14,11 @@ const START_MARKER_DROP = 1.13
 const START_MARKER_COLOR = 0x33dd88
 const GOAL_COLOR = 0x33ccff
 const GOAL_PAD_HEIGHT = 0.08
+// Resolution of the sun/moon shadow map covering the whole level extent.
+const DIRECTIONAL_SHADOW_MAP_SIZE = 2048
+// Extra shadow-frustum margin beyond the level's xz half-diagonal, so blocks
+// hugging the boundary still cast into the frustum.
+const DIRECTIONAL_SHADOW_MARGIN = 2
 
 /** Dispose a material or material array cleanly. */
 function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
@@ -25,10 +32,40 @@ function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
 }
 
 /**
+ * Center and ground radius of everything in a level: the xz half-diagonal of
+ * the block bounding box plus a margin, sized to fit the directional light's
+ * ortho shadow frustum.
+ */
+function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number } {
+  const box = new THREE.Box3()
+  for (const block of level.blocks) {
+    const [cx, cy, cz] = block.center
+    const [sx, sy, sz] = block.size
+    // Rotation-expanded xz half extents of the yawed block.
+    const yawCos = Math.abs(Math.cos(block.yaw ?? 0))
+    const yawSin = Math.abs(Math.sin(block.yaw ?? 0))
+    const hx = (sx / 2) * yawCos + (sz / 2) * yawSin
+    const hz = (sx / 2) * yawSin + (sz / 2) * yawCos
+    const hy = sy / 2
+    box.expandByPoint(new THREE.Vector3(cx - hx, cy - hy, cz - hz))
+    box.expandByPoint(new THREE.Vector3(cx + hx, cy + hy, cz + hz))
+  }
+
+  if (box.isEmpty()) {
+    return { center: new THREE.Vector3(), radius: 10 }
+  }
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  const radius = Math.hypot(size.x, size.z) / 2 + DIRECTIONAL_SHADOW_MARGIN
+  return { center, radius }
+}
+
+/**
  * Loads and unloads level definitions into the Three.js scene, physics world,
  * and instanced block renderer. Owns the level's sky, base lights, optional
- * reference grid, start/goal markers, and the block renderer (including one
- * injected through the constructor).
+ * reference grid, start/goal markers, the searchlight simulation and its
+ * renderer, and the block renderer (including one injected through the
+ * constructor).
  *
  * `load()` unloads any previous level first, clearing both rendering pools and
  * physics blocks so levels can be restarted or switched cleanly.
@@ -37,7 +74,10 @@ export class World {
   private readonly scene: THREE.Scene
   private readonly physics: PhysicsWorld
   readonly blockRenderer: BlockRenderer
+  readonly searchlights: Searchlights
+  readonly searchlightRenderer: SearchlightRenderer
   private readonly lights: THREE.Light[] = []
+  private directionalTarget: THREE.Object3D | null = null
   private readonly markers: THREE.Mesh[] = []
   private grid: THREE.GridHelper | null = null
   private level: LevelData | null = null
@@ -52,6 +92,8 @@ export class World {
    * @param blockRenderer Optional renderer for visible blocks; created on demand
    *   when omitted, and disposed together with the world.
    * @param level Initial level definition to load.
+   * @param searchlights Optional searchlight simulation; created without a
+   *   damage sink when omitted (main injects one wired to the vitals).
    */
   constructor(
     engine: Engine,
@@ -59,10 +101,13 @@ export class World {
     physics: PhysicsWorld,
     blockRenderer?: BlockRenderer,
     level: LevelData = SANDBOX_LEVEL,
+    searchlights?: Searchlights,
   ) {
     this.scene = scene
     this.physics = physics
     this.blockRenderer = blockRenderer ?? new BlockRenderer(engine, scene)
+    this.searchlights = searchlights ?? new Searchlights(physics)
+    this.searchlightRenderer = new SearchlightRenderer(engine, scene)
     this.load(level)
   }
 
@@ -91,13 +136,39 @@ export class World {
       environment.directionalColor,
       environment.directionalIntensity,
     )
-    directionalLight.position.set(
-      environment.directionalPosition[0],
-      environment.directionalPosition[1],
-      environment.directionalPosition[2],
-    )
-    this.scene.add(ambientLight, directionalLight)
+    // Sun (or moon) shadows across the whole level: aim an ortho shadow
+    // frustum at the level extent, keeping the spec offset as the direction.
+    directionalLight.castShadow = true
+    directionalLight.shadow.mapSize.set(DIRECTIONAL_SHADOW_MAP_SIZE, DIRECTIONAL_SHADOW_MAP_SIZE)
+    // No depth bias: back-face depth keeps the closed blocks from self-shadowing
+    // (same reasoning as the searchlights in SearchlightRenderer).
+    directionalLight.shadow.bias = 0
+    directionalLight.shadow.normalBias = 0
+
+    const directionalTarget = new THREE.Object3D()
+    const extent = levelExtent(level)
+    directionalTarget.position.copy(extent.center)
+    directionalLight.position
+      .set(
+        environment.directionalPosition[0],
+        environment.directionalPosition[1],
+        environment.directionalPosition[2],
+      )
+      .add(extent.center)
+    const shadowCamera = directionalLight.shadow.camera
+    shadowCamera.left = -extent.radius
+    shadowCamera.right = extent.radius
+    shadowCamera.top = extent.radius
+    shadowCamera.bottom = -extent.radius
+    shadowCamera.near = 0.5
+    const [dx, dy, dz] = environment.directionalPosition
+    shadowCamera.far = Math.hypot(dx, dy, dz) + extent.radius * 2
+    shadowCamera.updateProjectionMatrix()
+
+    directionalLight.target = directionalTarget
+    this.scene.add(ambientLight, directionalLight, directionalTarget)
     this.lights.push(ambientLight, directionalLight)
+    this.directionalTarget = directionalTarget
 
     if (environment.grid) {
       const grid = new THREE.GridHelper(environment.grid.size, environment.grid.divisions)
@@ -120,6 +191,9 @@ export class World {
       this.addGoalBeacon(level.goal)
     }
 
+    this.searchlights.load(level.searchlights)
+    this.searchlightRenderer.load(this.searchlights.lights)
+
     this.level = level
   }
 
@@ -131,12 +205,19 @@ export class World {
     if (this.isDisposed) return
 
     this.blockRenderer.clear()
+    this.searchlights.clear()
+    this.searchlightRenderer.clear()
     this.physics.clear()
 
     for (const light of this.lights) {
       light.removeFromParent()
     }
     this.lights.length = 0
+
+    if (this.directionalTarget) {
+      this.directionalTarget.removeFromParent()
+      this.directionalTarget = null
+    }
 
     for (const marker of this.markers) {
       marker.removeFromParent()
@@ -156,12 +237,13 @@ export class World {
     this.level = null
   }
 
-  /** Unload the level and permanently dispose the block renderer. */
+  /** Unload the level and permanently dispose the renderers. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.unload()
     this.blockRenderer.dispose()
+    this.searchlightRenderer.dispose()
     this.isDisposed = true
   }
 

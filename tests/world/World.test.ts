@@ -28,14 +28,29 @@ function instancedMeshes(scene: THREE.Scene): THREE.InstancedMesh[] {
 }
 
 describe('World', () => {
-  it('adds two lights, a grid, instanced visible solids, and fourteen invisible boundary colliders', () => {
+  it('adds two base lights and two searchlights, a grid, instanced visible solids, and fourteen invisible boundary colliders', () => {
     const { scene, physics } = buildWorld()
 
     const meshes = instancedMeshes(scene)
     const instanceCount = meshes.reduce((sum, mesh) => sum + mesh.count, 0)
     expect(instanceCount).toBe(EXPECTED_VISIBLE_BLOCKS)
     expect(physics.blockCount).toBe(EXPECTED_COLLIDERS)
-    expect(scene.children.filter((child) => child instanceof THREE.Light)).toHaveLength(2)
+    const lights = scene.children.filter((child) => child instanceof THREE.Light)
+    expect(lights).toHaveLength(4) // ambient + directional + two searchlight spots
+    const spots = lights.filter((light) => light instanceof THREE.SpotLight)
+    expect(spots).toHaveLength(2)
+    expect(spots.every((light) => light.castShadow)).toBe(true)
+    // The sun (directional) casts over the whole level: its ortho shadow
+    // frustum spans the arena's xz half-diagonal.
+    const directional = lights.find(
+      (light): light is THREE.DirectionalLight => light instanceof THREE.DirectionalLight,
+    )
+    expect(directional!.castShadow).toBe(true)
+    expect(directional!.shadow.camera.right).toBeGreaterThan(25)
+    expect(directional!.shadow.camera.far).toBeGreaterThan(20)
+    // Same zero-bias rule as the searchlights: no light leak at contacts.
+    expect(directional!.shadow.bias).toBe(0)
+    expect(directional!.shadow.normalBias).toBe(0)
     expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(1)
     expect(meshes.length).toBeGreaterThan(0)
     // Invisible air walls exist only as colliders: a ray aimed -z from inside

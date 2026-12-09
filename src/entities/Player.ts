@@ -127,10 +127,14 @@ export class Player {
     this.engine = engine
     this.physics = physics
 
-    const geometry = new THREE.CapsuleGeometry(0.5, 1.2)
+    // 8 cap × 32 radial segments: the defaults (4 × 8) read as an octagonal
+    // model and cast an octagonal shadow.
+    const geometry = new THREE.CapsuleGeometry(0.5, 1.2, 8, 32)
     const material = new THREE.MeshStandardMaterial({ color: 0x00ff88 })
     this.model = new THREE.Mesh(geometry, material)
     this.model.position.copy(SPAWN_POSITION)
+    this.model.castShadow = true
+    this.model.receiveShadow = true
     engine.getScene().add(this.model)
 
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
