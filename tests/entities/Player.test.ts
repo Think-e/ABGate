@@ -302,4 +302,82 @@ describe('Player', () => {
       expect(player.position.y).toBeLessThan(before)
     })
   })
+
+  describe('fall reporting', () => {
+    // A 2.5 m platform to drop from, over the flat ground.
+    const PLATFORM = { center: new THREE.Vector3(0, 2, 0), size: new THREE.Vector3(4, 1, 5) }
+
+    let landedDistances: number[]
+    let unsubscribeLanded: () => void
+
+    beforeEach(() => {
+      landedDistances = []
+      unsubscribeLanded = eventBus.on('player:landed', ({ fallDistance }) =>
+        landedDistances.push(fallDistance),
+      )
+    })
+
+    afterEach(() => {
+      unsubscribeLanded()
+    })
+
+    /** Spawn on the platform top, settle, and forget the settle landing. */
+    function spawnOnPlatform(): void {
+      player.dispose()
+      spawnOn(GROUND, PLATFORM)
+      player.spawn(new THREE.Vector3(0, 3.65, 0))
+      host.step(0.5)
+      landedDistances.length = 0
+    }
+
+    /** Keep stepping until the next grounded step reports back. */
+    function waitForLanding(): void {
+      let steps = 0
+      while (!player.grounded && steps++ < 300) {
+        host.step(STEP)
+      }
+      expect(player.grounded).toBe(true)
+    }
+
+    it('reports the jump arc height on a plain jump', () => {
+      jump()
+      waitForLanding()
+
+      expect(landedDistances).toHaveLength(1)
+      expect(landedDistances[0]).toBeGreaterThan(1.0) // the ~1.09 m jump apex
+      expect(landedDistances[0]).toBeLessThan(1.2)
+    })
+
+    it('reports the platform height when walking off and landing below', () => {
+      spawnOnPlatform()
+
+      walkOffLedge()
+      waitForLanding()
+      release('KeyW')
+
+      expect(landedDistances).toHaveLength(1)
+      expect(landedDistances[0]).toBeCloseTo(2.5, 1)
+    })
+
+    it('adds the jump arc to a jump off the platform', () => {
+      spawnOnPlatform()
+
+      walkOffLedge()
+      release('KeyW')
+      jump() // inside the coyote window: the arc stacks onto the drop
+      waitForLanding()
+
+      expect(landedDistances).toHaveLength(1)
+      expect(landedDistances[0]).toBeGreaterThan(3.3)
+      expect(landedDistances[0]).toBeLessThan(3.7)
+    })
+
+    it('reports nothing while staying grounded', () => {
+      host.step(1)
+      jump()
+      host.step(1) // land and keep standing
+
+      expect(landedDistances).toHaveLength(1) // only the jump itself
+    })
+  })
 })

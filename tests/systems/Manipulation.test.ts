@@ -679,4 +679,178 @@ describe('Manipulation', () => {
 
     expect(host.subscriberCount).toBe(subscribers - 2)
   })
+
+  describe('with a mana pool', () => {
+    // The target block: 1.5 × 1 × 1.5 → a full volume of 2.25 m³. Per fixed
+    // step: upkeep (1/60)·3 = 0.05, one rotation step (1/60)·2.25·1.2 = 0.045,
+    // one carried step (1/60)·2.25·1.5 = 0.05625; a full stretch notch to
+    // half-extent z = 1.0 grows the block to 1.5 × 1 × 2 and costs 3·0.5 = 1.5.
+    const UPKEEP = 0.05
+    const ROTATION_STEP = 0.045
+    const MOVE_STEP = 0.05625
+    const FULL_NOTCH = 1.5
+
+    class FakeManaPool {
+      private manaValue: number
+
+      constructor(mana: number) {
+        this.manaValue = mana
+      }
+
+      get mana(): number {
+        return this.manaValue
+      }
+
+      set mana(value: number) {
+        this.manaValue = value
+      }
+
+      canAfford(cost: number): boolean {
+        return this.manaValue >= this.idealize(cost)
+      }
+
+      spend(cost: number): boolean {
+        const rounded = this.idealize(cost)
+        if (!this.canAfford(rounded)) {
+          return false
+        }
+        this.manaValue = Number((this.manaValue - rounded).toPrecision(12))
+        return true
+      }
+
+      deplete(): void {
+        this.manaValue = 0
+      }
+
+      /**
+       * Idealized arithmetic: the fixed step leaves float noise in every cost
+       * (dt·3 is not exactly 0.05 in binary, and accumulated sub-steps feed
+       * the volume term), so round to 12 digits. Assertions on exact
+       * thresholds then test the spending rules instead of rounding luck.
+       */
+      private idealize(cost: number): number {
+        return Number(cost.toPrecision(12))
+      }
+    }
+
+    let pool: FakeManaPool
+
+    beforeEach(() => {
+      // Replace the pool-less system from the outer beforeEach.
+      manipulation.dispose()
+      pool = new FakeManaPool(10)
+      manipulation = new Manipulation(host.asEngine(), physics, player, pool)
+    })
+
+    it('drains upkeep while a block stays held', () => {
+      click()
+      expect(manipulation.selectedBlock).toBe(target)
+
+      host.step(1) // 60 steps × 0.05
+
+      expect(manipulation.selectedBlock).toBe(target)
+      expect(pool.mana).toBeCloseTo(10 - 60 * UPKEEP, 6)
+    })
+
+    it('depletes the pool and releases the hold when upkeep cannot be paid', () => {
+      pool.mana = 0.049 // one upkeep tick short
+      click()
+      expect(manipulation.selectedBlock).toBe(target)
+
+      host.step(STEP)
+
+      expect(pool.mana).toBe(0)
+      expect(manipulation.selectedBlock).toBeNull()
+      expect(target.state).toBe('resting') // released over its support
+    })
+
+    it('charges one notch of stretch for the volume it grows into', () => {
+      click()
+      wheel(-120)
+      host.step(STEP)
+
+      expect(target.halfExtents.z).toBeCloseTo(1)
+      expect(pool.mana).toBeCloseTo(10 - UPKEEP - FULL_NOTCH, 6)
+    })
+
+    it('charges a partially blocked notch only for the applied volume', () => {
+      // Neighbor face at z = -5.9: the notch stops at half-extent 0.9, so the
+      // notch applies 0.15 of its 0.25 and costs 8·0.75·0.5·0.9·0.5 = 1.35.
+      physics.addBlock({
+        center: new THREE.Vector3(0, 0.5, -6.65),
+        size: new THREE.Vector3(1.5, 1, 1.5),
+      })
+      click()
+      wheel(-120)
+      host.step(STEP)
+
+      expect(target.halfExtents.z).toBeCloseTo(0.9, 6)
+      expect(pool.mana).toBeCloseTo(10 - UPKEEP - 1.35, 6)
+    })
+
+    it('skips a stretch the pool cannot pay for, without touching mana', () => {
+      click()
+      pool.mana = UPKEEP + FULL_NOTCH / 2 // after upkeep: half of one notch's cost
+      wheel(-120)
+      host.step(STEP)
+
+      expect(target.halfExtents.z).toBeCloseTo(0.75)
+      expect(pool.mana).toBeCloseTo(FULL_NOTCH / 2, 6)
+      // The selection survives: only a depleted pool drops the hold.
+      expect(manipulation.selectedBlock).toBe(target)
+    })
+
+    it('releases the hold once a stretch spends the last mana', () => {
+      click()
+      pool.mana = UPKEEP + FULL_NOTCH // exactly one step of upkeep plus one notch
+      wheel(-120)
+      host.step(STEP)
+
+      expect(target.halfExtents.z).toBeCloseTo(1)
+      expect(pool.mana).toBe(0)
+      expect(manipulation.selectedBlock).toBeNull()
+    })
+
+    it('gates rotation behind the per-step cost and pays by the turned arc', () => {
+      click()
+      press('KeyQ')
+
+      pool.mana = UPKEEP + ROTATION_STEP / 2 // enough upkeep, not enough turning
+      host.step(STEP)
+      expect(target.yaw).toBe(0)
+      expect(pool.mana).toBeCloseTo(ROTATION_STEP / 2, 6)
+
+      pool.mana = 1
+      host.step(STEP) // upkeep + one full 2° turn
+      expect(target.yaw).toBeGreaterThan(0.03)
+      expect(pool.mana).toBeCloseTo(1 - UPKEEP - ROTATION_STEP, 6)
+
+      release('KeyQ')
+    })
+
+    it('gates keyboard movement behind the per-step cost and pays by the covered distance', () => {
+      click()
+      press('ArrowUp')
+
+      pool.mana = UPKEEP + MOVE_STEP / 2
+      host.step(STEP)
+      expect(target.position.z).toBeCloseTo(-5, 6)
+      expect(pool.mana).toBeCloseTo(MOVE_STEP / 2, 6)
+
+      pool.mana = 1
+      host.step(STEP) // upkeep + a full step of carrying at 10 m/s
+      expect(target.position.z).toBeLessThan(-5.15)
+      expect(pool.mana).toBeCloseTo(1 - UPKEEP - MOVE_STEP, 6)
+
+      release('ArrowUp')
+    })
+
+    it('refuses a new selection while the pool is empty', () => {
+      pool.mana = 0
+      click()
+
+      expect(manipulation.selectedBlock).toBeNull()
+      expect(target.state).toBe('resting')
+    })
+  })
 })

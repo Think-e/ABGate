@@ -33,10 +33,35 @@ const TWO_PI = Math.PI * 2
 // Wireframe grown by this much per axis, so it does not z-fight with the block.
 const HIGHLIGHT_INFLATE = 0.02
 
+// Mana costs of the manipulations, charged to the pool every fixed step. The
+// volume term is the held block's full volume: turning or carrying a bigger
+// block costs proportionally more, and a stretch pays for the size it grows
+// into. These are the plan's initial values, pending step-5 browser tuning.
+const MANA_SELECTION_PER_SECOND = 3
+const MANA_ROTATION_PER_SECOND_PER_VOLUME = 1.2
+const MANA_MOVE_PER_SECOND_PER_VOLUME = 1.5
+const MANA_STRETCH_PER_VOLUME = 0.5
+
 // Highlight colors: operable, not operable, and currently selected.
 const COLOR_OPERABLE = 0x22cc55
 const COLOR_BLOCKED = 0xcc3344
 const COLOR_SELECTED = 0xeecc33
+
+/**
+ * The pool manipulation costs are charged to, kept narrow so any vitals
+ * implementation satisfies it structurally. Omitting it (as tests do) leaves
+ * every manipulation free.
+ */
+export interface ManaPool {
+  /** Current mana; taking a new hold requires more than zero. */
+  readonly mana: number
+  /** Whether `cost` could be spent right now. */
+  canAfford(cost: number): boolean
+  /** Deduct `cost`; returns false (leaving mana untouched) when unaffordable. */
+  spend(cost: number): boolean
+  /** Drop mana to zero; failed upkeep drains the remainder. */
+  deplete(): void
+}
 
 /** The axis a stretch acts along: a block-local horizontal axis or vertical. */
 export type StretchAxis = 'x' | 'z' | 'y'
@@ -44,6 +69,11 @@ export type StretchAxis = 'x' | 'z' | 'y'
 /** Wrap an angle into [-π, π), the range block yaws are kept inside. */
 function wrapAngle(angle: number): number {
   return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
+}
+
+/** Full volume of a block pose in m³, from its half-extents. */
+function blockVolume(halfExtents: THREE.Vector3): number {
+  return 8 * halfExtents.x * halfExtents.y * halfExtents.z
 }
 
 /**
@@ -55,11 +85,17 @@ function wrapAngle(angle: number): number {
  * again, or automatically once the character walks beyond the hold range.
  * Selection and pose validation run in the fixed step; hover picking runs per
  * rendered frame, both through a raycast against the physics world.
+ *
+ * When a `ManaPool` is provided, holding a block drains mana each step
+ * (upkeep) and every manipulation predicts its cost before acting: an
+ * unaffordable manipulation skips itself, and an empty pool releases the
+ * block and refuses new selections until mana has regenerated.
  */
 export class Manipulation {
   private readonly engine: Engine
   private readonly physics: PhysicsWorld
   private readonly player: Player
+  private readonly mana: ManaPool | undefined
   private readonly camera: THREE.Camera
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointerNDC = new THREE.Vector2()
@@ -94,11 +130,13 @@ export class Manipulation {
    * @param engine The engine providing the scene, camera, loops, and blend fraction.
    * @param physics The collision world whose blocks are operated.
    * @param player The player, for the interaction range and stretch-axis orientation.
+   * @param mana Optional pool the upkeep and manipulation costs are charged to.
    */
-  constructor(engine: Engine, physics: PhysicsWorld, player: Player) {
+  constructor(engine: Engine, physics: PhysicsWorld, player: Player, mana?: ManaPool) {
     this.engine = engine
     this.physics = physics
     this.player = player
+    this.mana = mana
     this.camera = engine.getCamera()
 
     this.highlightMaterial = new THREE.LineBasicMaterial({ color: COLOR_OPERABLE })
@@ -169,6 +207,10 @@ export class Manipulation {
     const picked = this.pickBlock()
     if (picked && this.isOperable(picked)) {
       if (this.selected !== picked) {
+        // A drained pool cannot take a new hold: the click changes nothing.
+        if (this.mana !== undefined && this.mana.mana <= 0) {
+          return
+        }
         // Switching blocks (or picking a new one) releases the previous hold.
         this.releaseSelected()
         this.physics.hold(picked)
@@ -207,6 +249,14 @@ export class Manipulation {
       return
     }
 
+    // Selection upkeep runs before any manipulation: a pool that cannot pay
+    // for this step drains to zero and the hold drops at once.
+    if (this.mana !== undefined && !this.mana.spend(deltaTime * MANA_SELECTION_PER_SECOND)) {
+      this.mana.deplete()
+      this.releaseSelected()
+      return
+    }
+
     // The hold is not an infinite leash: past the hold range every
     // manipulation would act blindly, so the block is released and drops back
     // into rest or fall. Measured like every other reach check, from the
@@ -221,10 +271,16 @@ export class Manipulation {
     }
 
     // All three manipulations compose freely: the held block ignores gravity
-    // until deselection releases it.
+    // until deselection releases it. Each predicts its step's cost first and
+    // skips itself when the pool cannot pay.
     this.applyStretch()
     this.applyRotation(deltaTime)
     this.applyKeyboardMove(deltaTime)
+
+    // A spend that used up the last mana ends the hold at once.
+    if (this.mana !== undefined && this.mana.mana <= 0) {
+      this.releaseSelected()
+    }
   }
 
   /**
@@ -266,10 +322,16 @@ export class Manipulation {
       return
     }
 
-    const delta = this.scratchMoveDelta
-      .copy(direction)
-      .normalize()
-      .multiplyScalar(BLOCK_MOVE_SPEED * deltaTime)
+    const frameDistance = BLOCK_MOVE_SPEED * deltaTime
+    let frameCost = 0
+    if (this.mana !== undefined) {
+      frameCost = deltaTime * blockVolume(block.halfExtents) * MANA_MOVE_PER_SECOND_PER_VOLUME
+      if (!this.mana.canAfford(frameCost)) {
+        return // the pool cannot pay for even one step of carrying
+      }
+    }
+
+    const delta = this.scratchMoveDelta.copy(direction).normalize().multiplyScalar(frameDistance)
     const distance = delta.length()
     const subSteps = Math.ceil(distance / STRETCH_SUB_STEP)
     delta.multiplyScalar(1 / subSteps)
@@ -279,6 +341,7 @@ export class Manipulation {
     // stuck until the character walked back.
     const playerPosition = this.player.simulationPosition
     let currentReach = this.reachDistance(block, block.position, block.halfExtents, playerPosition)
+    let appliedSteps = 0
     for (let i = 0; i < subSteps; i++) {
       const candidate = this.scratchMoveCandidate.copy(block.position).add(delta)
       const candidateReach = this.reachDistance(block, candidate, block.halfExtents, playerPosition)
@@ -290,12 +353,29 @@ export class Manipulation {
       }
       this.physics.setPose(block, candidate, block.halfExtents, block.yaw)
       currentReach = candidateReach
+      appliedSteps++
+    }
+
+    if (this.mana !== undefined && appliedSteps > 0) {
+      // Charge by the distance actually covered: fully blocked costs nothing.
+      this.mana.spend(frameCost * Math.min(appliedSteps / subSteps, 1))
     }
   }
 
-  /** Apply the wheel notches accumulated since the last fixed step. */
+  /**
+   * Apply the wheel notches accumulated since the last fixed step, one 0.25 m
+   * notch at a time. Each notch is validated as a whole first (the sub-steps
+   * land on the last pose that fits), then charged for the volume the block
+   * ends the notch with: a fully blocked notch changes nothing and costs
+   * nothing, and one the pool cannot pay for is skipped.
+   */
   private applyStretch(): void {
     if (this.pendingStretch === 0) {
+      return
+    }
+
+    const block = this.selected
+    if (!block) {
       return
     }
 
@@ -304,20 +384,97 @@ export class Manipulation {
     const sign = Math.sign(total)
     let remaining = Math.abs(total)
     while (remaining > 1e-9) {
-      const wanted = Math.min(STRETCH_SUB_STEP, remaining) * sign
-      const applied = this.tryStretch(wanted)
-      if (applied === 0) {
-        break // stopped against a neighbor or the character
+      const wanted = Math.min(STRETCH_NOTCH, remaining) * sign
+      const applied = this.planStretch(wanted)
+      if (applied === null) {
+        break // fully stopped by the size limits, a neighbor, or the character
       }
+      if (
+        this.mana !== undefined &&
+        !this.mana.spend(blockVolume(this.scratchHalfExtents) * MANA_STRETCH_PER_VOLUME)
+      ) {
+        break // not enough mana for this notch's new size
+      }
+      this.physics.setPose(block, this.scratchPosition, this.scratchHalfExtents, block.yaw)
       remaining -= applied
     }
   }
 
-  /** Rotate the selected block by `angle` radians (positive: counterclockwise). */
-  private rotateBy(angle: number): void {
+  /**
+   * Validate one stretch request without committing it: walk the 0.05 m
+   * sub-steps through `canPose` and stop at the first that fails.
+   * @returns The applied magnitude, with the final validated pose left in the
+   *   scratch vectors for the caller to commit, or null when nothing applies
+   *   (clamped away by the size limits, or the first sub-step is blocked).
+   */
+  private planStretch(delta: number): number | null {
     const block = this.selected
     if (!block || (block.state !== 'resting' && block.state !== 'held')) {
-      return
+      return null
+    }
+
+    const position = this.scratchPosition.copy(block.position)
+    const halfExtents = this.scratchHalfExtents.copy(block.halfExtents)
+    const current =
+      this.stretchAxis === 'x'
+        ? halfExtents.x
+        : this.stretchAxis === 'y'
+          ? halfExtents.y
+          : halfExtents.z
+    const allowance = delta > 0 ? HALF_EXTENT_MAX - current : current - HALF_EXTENT_MIN
+    const wanted = THREE.MathUtils.clamp(delta, -allowance, allowance)
+    if (Math.abs(wanted) < 1e-9) {
+      return null
+    }
+
+    // Vertical stretches anchor at the bottom face. Deriving the center from
+    // the anchor instead of accumulating position.y keeps a face-touching
+    // support pair exactly separated under canPose's strict comparison —
+    // accumulating both independently lets one ulp of rounding turn "touch"
+    // into "overlap" and stall the stretch.
+    const bottom = position.y - halfExtents.y
+    const sign = Math.sign(wanted)
+    let remaining = Math.abs(wanted)
+    let applied = 0
+    while (remaining > 1e-9) {
+      const step = Math.min(STRETCH_SUB_STEP, remaining) * sign
+      if (this.stretchAxis === 'x') {
+        halfExtents.x += step
+      } else if (this.stretchAxis === 'y') {
+        halfExtents.y += step
+        position.y = bottom + halfExtents.y
+      } else {
+        halfExtents.z += step
+      }
+
+      if (!this.physics.canPose(block, position, halfExtents, block.yaw)) {
+        // Roll the failed sub-step back so the scratch pose stays valid.
+        if (this.stretchAxis === 'x') {
+          halfExtents.x -= step
+        } else if (this.stretchAxis === 'y') {
+          halfExtents.y -= step
+          position.y = bottom + halfExtents.y
+        } else {
+          halfExtents.z -= step
+        }
+        break
+      }
+      applied += Math.abs(step)
+      remaining -= Math.abs(step)
+    }
+
+    return applied > 1e-9 ? applied : null
+  }
+
+  /**
+   * Rotate the selected block around its center by `angle` radians (positive:
+   * counterclockwise).
+   * @returns The applied magnitude; stops at the first blocked sub-step.
+   */
+  private rotateBy(angle: number): number {
+    const block = this.selected
+    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+      return 0
     }
 
     // Split the turn into sub-steps whose outer-edge arc stays under the
@@ -326,14 +483,17 @@ export class Manipulation {
     const maxAngle = STRETCH_SUB_STEP / Math.max(circumradius, 1e-6)
     const sign = Math.sign(angle)
     let remaining = Math.abs(angle)
+    let applied = 0
     while (remaining > 1e-9) {
       const wanted = Math.min(maxAngle, remaining) * sign
-      const applied = this.tryRotate(wanted)
-      if (applied === 0) {
+      const appliedDelta = this.tryRotate(wanted)
+      if (appliedDelta === 0) {
         break // stopped against a neighbor or the character
       }
-      remaining -= applied
+      applied += appliedDelta
+      remaining -= appliedDelta
     }
+    return applied
   }
 
   /**
@@ -355,62 +515,34 @@ export class Manipulation {
     return Math.abs(delta)
   }
 
-  /** Rotate the selected block while Q / E is held. */
+  /** Rotate the selected block while Q / E is held, paying by the turned time. */
   private applyRotation(deltaTime: number): void {
+    const block = this.selected
+    if (!block) {
+      return
+    }
     const turn =
       (input.isActionPressed('rotateBlockLeft') ? 1 : 0) -
       (input.isActionPressed('rotateBlockRight') ? 1 : 0)
-    if (turn !== 0) {
-      this.rotateBy(turn * ROTATION_SPEED * deltaTime)
-    }
-  }
-
-  /**
-   * Stretch the selected block by up to `delta` meters along the current axis,
-   * clamped to the size limits and validated against neighbors and the
-   * character.
-   * @returns The applied magnitude, or 0 when the pose change was blocked.
-   */
-  private tryStretch(delta: number): number {
-    const block = this.selected
-    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
-      return 0
+    if (turn === 0) {
+      return
     }
 
-    const position = this.scratchPosition.copy(block.position)
-    const halfExtents = this.scratchHalfExtents.copy(block.halfExtents)
-    const current =
-      this.stretchAxis === 'x'
-        ? halfExtents.x
-        : this.stretchAxis === 'y'
-          ? halfExtents.y
-          : halfExtents.z
-    const allowance = delta > 0 ? HALF_EXTENT_MAX - current : current - HALF_EXTENT_MIN
-    const applied = THREE.MathUtils.clamp(delta, -allowance, allowance)
-    if (Math.abs(applied) < 1e-9) {
-      return 0
+    const frameAngle = ROTATION_SPEED * deltaTime
+    let frameCost = 0
+    if (this.mana !== undefined) {
+      frameCost = deltaTime * blockVolume(block.halfExtents) * MANA_ROTATION_PER_SECOND_PER_VOLUME
+      if (!this.mana.canAfford(frameCost)) {
+        return // the pool cannot pay for even one step of turning
+      }
     }
 
-    if (this.stretchAxis === 'x') {
-      halfExtents.x += applied
-    } else if (this.stretchAxis === 'y') {
-      // Vertical stretches anchor at the bottom face. Deriving the center from
-      // the anchor instead of accumulating position.y keeps a face-touching
-      // support pair exactly separated under canPose's strict comparison —
-      // accumulating both independently lets one ulp of rounding turn "touch"
-      // into "overlap" and stall the stretch.
-      const bottom = block.position.y - block.halfExtents.y
-      halfExtents.y += applied
-      position.y = bottom + halfExtents.y
-    } else {
-      halfExtents.z += applied
+    const applied = this.rotateBy(turn * frameAngle)
+    if (this.mana !== undefined && applied > 0) {
+      // Charge by the time actually spent turning: a sweep stopped by an
+      // obstruction pays only for the arc it made.
+      this.mana.spend(frameCost * Math.min(applied / frameAngle, 1))
     }
-
-    if (!this.physics.canPose(block, position, halfExtents, block.yaw)) {
-      return 0
-    }
-    this.physics.setPose(block, position, halfExtents, block.yaw)
-    return Math.abs(applied)
   }
 
   /** Pick the hovered block and update the highlight wireframe. */

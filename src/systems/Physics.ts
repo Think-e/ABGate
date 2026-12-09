@@ -60,10 +60,26 @@ export interface RaycastHit {
   block: Block
 }
 
+/** A block that just landed on the character's head during `step()`. */
+export interface HeadImpact {
+  /** The landing block, now resting on the head. */
+  block: Block
+  /** The block's downward speed at the moment of landing, in world units per second. */
+  impactSpeed: number
+}
+
+/** The dynamic events one `step()` produced; reuse the arrays until the next call. */
+export interface StepResult {
+  /** Blocks that landed on the character's head this step, for damage. */
+  readonly headImpacts: readonly HeadImpact[]
+}
+
 // Reused across the queries of one step, so simulation allocates nothing.
 const scratchBox = new THREE.Box3()
 const scratchClosest = new THREE.Vector2()
 const scratchCellKeys: number[] = []
+// Head landings of the latest step; valid until the next step() call.
+const stepHeadImpacts: HeadImpact[] = []
 
 /**
  * Block collision world: yaw-rotated cuboids ("blocks") indexed in a sparse
@@ -560,8 +576,12 @@ export class PhysicsWorld {
    * highest support below (a resting or held block's top, or the character's
    * head). Call before character movement, so manipulations see settled
    * blocks.
+   * @returns This step's dynamic events; the arrays are reused, so consume
+   *   them before the next step.
    */
-  step(deltaTime: number): void {
+  step(deltaTime: number): StepResult {
+    stepHeadImpacts.length = 0
+
     if (this.characterSupported.size > 0) {
       const dropped: Block[] = []
       for (const block of this.characterSupported) {
@@ -576,7 +596,7 @@ export class PhysicsWorld {
     }
 
     if (this.falling.size === 0) {
-      return
+      return { headImpacts: stepHeadImpacts }
     }
 
     const landed: Array<{ block: Block; onCharacter: boolean }> = []
@@ -611,12 +631,19 @@ export class PhysicsWorld {
       this.hash.update(block)
 
       if (block.aabb.min.y <= landingTop) {
+        // The speed of the descent that just ended is the impact the landing
+        // surface receives; the head turns it into damage.
+        const impactSpeed = block.fallSpeed
         block.position.y = landingTop + block.halfExtents.y
         computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
         this.hash.update(block)
         block.fallSpeed = 0
         block.state = 'resting'
-        landed.push({ block, onCharacter: this.characterSupports(block) })
+        const onCharacter = this.characterSupports(block)
+        landed.push({ block, onCharacter })
+        if (onCharacter) {
+          stepHeadImpacts.push({ block, impactSpeed })
+        }
       }
     }
 
@@ -629,6 +656,8 @@ export class PhysicsWorld {
       }
       this.refreshSupport(block)
     }
+
+    return { headImpacts: stepHeadImpacts }
   }
 
   /**

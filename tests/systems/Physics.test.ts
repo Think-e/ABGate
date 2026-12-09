@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import type { Block } from '../../src/systems/Blocks'
-import { PhysicsWorld, type CharacterShape } from '../../src/systems/Physics'
+import { PhysicsWorld, type CharacterShape, type HeadImpact } from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mulberry32 } from '../helpers/random'
@@ -718,6 +718,53 @@ describe('PhysicsWorld', () => {
       expect(top.state).toBe('held')
       expect(physics.hold(top)).toBe(false)
       expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('head impacts', () => {
+    it('reports a block landing on the character with its landing speed', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      move(vec(0, 1.15, 0), vec(0, 0, 0))
+      // Unsupported at creation, so it starts falling right above the head
+      // (bottom at 3.5, head at 2.25): a 1.25 m drop reaches ~7 m/s.
+      const block = addMovable(physics, 0, 4, 0, 1, 1, 1)
+      expect(block.state).toBe('falling')
+
+      const impacts: HeadImpact[] = []
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        impacts.push(...physics.step(DT).headImpacts)
+      }
+
+      expect(impacts).toHaveLength(1)
+      expect(impacts[0].block).toBe(block)
+      expect(impacts[0].impactSpeed).toBeGreaterThan(3)
+      // Landed and stayed on the head: bottom at 2.25.
+      expect(block.position.y).toBeCloseTo(2.75)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('reports nothing for blocks landing on the ground', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 3, 4, 0, 1, 1, 1)
+      expect(block.state).toBe('falling')
+
+      let impactCount = 0
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        impactCount += physics.step(DT).headImpacts.length
+      }
+
+      expect(impactCount).toBe(0)
+      expect(block.position.y).toBeCloseTo(0.5)
+    })
+
+    it('gives an empty list for a step with no falls', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+
+      expect(physics.step(DT).headImpacts).toEqual([])
+      expect(physics.step(DT).headImpacts).toEqual([])
     })
   })
 

@@ -1,23 +1,51 @@
 import './style.css'
 import { Engine } from './core/Engine'
+import { eventBus } from './core/EventSystem'
 import { input } from './core/InputManager'
 import { DEFAULT_LEVEL } from './levels'
 import { PhysicsWorld } from './systems/Physics'
 import { Manipulation } from './systems/Manipulation'
+import { PlayerVitals } from './systems/PlayerVitals'
 import { BlockRenderer } from './world/BlockRenderer'
 import { toVector3 } from './world/LevelData'
 import { World } from './world/World'
 import { Player } from './entities/Player'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
+import { Hud } from './ui/Hud'
 import { DebugPanel } from './ui/DebugPanel'
+
+// Settle-frame damage rules; numbers are initial values, tuned with the first
+// real level in step 5.
+// A fall shorter than this hurts nothing (a jump arc reaches ~1.1 m).
+const SAFE_FALL_HEIGHT = 3.5
+// Health lost per meter of fall beyond the safe height.
+const FALL_DAMAGE_PER_METER = 15
+// Head impacts slower than this only push the character around.
+const HEAD_IMPACT_MIN_SPEED = 3
+// Health lost per m/s of head-impact speed beyond zero.
+const HEAD_IMPACT_DAMAGE_PER_SPEED = 4
+// The character cylinder's half height, to compare feet (not center) against
+// the level's fall-death line.
+const CHARACTER_HALF_HEIGHT = 1.1
 
 const engine = new Engine()
 input.init(engine.getRenderer().domElement)
 
+// Health and mana pools; the mana side is charged by the manipulation system.
+const vitals = new PlayerVitals()
+
 const physics = new PhysicsWorld()
 // Block dynamics run before everything else in a fixed step, so character
-// movement and manipulation see settled blocks.
-engine.onFixedUpdate((deltaTime) => physics.step(deltaTime))
+// movement and manipulation see settled blocks. Blocks landing on the
+// character's head come back as impacts and turn into damage by speed.
+engine.onFixedUpdate((deltaTime) => {
+  const { headImpacts } = physics.step(deltaTime)
+  for (const { impactSpeed } of headImpacts) {
+    if (impactSpeed >= HEAD_IMPACT_MIN_SPEED) {
+      vitals.damage(impactSpeed * HEAD_IMPACT_DAMAGE_PER_SPEED, 'headImpact')
+    }
+  }
+})
 
 const camera = engine.getCamera()
 
@@ -26,8 +54,33 @@ const world = new World(engine, engine.getScene(), physics, blockRenderer, DEFAU
 const player = new Player(engine, physics)
 new ThirdPersonCamera(engine, camera, player, physics)
 // Registered after the player, so stretching validates against the latest position.
-const manipulation = new Manipulation(engine, physics, player)
+const manipulation = new Manipulation(engine, physics, player, vitals)
+new Hud(engine, vitals, manipulation)
 new DebugPanel(engine, player, camera)
+
+// Landing damage: the player reports how far it fell, the excess over the
+// safe height is deducted.
+eventBus.on('player:landed', ({ fallDistance }) => {
+  const excess = fallDistance - SAFE_FALL_HEIGHT
+  if (excess > 0) {
+    vitals.damage(excess * FALL_DAMAGE_PER_METER, 'fall')
+  }
+})
+// A dead character drops whatever it is holding.
+eventBus.on('player:died', () => manipulation.releaseSelected())
+
+// Mana regrows after the last spend's delay; runs after manipulation so a
+// step's spends restart the delay before regeneration is evaluated.
+engine.onFixedUpdate((deltaTime) => vitals.tick(deltaTime))
+// Falling below the level's death line drains health at once; safe to run
+// every step because a dead character takes no further damage.
+engine.onFixedUpdate(() => {
+  const level = world.currentLevel
+  if (level && player.simulationPosition.y - CHARACTER_HALF_HEIGHT <= level.fallDeathY) {
+    vitals.depleteHealth('fall')
+  }
+})
+
 player.spawn(toVector3(DEFAULT_LEVEL.spawn.position), DEFAULT_LEVEL.spawn.yaw)
 engine.start()
 
@@ -40,5 +93,6 @@ if (import.meta.env.DEV) {
     world,
     blockRenderer,
     manipulation,
+    vitals,
   }
 }

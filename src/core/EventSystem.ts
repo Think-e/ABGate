@@ -1,7 +1,19 @@
 import * as THREE from 'three'
 
+/**
+ * Where a health deduction came from. Declared in core (the bottom layer) so
+ * both the simulating systems and the UI can reference it without a cycle.
+ */
+export type DamageSource = 'fall' | 'headImpact' | 'searchlight'
+
 export interface GameEvents {
   'player:spawn': { position: THREE.Vector3 }
+  /** The character transitioned from airborne to grounded; fall damage is derived from `fallDistance`. */
+  'player:landed': { fallDistance: number }
+  /** Health was deducted; `health` is the remaining value after the deduction. */
+  'player:damaged': { amount: number; health: number; source: DamageSource }
+  /** Health reached zero; raised once per death. */
+  'player:died': Record<string, never>
   'input:keyDown': { code: string }
   'input:keyUp': { code: string }
   'input:keyRepeat': { code: string }

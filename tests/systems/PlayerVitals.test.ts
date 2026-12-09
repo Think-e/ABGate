@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { eventBus } from '../../src/core/EventSystem'
+import type { DamageSource } from '../../src/core/EventSystem'
+import { PlayerVitals } from '../../src/systems/PlayerVitals'
+
+// Slightly above the fixed step, so a single tick registers as elapsed time.
+const STEP = 1 / 60 + 1e-9
+
+interface DamageRecord {
+  amount: number
+  health: number
+  source: DamageSource
+}
+
+let damages: DamageRecord[]
+let deaths: number[]
+let unsubscribeDamaged: () => void
+let unsubscribeDied: () => void
+
+beforeEach(() => {
+  damages = []
+  deaths = []
+  unsubscribeDamaged = eventBus.on('player:damaged', (payload) => damages.push({ ...payload }))
+  unsubscribeDied = eventBus.on('player:died', () => deaths.push(1))
+})
+
+afterEach(() => {
+  unsubscribeDamaged()
+  unsubscribeDied()
+})
+
+describe('PlayerVitals', () => {
+  it('starts with full health and mana', () => {
+    const vitals = new PlayerVitals()
+    expect(vitals.health).toBe(100)
+    expect(vitals.maxHealth).toBe(100)
+    expect(vitals.mana).toBe(100)
+    expect(vitals.maxMana).toBe(100)
+    expect(vitals.isDead).toBe(false)
+  })
+
+  it('accepts custom pool sizes', () => {
+    const vitals = new PlayerVitals({ maxHealth: 50, maxMana: 20 })
+    expect(vitals.health).toBe(50)
+    expect(vitals.mana).toBe(20)
+  })
+
+  describe('health', () => {
+    it('deducts damage and reports the remainder with its source', () => {
+      const vitals = new PlayerVitals()
+      vitals.damage(30, 'fall')
+
+      expect(vitals.health).toBe(70)
+      expect(damages).toEqual([{ amount: 30, health: 70, source: 'fall' }])
+      expect(deaths).toEqual([])
+    })
+
+    it('clamps at zero and announces death exactly once', () => {
+      const vitals = new PlayerVitals()
+      vitals.damage(60, 'headImpact')
+      vitals.damage(60, 'headImpact')
+
+      expect(vitals.health).toBe(0)
+      expect(vitals.isDead).toBe(true)
+      // The overkill shot reports only the health that was actually left.
+      expect(damages[1]).toEqual({ amount: 40, health: 0, source: 'headImpact' })
+      expect(deaths).toEqual([1])
+    })
+
+    it('ignores further damage once dead', () => {
+      const vitals = new PlayerVitals()
+      vitals.damage(100, 'fall')
+      vitals.damage(50, 'fall')
+      vitals.depleteHealth('fall')
+
+      expect(vitals.health).toBe(0)
+      expect(damages).toHaveLength(1)
+      expect(deaths).toEqual([1])
+    })
+
+    it('ignores zero and negative amounts', () => {
+      const vitals = new PlayerVitals()
+      vitals.damage(0, 'fall')
+      vitals.damage(-5, 'fall')
+
+      expect(vitals.health).toBe(100)
+      expect(damages).toEqual([])
+    })
+
+    it('depleteHealth drains everything at once', () => {
+      const vitals = new PlayerVitals()
+      vitals.damage(25, 'fall')
+      vitals.depleteHealth('fall')
+
+      expect(vitals.health).toBe(0)
+      expect(vitals.isDead).toBe(true)
+      // The drain reports the remaining 75 as the applied amount.
+      expect(damages).toEqual([
+        { amount: 25, health: 75, source: 'fall' },
+        { amount: 75, health: 0, source: 'fall' },
+      ])
+    })
+  })
+
+  describe('mana', () => {
+    it('spends only what is affordable, leaving the pool untouched otherwise', () => {
+      const vitals = new PlayerVitals({ maxMana: 10 })
+      expect(vitals.spend(4)).toBe(true)
+      expect(vitals.mana).toBe(6)
+      expect(vitals.spend(7)).toBe(false)
+      expect(vitals.mana).toBe(6)
+      expect(vitals.spend(-1)).toBe(false)
+      expect(vitals.mana).toBe(6)
+    })
+
+    it('spends the exact remaining mana', () => {
+      const vitals = new PlayerVitals({ maxMana: 10 })
+      expect(vitals.spend(10)).toBe(true)
+      expect(vitals.mana).toBe(0)
+    })
+
+    it('deplete drops mana to zero', () => {
+      const vitals = new PlayerVitals({ maxMana: 10 })
+      vitals.spend(3)
+      vitals.deplete()
+      expect(vitals.mana).toBe(0)
+    })
+
+    it('does not regenerate before the delay passes', () => {
+      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      vitals.spend(10)
+
+      vitals.tick(STEP)
+      expect(vitals.mana).toBe(0)
+      vitals.tick(0.3)
+      expect(vitals.mana).toBe(0)
+    })
+
+    it('regenerates at the configured rate once the delay has passed', () => {
+      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      vitals.spend(10)
+
+      vitals.tick(0.3)
+      expect(vitals.mana).toBe(0) // still inside the delay
+      vitals.tick(0.1) // the delay is reached during this tick
+      expect(vitals.mana).toBeCloseTo(1.2, 6) // and regeneration starts right away
+      vitals.tick(0.5)
+      expect(vitals.mana).toBeCloseTo(7.2, 6)
+      vitals.tick(1)
+      expect(vitals.mana).toBe(10) // clamped at the cap
+    })
+
+    it('restarts the delay on every spend, so an active hold never regenerates', () => {
+      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      vitals.spend(6) // mana 4; the remaining upkeep spends stand in for a held block
+
+      vitals.tick(0.3)
+      vitals.spend(0.05)
+      vitals.tick(0.3)
+      expect(vitals.mana).toBeCloseTo(3.95, 6) // 0.6 s passed, but only 0.3 s since the last spend
+
+      vitals.tick(0.1)
+      expect(vitals.mana).toBeCloseTo(5.15, 6)
+    })
+
+    it('does not tick while the pool is full', () => {
+      const vitals = new PlayerVitals({ maxMana: 10 })
+      vitals.tick(10)
+      expect(vitals.mana).toBe(10)
+    })
+  })
+
+  it('reset restores both pools and the regen delay', () => {
+    const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+    vitals.damage(40, 'fall')
+    vitals.spend(8)
+    vitals.tick(0.3)
+    vitals.reset()
+
+    expect(vitals.health).toBe(100)
+    expect(vitals.mana).toBe(10)
+    // The delay restarts from scratch: 0.3 s of ticking does not regenerate.
+    vitals.spend(10)
+    vitals.tick(0.3)
+    expect(vitals.mana).toBe(0)
+  })
+})

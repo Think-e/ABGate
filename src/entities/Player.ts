@@ -93,6 +93,11 @@ export class Player {
   // still counts (jump buffering).
   private jumpBufferTimer = 0
 
+  // Simulation state: fall damage. The highest feet height since the last
+  // grounded step; landing compares it against the feet height to get the
+  // fall distance (a jump arc counts, so jumps off ledges drop farther).
+  private peakFeetY = SPAWN_POSITION.y - CHARACTER_SHAPE.halfHeight
+
   // Reusable vectors, so the simulation does not allocate per step.
   // Overwritten every step: unit vectors along the current facing.
   private readonly forward = new THREE.Vector3()
@@ -167,6 +172,7 @@ export class Player {
     this.isGrounded = false
     this.timeSinceGrounded = 0
     this.jumpBufferTimer = 0
+    this.peakFeetY = target.y - CHARACTER_SHAPE.halfHeight
     if (yaw !== undefined) {
       const wrapped = wrapAngle(yaw)
       this.currentYaw = wrapped
@@ -319,6 +325,21 @@ export class Player {
     )
     if (contact.grounded) {
       this.timeSinceGrounded = 0
+    }
+
+    // Track the fall for damage: the peak covers the whole airborne phase, so
+    // the reported distance includes any jump arc on the way down.
+    const feetY = this.simPosition.y - CHARACTER_SHAPE.halfHeight
+    if (contact.grounded) {
+      if (!this.isGrounded) {
+        const fallDistance = this.peakFeetY - feetY
+        if (fallDistance > 1e-6) {
+          eventBus.emit('player:landed', { fallDistance })
+        }
+      }
+      this.peakFeetY = feetY
+    } else {
+      this.peakFeetY = Math.max(this.peakFeetY, feetY)
     }
     this.isGrounded = contact.grounded
   }
