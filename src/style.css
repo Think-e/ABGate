@@ -132,3 +132,160 @@ canvas {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
   white-space: pre-line;
 }
+
+/* Game flow overlay: the root passes clicks through; only the menu panel, the
+   cleared dialog, and the buttons take pointer events. */
+.level-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  user-select: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f3f6f9;
+}
+
+.level-menu__panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  background: rgba(5, 8, 16, 0.78);
+  visibility: hidden;
+  pointer-events: auto;
+}
+
+.level-menu__panel--visible {
+  visibility: visible;
+}
+
+.level-menu__title {
+  font-size: 30px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.level-menu__cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.level-menu__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+  padding: 16px 18px;
+  border: 1px solid rgba(243, 246, 249, 0.25);
+  border-radius: 8px;
+  background: rgba(15, 22, 38, 0.9);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.level-menu__card:hover,
+.level-menu__card:focus-visible {
+  border-color: rgba(61, 126, 232, 0.9);
+  background: rgba(24, 34, 56, 0.95);
+  outline: none;
+}
+
+.level-menu__card-name {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.level-menu__card-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(243, 246, 249, 0.7);
+}
+
+.level-menu__cleared {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  min-width: 280px;
+  padding: 28px 36px;
+  border: 1px solid rgba(51, 204, 255, 0.5);
+  border-radius: 10px;
+  background: rgba(5, 8, 16, 0.85);
+  visibility: hidden;
+  pointer-events: auto;
+}
+
+.level-menu__cleared--visible {
+  visibility: visible;
+}
+
+.level-menu__cleared-title {
+  font-size: 26px;
+  letter-spacing: 0.15em;
+  text-indent: 0.15em;
+  color: #33ccff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.level-menu__cleared-level {
+  font-size: 13px;
+  color: rgba(243, 246, 249, 0.75);
+}
+
+.level-menu__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.level-menu__status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  visibility: hidden;
+}
+
+.level-menu__status--visible {
+  visibility: visible;
+}
+
+.level-menu__level-name {
+  margin-right: 6px;
+  font-size: 13px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.level-menu__button {
+  padding: 5px 14px;
+  border: 1px solid rgba(243, 246, 249, 0.35);
+  border-radius: 6px;
+  background: rgba(15, 22, 38, 0.85);
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.level-menu__button:hover,
+.level-menu__button:focus-visible {
+  border-color: rgba(61, 126, 232, 0.9);
+  background: rgba(24, 34, 56, 0.95);
+  outline: none;
+}

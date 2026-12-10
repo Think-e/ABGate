@@ -31,6 +31,8 @@ export class Engine {
   private frameRequestId: number | null = null
   private isRunning = false
   private isDisposed = false
+  // While paused the loop keeps rendering, but no simulation time accrues.
+  private simulationPaused = false
 
   /** Initialize the renderer and create the scene and camera. */
   constructor() {
@@ -122,6 +124,21 @@ export class Engine {
     return this.fixedAccumulator / FIXED_DT
   }
 
+  /** Whether fixed-step simulation is currently paused. */
+  get isSimulationPaused(): boolean {
+    return this.simulationPaused
+  }
+
+  /**
+   * Pause or resume fixed-step simulation while the frame loop keeps running,
+   * so a menu can sit over a live still of the scene. Pending simulation time
+   * is dropped on both transitions, so resuming never replays a backlog.
+   */
+  setSimulationPaused(paused: boolean): void {
+    this.simulationPaused = paused
+    this.fixedAccumulator = 0
+  }
+
   /**
    * Subscribe to each frame update.
    * @param callback Called with the elapsed time in seconds since the previous frame.
@@ -170,10 +187,16 @@ export class Engine {
 
     // Run accumulated simulation steps at the fixed rate; cap the catch-up so a
     // long frame drops excess time instead of queuing an unbounded backlog.
-    this.fixedAccumulator = Math.min(this.fixedAccumulator + deltaTime, FIXED_DT * MAX_FIXED_STEPS)
-    while (this.fixedAccumulator >= FIXED_DT) {
-      this.fixedAccumulator -= FIXED_DT
-      this.runCallbacks(this.fixedUpdateSnapshot, FIXED_DT)
+    // Paused, none of the frame's time accrues at all.
+    if (!this.simulationPaused) {
+      this.fixedAccumulator = Math.min(
+        this.fixedAccumulator + deltaTime,
+        FIXED_DT * MAX_FIXED_STEPS,
+      )
+      while (this.fixedAccumulator >= FIXED_DT) {
+        this.fixedAccumulator -= FIXED_DT
+        this.runCallbacks(this.fixedUpdateSnapshot, FIXED_DT)
+      }
     }
 
     this.runCallbacks(this.updateSnapshot, deltaTime)

@@ -6,6 +6,12 @@ import * as THREE from 'three'
  */
 export type DamageSource = 'fall' | 'headImpact' | 'searchlight'
 
+/**
+ * Game flow phases, owned by `GameSession`. Declared in core like
+ * `DamageSource` so the UI can listen without importing the session.
+ */
+export type GameFlowState = 'menu' | 'playing' | 'cleared'
+
 export interface GameEvents {
   'player:spawn': { position: THREE.Vector3 }
   /** The character transitioned from airborne to grounded; fall damage is derived from `fallDistance`. */
@@ -14,6 +20,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; health: number; source: DamageSource }
   /** Health reached zero; raised once per death. */
   'player:died': Record<string, never>
+  /** The game flow entered `state`; `previous` is null before the first transition. */
+  'game:stateChanged': { state: GameFlowState; previous: GameFlowState | null }
   'input:keyDown': { code: string }
   'input:keyUp': { code: string }
   'input:keyRepeat': { code: string }

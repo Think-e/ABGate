@@ -21,6 +21,8 @@ export const ACTIONS = {
   lowerBlock: ['KeyC'],
   // Toggle the debug panel's visibility.
   toggleDebugPanel: ['F3'],
+  // Toggle the level menu (Esc pauses into the menu and back).
+  toggleLevelMenu: ['Escape'],
 } as const
 
 export type ActionName = keyof typeof ACTIONS
@@ -50,8 +52,18 @@ export class InputManager {
   private lastMouseX = 0
   private lastMouseY = 0
   private hasMousePosition = false
+  // While disabled every event is swallowed except the menu-toggle action, so
+  // an open menu neither moves the character nor picks through itself.
+  private inputEnabled = true
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    // Disabled input lets only the menu toggle through; every other key keeps
+    // its native behavior, so Enter / Space still activate the focused menu
+    // button for keyboard menu navigation.
+    if (!this.inputEnabled && !isActionKey(event.code, 'toggleLevelMenu')) {
+      return
+    }
+
     // Claim plain keys before the browser acts on them: Space and the arrows
     // would otherwise scroll the page or activate focused UI. Modifier combos
     // stay native so refresh, devtools, and tab shortcuts keep working.
@@ -69,6 +81,12 @@ export class InputManager {
   }
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    // Balance the keydown gate: untracked keys (never pressed, or pressed
+    // while disabled) were already ignored by the pressed-set check below.
+    if (!this.inputEnabled && !isActionKey(event.code, 'toggleLevelMenu')) {
+      return
+    }
+
     // Space activates a focused button on keyup, so the default needs blocking
     // here as well.
     if (!this.isBrowserShortcut(event)) {
@@ -83,21 +101,20 @@ export class InputManager {
   }
 
   private readonly handleBlur = (_event: FocusEvent): void => {
-    for (const code of this.pressedKeys) {
-      eventBus.emit('input:keyUp', { code })
-    }
-
-    this.pressedKeys.clear()
-
-    for (const button of this.pressedMouseButtons) {
-      eventBus.emit('input:mouseUp', { button })
-    }
-
-    this.pressedMouseButtons.clear()
-    this.hasMousePosition = false
+    this.releaseAll()
   }
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
+    // Clicks landing on a HUD or menu element are DOM clicks on that element;
+    // swallowing them here keeps them from reaching scene picking on the bus.
+    // Synthetic events dispatched straight on `window` carry no element
+    // target and pass, as every real pointer event targets the canvas or an
+    // overlay element on top of it.
+    const target = event.target
+    if (!this.inputEnabled || (target instanceof Element && target !== this.canvas)) {
+      return
+    }
+
     if (this.pressedMouseButtons.has(event.button)) {
       return
     }
@@ -117,6 +134,10 @@ export class InputManager {
   }
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
+    if (!this.inputEnabled) {
+      return
+    }
+
     const deltaX = this.hasMousePosition ? event.clientX - this.lastMouseX : 0
     const deltaY = this.hasMousePosition ? event.clientY - this.lastMouseY : 0
     this.updateMousePosition(event)
@@ -125,6 +146,12 @@ export class InputManager {
   }
 
   private readonly handleWheel = (event: WheelEvent): void => {
+    // Wheel notches queue a stretch for the next fixed step; dropping them
+    // while disabled keeps a paused game from banking up a burst of stretches.
+    if (!this.inputEnabled) {
+      return
+    }
+
     eventBus.emit('input:wheel', { deltaY: event.deltaY })
   }
 
@@ -138,6 +165,25 @@ export class InputManager {
    */
   private isBrowserShortcut(event: KeyboardEvent): boolean {
     return event.ctrlKey || event.metaKey || event.altKey
+  }
+
+  /**
+   * Announce every held key and mouse button as released, then clear the
+   * held-state; shared by the window blur handler and disabling input.
+   */
+  private releaseAll(): void {
+    for (const code of this.pressedKeys) {
+      eventBus.emit('input:keyUp', { code })
+    }
+
+    this.pressedKeys.clear()
+
+    for (const button of this.pressedMouseButtons) {
+      eventBus.emit('input:mouseUp', { button })
+    }
+
+    this.pressedMouseButtons.clear()
+    this.hasMousePosition = false
   }
 
   private updateMousePosition(event: MouseEvent): void {
@@ -173,6 +219,28 @@ export class InputManager {
    */
   isPressed(code: string): boolean {
     return this.pressedKeys.has(code)
+  }
+
+  /** Whether game input currently reaches the bus. */
+  get enabled(): boolean {
+    return this.inputEnabled
+  }
+
+  /**
+   * Enable or disable game input. Disabling releases everything held (like a
+   * window blur) and swallows all events except the `toggleLevelMenu` action,
+   * whose keydown and keyup stay tracked so the menu can be opened and closed
+   * with Esc regardless.
+   */
+  setEnabled(enabled: boolean): void {
+    if (this.inputEnabled === enabled) {
+      return
+    }
+
+    this.inputEnabled = enabled
+    if (!enabled) {
+      this.releaseAll()
+    }
   }
 
   /**

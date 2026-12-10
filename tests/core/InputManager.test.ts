@@ -152,6 +152,107 @@ describe('InputManager', () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
+  it('binds Escape to the level-menu toggle', () => {
+    expect(isActionKey('Escape', 'toggleLevelMenu')).toBe(true)
+    expect(isActionKey('KeyW', 'toggleLevelMenu')).toBe(false)
+  })
+
+  it('ignores clicks that start on a UI element instead of the canvas', () => {
+    const mouseDown = vi.fn()
+    on('input:mouseDown', mouseDown)
+    // Attached to the document, so events bubble up to the window listeners.
+    const button = document.createElement('button')
+    document.body.appendChild(button)
+    document.body.appendChild(canvas)
+
+    // A real UI click bubbles from the element with the element as target.
+    button.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.Left, bubbles: true }))
+    button.remove()
+    // A canvas click reaches the game.
+    canvas.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.Left, bubbles: true }))
+
+    expect(mouseDown).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Left })
+    expect(manager.isButtonDown(MouseButton.Left)).toBe(true)
+  })
+
+  describe('disabled input', () => {
+    it('swallows keys except the menu toggle', () => {
+      const keyDown = vi.fn()
+      on('input:keyDown', keyDown)
+      manager.setEnabled(false)
+
+      const swallowed = key('keydown', 'KeyW')
+      const menuKey = key('keydown', 'Escape')
+
+      expect(manager.enabled).toBe(false)
+      expect(manager.isPressed('KeyW')).toBe(false)
+      expect(swallowed.defaultPrevented).toBe(false) // menu buttons keep native activation
+      expect(menuKey.defaultPrevented).toBe(true)
+      expect(keyDown).toHaveBeenCalledExactlyOnceWith({ code: 'Escape' })
+      expect(manager.isPressed('Escape')).toBe(true)
+    })
+
+    it('still balances the menu toggle on keyup', () => {
+      const keyUp = vi.fn()
+      on('input:keyUp', keyUp)
+      manager.setEnabled(false)
+
+      key('keydown', 'Escape')
+      key('keyup', 'Escape')
+      key('keyup', 'KeyW') // never pressed while disabled
+
+      expect(keyUp).toHaveBeenCalledExactlyOnceWith({ code: 'Escape' })
+      expect(manager.isPressed('Escape')).toBe(false)
+    })
+
+    it('releases every held key and button when disabled', () => {
+      const keyUp = vi.fn()
+      const mouseUp = vi.fn()
+      on('input:keyUp', keyUp)
+      on('input:mouseUp', mouseUp)
+      key('keydown', 'KeyW')
+      mouse('mousedown', { button: MouseButton.Left })
+
+      manager.setEnabled(false)
+
+      expect(manager.isPressed('KeyW')).toBe(false)
+      expect(manager.isButtonDown(MouseButton.Left)).toBe(false)
+      expect(keyUp).toHaveBeenCalledExactlyOnceWith({ code: 'KeyW' })
+      expect(mouseUp).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Left })
+    })
+
+    it('ignores mouse, movement, and wheel events entirely', () => {
+      const mouseDown = vi.fn()
+      const mouseMove = vi.fn()
+      const wheel = vi.fn()
+      on('input:mouseDown', mouseDown)
+      on('input:mouseMove', mouseMove)
+      on('input:wheel', wheel)
+      manager.setEnabled(false)
+
+      mouse('mousemove', { clientX: 10, clientY: 10 })
+      mouse('mousedown', { button: MouseButton.Left })
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }))
+
+      expect(mouseDown).not.toHaveBeenCalled()
+      expect(mouseMove).not.toHaveBeenCalled()
+      expect(wheel).not.toHaveBeenCalled()
+      expect(manager.hasPointer).toBe(false)
+    })
+
+    it('re-enabling resumes normal input', () => {
+      manager.setEnabled(false)
+      manager.setEnabled(true)
+
+      const keyDown = vi.fn()
+      on('input:keyDown', keyDown)
+      key('keydown', 'KeyW')
+
+      expect(manager.enabled).toBe(true)
+      expect(keyDown).toHaveBeenCalledExactlyOnceWith({ code: 'KeyW' })
+    })
+  })
+
   it('attaches its listeners only once', () => {
     manager.init(canvas)
     const keyDown = vi.fn()

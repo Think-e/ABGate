@@ -1,0 +1,229 @@
+import * as THREE from 'three'
+import type { Engine } from '../core/Engine'
+import { eventBus } from '../core/EventSystem'
+import type { GameFlowState } from '../core/EventSystem'
+import { input, isActionKey } from '../core/InputManager'
+import { isInsideGoal, toVector3 } from '../world/LevelData'
+import type { LevelData } from '../world/LevelData'
+import type { PlayerVitals } from './PlayerVitals'
+
+// Character collision cylinder, matching the Player's shape; the goal check
+// tests the cylinder (feet to head) against the goal volume.
+const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
+
+/**
+ * The slice of `World` the session drives: load a level, read what is loaded.
+ * Narrow on purpose, so tests can stub the world without building a scene.
+ */
+export interface GameWorldView {
+  readonly currentLevel: LevelData | null
+  load(level: LevelData): void
+}
+
+/** The slice of `Player` the session drives: respawn it, read its position. */
+export interface GamePlayerView {
+  spawn(position?: THREE.Vector3, yaw?: number): void
+  readonly simulationPosition: THREE.Vector3
+}
+
+/**
+ * Game flow state machine: `menu` → `playing` → `cleared`, starting in
+ * `menu` over a live still of the loaded level (the engine keeps rendering
+ * while the simulation is paused).
+ *
+ * Non-playing states pause the fixed-step simulation and disable game input
+ * (except the Esc menu toggle), so menu clicks and keys cannot reach the
+ * scene. Starting a level loads it fresh — blocks, searchlights, character,
+ * and both pools — and resets the per-run statistics. Death restarts the
+ * level the same way but keeps the statistics (`elapsedSeconds`, `deaths`),
+ * so they read as totals across attempts. Reaching the goal zone clears the
+ * level; the overlay UI decides what happens next through `restart()`,
+ * `openMenu()`, or starting another level.
+ *
+ * Deaths are detected through the `player:died` event but applied at the end
+ * of the same fixed step, so the fatal step finishes before the world tears
+ * itself down mid-settlement. Esc toggles between `playing` and `menu`; in
+ * `cleared` it dismisses the dialog into the menu (resuming a cleared level
+ * would instantly re-clear it, since the character still stands in the goal).
+ */
+export class GameSession {
+  private readonly engine: Engine
+  private readonly world: GameWorldView
+  private readonly player: GamePlayerView
+  private readonly vitals: PlayerVitals
+  private stateValue: GameFlowState = 'menu'
+  private elapsedSecondsValue = 0
+  private deathsValue = 0
+  // Set by the death handler, consumed by this session's fixed-step callback
+  // (registered last, so the fatal step settles first).
+  private pendingDeathRestart = false
+  private readonly unsubscribeDied: () => void
+  private readonly unsubscribeKeyDown: () => void
+  private readonly unsubscribeFixedUpdate: () => void
+  private isDisposed = false
+
+  constructor(engine: Engine, world: GameWorldView, player: GamePlayerView, vitals: PlayerVitals) {
+    this.engine = engine
+    this.world = world
+    this.player = player
+    this.vitals = vitals
+
+    this.unsubscribeDied = eventBus.on('player:died', () => this.handleDied())
+    this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => this.handleKeyDown(code))
+    // Registered after every damage source, so a death restarts the level only
+    // once the step that killed the character has fully settled.
+    this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
+
+    // Startup sits in the menu over the level main.ts preloads as a backdrop;
+    // no `game:stateChanged` is emitted for this initial state.
+    this.applyFlowState()
+  }
+
+  /** Current game flow phase. */
+  get state(): GameFlowState {
+    return this.stateValue
+  }
+
+  /** The level currently loaded in the world, if any. */
+  get currentLevel(): LevelData | null {
+    return this.world.currentLevel
+  }
+
+  /** Seconds simulated in the current run; survives deaths, resets on a fresh start. */
+  get elapsedSeconds(): number {
+    return this.elapsedSecondsValue
+  }
+
+  /** Deaths in the current run; survives deaths, resets on a fresh start. */
+  get deaths(): number {
+    return this.deathsValue
+  }
+
+  /**
+   * Start `level` from scratch: load it, respawn, refill both pools, and zero
+   * the statistics. Works from any state, so it doubles as level switching
+   * and the restart buttons.
+   */
+  startLevel(level: LevelData): void {
+    if (this.isDisposed) return
+
+    this.spawnLevel(level)
+    this.elapsedSecondsValue = 0
+    this.deathsValue = 0
+    this.pendingDeathRestart = false
+    this.setState('playing')
+  }
+
+  /** Restart the loaded level as a fresh run (restart buttons). */
+  restart(): void {
+    const level = this.world.currentLevel
+    if (level) {
+      this.startLevel(level)
+    }
+  }
+
+  /** Pause into the level menu (Esc while playing, 选关 button, cleared dialog). */
+  openMenu(): void {
+    if (this.isDisposed) return
+
+    this.setState('menu')
+  }
+
+  /**
+   * Resume the loaded level from the menu (Esc while in the menu). The scene
+   * continues exactly as it was left; statistics keep accumulating.
+   */
+  resume(): void {
+    if (this.isDisposed) return
+    if (this.stateValue !== 'menu' || !this.world.currentLevel) {
+      return
+    }
+
+    this.setState('playing')
+  }
+
+  /** Unsubscribe from events and the fixed step; the session cannot be reused. */
+  dispose(): void {
+    if (this.isDisposed) return
+
+    this.unsubscribeDied()
+    this.unsubscribeKeyDown()
+    this.unsubscribeFixedUpdate()
+    this.isDisposed = true
+  }
+
+  /** Load `level` and put the character on its spawn point with full pools. */
+  private spawnLevel(level: LevelData): void {
+    this.world.load(level)
+    this.player.spawn(toVector3(level.spawn.position), level.spawn.yaw)
+    this.vitals.reset()
+  }
+
+  private setState(state: GameFlowState): void {
+    if (this.stateValue === state) return
+
+    const previous = this.stateValue
+    this.stateValue = state
+    this.applyFlowState()
+    eventBus.emit('game:stateChanged', { state, previous })
+  }
+
+  /** Non-playing states freeze the simulation and silence game input. */
+  private applyFlowState(): void {
+    const playing = this.stateValue === 'playing'
+    this.engine.setSimulationPaused(!playing)
+    input.setEnabled(playing)
+  }
+
+  private handleDied(): void {
+    if (this.isDisposed || this.stateValue !== 'playing') {
+      return
+    }
+
+    this.deathsValue += 1
+    this.pendingDeathRestart = true
+  }
+
+  private handleKeyDown(code: string): void {
+    if (this.isDisposed || !isActionKey(code, 'toggleLevelMenu')) {
+      return
+    }
+
+    if (this.stateValue === 'menu') {
+      this.resume()
+    } else {
+      // Playing opens the menu; cleared dismisses the dialog into it.
+      this.openMenu()
+    }
+  }
+
+  private fixedUpdate(deltaTime: number): void {
+    if (this.isDisposed || this.stateValue !== 'playing') {
+      return
+    }
+
+    this.elapsedSecondsValue += deltaTime
+
+    // Restart only after the fatal step settled (this callback runs last).
+    if (this.pendingDeathRestart) {
+      this.pendingDeathRestart = false
+      const level = this.world.currentLevel
+      if (level) {
+        this.spawnLevel(level) // statistics deliberately survive the death
+      }
+    }
+
+    const level = this.world.currentLevel
+    if (
+      level?.goal &&
+      isInsideGoal(
+        this.player.simulationPosition,
+        CHARACTER_SHAPE.radius,
+        CHARACTER_SHAPE.halfHeight,
+        level.goal,
+      )
+    ) {
+      this.setState('cleared')
+    }
+  }
+}

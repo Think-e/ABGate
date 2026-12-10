@@ -7,12 +7,14 @@ import { PhysicsWorld } from './systems/Physics'
 import { Manipulation } from './systems/Manipulation'
 import { PlayerVitals } from './systems/PlayerVitals'
 import { Searchlights } from './systems/Searchlights'
+import { GameSession } from './systems/GameSession'
 import { BlockRenderer } from './world/BlockRenderer'
 import { toVector3 } from './world/LevelData'
 import { World } from './world/World'
 import { Player } from './entities/Player'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
 import { Hud } from './ui/Hud'
+import { LevelMenu } from './ui/LevelMenu'
 import { DebugPanel } from './ui/DebugPanel'
 
 // Settle-frame damage rules; numbers are initial values, tuned with the first
@@ -96,6 +98,12 @@ engine.onFixedUpdate(() => {
   }
 })
 
+// Flow state machine, registered after every settlement callback above so a
+// death restarts the level only once the killing step has fully settled. It
+// starts paused in the level menu, with this default level as the backdrop.
+const session = new GameSession(engine, world, player, vitals)
+new LevelMenu(session)
+
 player.spawn(toVector3(DEFAULT_LEVEL.spawn.position), DEFAULT_LEVEL.spawn.yaw)
 engine.start()
 
@@ -110,5 +118,6 @@ if (import.meta.env.DEV) {
     manipulation,
     searchlights,
     vitals,
+    session,
   }
 }

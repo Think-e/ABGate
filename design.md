@@ -10,42 +10,46 @@
 
 ### 模块与职责
 
-| 模块                                | 职责                                                                                                                                                          | 依赖                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `src/core/Engine.ts`                | 场景、相机、渲染器、帧循环：固定步（1/60 s，累积器，每帧最多补 5 步）加每帧回调，`fixedAlpha` 供渲染插值，回调和渲染各自隔离异常；渲染器开启 PCFSoft 阴影贴图 | three                                                                        |
-| `src/core/EventSystem.ts`           | 类型化事件总线（单例 `eventBus`），单个处理函数出错不影响其它；`DamageSource` 类型也定义在这里（core 是最底层）                                               | three（类型）                                                                |
-| `src/core/InputManager.ts`          | 按键和鼠标状态、`ACTIONS` 绑定表、指针位置（单例 `input`）                                                                                                    | EventSystem                                                                  |
-| `src/systems/Blocks.ts`             | `Block`、`BlockSpec`、`BlockShape` 类型和纯几何函数                                                                                                           | three                                                                        |
-| `src/systems/SpatialHash.ts`        | 稀疏三维哈希网格                                                                                                                                              | three、Blocks（类型）                                                        |
-| `src/systems/Physics.ts`            | `PhysicsWorld`：积木世界、支撑关系、下落、持有、角色碰撞、不变量；`step()` 返回砸头事件 `headImpacts`                                                         | Blocks、SpatialHash                                                          |
-| `src/systems/PlayerVitals.ts`       | `PlayerVitals`：红血与蓝量纯模拟、扣血、耗蓝扣除、延迟回蓝、死亡事件；实现 `Manipulation` 的 `ManaPool` 窄接口                                                | EventSystem                                                                  |
-| `src/systems/Searchlights.ts`       | `Searchlights`：旋转探照灯纯模拟——匀速扫掠、锥内三采样点受照判定（距离 + 锥角点积 + `raycast` 遮挡）、按 DPS 经 `DamageSink` 窄接口扣血                       | Physics、LevelData（类型）、EventSystem（类型）                              |
-| `src/entities/Player.ts`            | 角色：移动、重力、跳跃、视角；区分模拟状态和渲染插值状态；追踪空中最高点并在落地时发出 `player:landed`（含落差）                                              | Engine、EventSystem、InputManager、Physics                                   |
-| `src/entities/ThirdPersonCamera.ts` | 跟随相机，用物理射线做遮挡                                                                                                                                    | Engine、Physics、Player                                                      |
-| `src/systems/Manipulation.ts`       | 悬停、选中、拉伸、旋转、键盘移动；接入法力池耗蓝预判（`ManaPool` 窄接口，可选）                                                                               | EventSystem、InputManager、Physics、Player、Engine（类型）                   |
-| `src/world/LevelData.ts`            | 纯 JSON 兼容关卡数据结构（`LevelData`）、边界空气墙生成、终点区域判定                                                                                         | three                                                                        |
-| `src/levels/sandbox.ts`、`index.ts` | 关卡数据定义与 `LEVELS` 注册表（当前含演练场 `SANDBOX_LEVEL`，带两盏演示探照灯）                                                                              | LevelData（类型）                                                            |
-| `src/world/BlockRenderer.ts`        | 块组实例化渲染（实例网格开投影/受影），支持 `clear()` 切关复用                                                                                                | Engine（类型）、Blocks（类型）                                               |
-| `src/world/SearchlightRenderer.ts`  | 每盏探照灯一个真实 `SpotLight`（1024 阴影贴图）+ 灯座/灯头 + 加色半透明体积光锥；按 `fixedAlpha` 插值朝向                                                     | Engine（类型）、Searchlights（类型）                                         |
-| `src/world/World.ts`                | 按 `LevelData` 加载/卸载关卡：灯光、网格、起点/终点地标、探照灯模拟与渲染，同步注册并清理物理世界与渲染器                                                     | Physics、Searchlights、BlockRenderer、SearchlightRenderer、LevelData、levels |
-| `src/ui/Hud.ts`                     | 左下红/蓝条与数值、当前拉伸轴提示、受击红边闪烁、右下角按键提示；全元素 `pointer-events: none`                                                                | Engine（类型）、EventSystem、Manipulation（类型）、PlayerVitals（类型）      |
-| `src/ui/DebugPanel.ts`              | 左上角调试面板，F3 开关                                                                                                                                       | EventSystem、Player                                                          |
-| `src/main.ts`                       | 组装入口：固定步结算（探照灯 tick、砸头扣血、`fallDeathY` 深渊判定）、回蓝与落地扣血接线，DEV 下挂 `window.__game`                                            | 全部                                                                         |
+| 模块                                | 职责                                                                                                                                                                                                                          | 依赖                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/core/Engine.ts`                | 场景、相机、渲染器、帧循环：固定步（1/60 s，累积器，每帧最多补 5 步）加每帧回调，`fixedAlpha` 供渲染插值，回调和渲染各自隔离异常；渲染器开启 PCFSoft 阴影贴图；`setSimulationPaused()` 暂停固定步（不积攒时间，每帧照常渲染） | three                                                                                        |
+| `src/core/EventSystem.ts`           | 类型化事件总线（单例 `eventBus`），单个处理函数出错不影响其它；`DamageSource`、`GameFlowState` 类型也定义在这里（core 是最底层）                                                                                              | three（类型）                                                                                |
+| `src/core/InputManager.ts`          | 按键和鼠标状态、`ACTIONS` 绑定表、指针位置（单例 `input`）；`setEnabled()` 输入启用控制，禁用时只放行 Esc；丢弃落在非 canvas 元素上的鼠标按下                                                                                 | EventSystem                                                                                  |
+| `src/systems/Blocks.ts`             | `Block`、`BlockSpec`、`BlockShape` 类型和纯几何函数                                                                                                                                                                           | three                                                                                        |
+| `src/systems/SpatialHash.ts`        | 稀疏三维哈希网格                                                                                                                                                                                                              | three、Blocks（类型）                                                                        |
+| `src/systems/Physics.ts`            | `PhysicsWorld`：积木世界、支撑关系、下落、持有、角色碰撞、不变量；`step()` 返回砸头事件 `headImpacts`                                                                                                                         | Blocks、SpatialHash                                                                          |
+| `src/systems/PlayerVitals.ts`       | `PlayerVitals`：红血与蓝量纯模拟、扣血、耗蓝扣除、延迟回蓝、死亡事件；实现 `Manipulation` 的 `ManaPool` 窄接口                                                                                                                | EventSystem                                                                                  |
+| `src/systems/Searchlights.ts`       | `Searchlights`：旋转探照灯纯模拟——匀速扫掠、锥内三采样点受照判定（距离 + 锥角点积 + `raycast` 遮挡）、按 DPS 经 `DamageSink` 窄接口扣血                                                                                       | Physics、LevelData（类型）、EventSystem（类型）                                              |
+| `src/systems/GameSession.ts`        | `GameSession`：游戏流程状态机（menu / playing / cleared）、切关与死亡重置编排、过关判定、统计（`elapsedSeconds` / `deaths`）                                                                                                  | Engine、EventSystem、InputManager、PlayerVitals（类型）、LevelData、World / Player（窄接口） |
+| `src/entities/Player.ts`            | 角色：移动、重力、跳跃、视角；区分模拟状态和渲染插值状态；追踪空中最高点并在落地时发出 `player:landed`（含落差）                                                                                                              | Engine、EventSystem、InputManager、Physics                                                   |
+| `src/entities/ThirdPersonCamera.ts` | 跟随相机，用物理射线做遮挡                                                                                                                                                                                                    | Engine、Physics、Player                                                                      |
+| `src/systems/Manipulation.ts`       | 悬停、选中、拉伸、旋转、键盘移动；接入法力池耗蓝预判（`ManaPool` 窄接口，可选）                                                                                                                                               | EventSystem、InputManager、Physics、Player、Engine（类型）                                   |
+| `src/world/LevelData.ts`            | 纯 JSON 兼容关卡数据结构（`LevelData`）、边界空气墙生成、终点区域判定                                                                                                                                                         | three                                                                                        |
+| `src/levels/sandbox.ts`、`index.ts` | 关卡数据定义与 `LEVELS` 注册表（当前含演练场 `SANDBOX_LEVEL`，带两盏演示探照灯）                                                                                                                                              | LevelData（类型）                                                                            |
+| `src/world/BlockRenderer.ts`        | 块组实例化渲染（实例网格开投影/受影），支持 `clear()` 切关复用                                                                                                                                                                | Engine（类型）、Blocks（类型）                                                               |
+| `src/world/SearchlightRenderer.ts`  | 每盏探照灯一个真实 `SpotLight`（1024 阴影贴图）+ 灯座/灯头 + 加色半透明体积光锥；按 `fixedAlpha` 插值朝向                                                                                                                     | Engine（类型）、Searchlights（类型）                                                         |
+| `src/world/World.ts`                | 按 `LevelData` 加载/卸载关卡：灯光、网格、起点/终点地标、探照灯模拟与渲染，同步注册并清理物理世界与渲染器                                                                                                                     | Physics、Searchlights、BlockRenderer、SearchlightRenderer、LevelData、levels                 |
+| `src/ui/Hud.ts`                     | 左下红/蓝条与数值、当前拉伸轴提示、受击红边闪烁、右下角按键提示；全元素 `pointer-events: none`                                                                                                                                | Engine（类型）、EventSystem、Manipulation（类型）、PlayerVitals（类型）                      |
+| `src/ui/LevelMenu.ts`               | 游戏流程界面：选关卡片（动态列 `LEVELS`）、过关结算弹窗（重玩 / 下一关 / 选关）、游玩时右上角关卡名 + 重开 / 选关按钮；随 `game:stateChanged` 切换显隐                                                                        | EventSystem、levels、GameSession（窄接口）、LevelData（类型）                                |
+| `src/ui/DebugPanel.ts`              | 左上角调试面板，F3 开关                                                                                                                                                                                                       | EventSystem、Player                                                                          |
+| `src/main.ts`                       | 组装入口：固定步结算（探照灯 tick、砸头扣血、`fallDeathY` 深渊判定）、回蓝与落地扣血接线、`GameSession` 与 `LevelMenu`，DEV 下挂 `window.__game`                                                                              | 全部                                                                                         |
 
-分层是 `core` → `systems`（纯模拟）→ `entities` / `world` / `ui` → `main`。有两处跨层：`Player`（entities）依赖 `systems/Physics`，`Manipulation`（systems）依赖 `entities/Player` 和 core 的输入。后者要解的话：把 `Manipulation` 挪到 `entities/`（与 `ThirdPersonCamera` 平级的角色控制器），或让它只依赖一个 `{ position, facingYaw }` 窄接口，不着急。
+分层是 `core` → `systems`（纯模拟）→ `entities` / `world` / `ui` → `main`。有几处跨层：`Player`（entities）依赖 `systems/Physics`；`Manipulation`（systems）依赖 `entities/Player` 和 core 的输入；`GameSession`（systems）以 `GameWorldView` / `GamePlayerView` 窄接口读写 `World` / `Player` 并调用 `world/LevelData` 的纯函数（`isInsideGoal`）。后两者要解的话：把 `Manipulation` 挪到 `entities/`，或让两者只依赖更窄的接口，不着急。
 
 ### 更新顺序
 
 顺序由 `main.ts` 的构造顺序决定（`Engine` 用 `Set` 保存订阅，按插入顺序调用）。
 
-| 阶段            | 顺序                                                                                                                                                                                                                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 固定步（60 Hz） | ① `physics.step`（下落，产出砸头事件并按速度扣血） → ② `Player`（角色移动，落地上报落差） → ③ `Manipulation`（选中维持扣蓝 → 拉伸 → 旋转 → 移动，每项预判蓝量） → ④ `searchlights.tick`（扫掠 + 受照判定与扣血） → ⑤ `vitals.tick`（回蓝） → ⑥ `main.ts` 结算（`fallDeathY` 深渊判定） |
-| 每帧            | ① `BlockRenderer.sync` → ② `SearchlightRenderer.sync` → ③ `Player.syncRender` → ④ `ThirdPersonCamera` → ⑤ `Manipulation`（悬停拾取、高亮） → ⑥ `Hud` → ⑦ `DebugPanel`                                                                                                                  |
+| 阶段            | 顺序                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 固定步（60 Hz） | ① `physics.step`（下落，产出砸头事件并按速度扣血） → ② `Player`（角色移动，落地上报落差） → ③ `Manipulation`（选中维持扣蓝 → 拉伸 → 旋转 → 移动，每项预判蓝量） → ④ `searchlights.tick`（扫掠 + 受照判定与扣血） → ⑤ `vitals.tick`（回蓝） → ⑥ `main.ts` 结算（`fallDeathY` 深渊判定） → ⑦ `GameSession`（计时、死亡重置、过关判定） |
+| 每帧            | ① `BlockRenderer.sync` → ② `SearchlightRenderer.sync` → ③ `Player.syncRender` → ④ `ThirdPersonCamera` → ⑤ `Manipulation`（悬停拾取、高亮） → ⑥ `Hud` → ⑦ `DebugPanel` → ⑧ `LevelMenu`（只挂事件，无每帧逻辑）                                                                                                                        |
 
-下落排在角色移动之前，所以角色和操作看到的都是已落定的积木；操作排在角色之后，所以 `canPose` 校验用的是角色最新一步的位置；探照灯排在操作之后，用最新的角色与积木位姿做遮挡判定（玩家用积木挡光当步即生效）；回蓝和结算排在最后，同一帧的花费先于回蓝评估。
+下落排在角色移动之前，所以角色和操作看到的都是已落定的积木；操作排在角色之后，所以 `canPose` 校验用的是角色最新一步的位置；探照灯排在操作之后，用最新的角色与积木位姿做遮挡判定（玩家用积木挡光当步即生效）；回蓝和结算排在最后，同一帧的花费先于回蓝评估；`GameSession` 排在所有伤害源之后，所以死亡重置延迟到致命步完全结算之后的同一步末尾执行，不会在半途拆掉世界。
 
-`window.__game`（仅 DEV）暴露 `player`、`physics`、`camera`、`world`、`blockRenderer`、`manipulation`、`searchlights`、`vitals`。
+非 `playing` 状态（菜单、过关）由 `GameSession` 调 `engine.setSimulationPaused(true)` 暂停整个固定步：不积攒 `fixedAccumulator`，恢复时不会倒放积压时间；每帧回调照常跑，菜单背后是一张静止的场景画面。
+
+`window.__game`（仅 DEV）暴露 `player`、`physics`、`camera`、`world`、`blockRenderer`、`manipulation`、`searchlights`、`vitals`、`session`。
 
 ## 已定约定与参数
 
@@ -94,7 +98,7 @@
 
 | 项         | 值                                                                                                         |
 | ---------- | ---------------------------------------------------------------------------------------------------------- |
-| 血量（红） | 100，只降不升（重置关卡时由 `reset()` 回满，第 4 步接状态机）                                              |
+| 血量（红） | 100，只降不升（死亡重置与开新关时由 `GameSession` 经 `reset()` 回满）                                      |
 | 法力（蓝） | 100；新选中门槛 `mana > 0`；耗尽自动取消选中且选不了新的                                                   |
 | 回蓝       | 距最近一次扣蓝 0.4 秒后匀速 12/s；选中期间维持扣蓝不停表，等价于"未选中才回蓝"                             |
 | 跌落伤害   | 安全落差 3.5 米（跳跃弧顶约 1.09 米），超出部分每米 15 点；低于关卡 `fallDeathY` 直接耗尽全部血量          |
@@ -108,7 +112,24 @@
 - 积木体积 $V = 8 \cdot h_x \cdot h_y \cdot h_z$（半尺寸换算整边），耗时项按"秒 × 体积"计。
 - 每固定步结算顺序：**选中维持**（蓝不足则置 0 并立即取消选中、本帧不再操控）→ 持有距离复查 → **伸缩**（逐格 0.25 m：先子步校验得出实际生效位姿，预判够蓝才提交）→ **旋转**（先预判整帧开销，够蓝才转）→ **移动**（同旋转）→ **耗尽检测**（结算后蓝量 ≤ 0 立即松手）。
 - 落地落差由 `Player` 追踪（空中最高脚底高度 − 落地脚底高度，跳跃弧也算进落差），经 `player:landed` 事件交给 `main.ts` 换算扣血；`Player` 不知道血量系统的存在。
-- 死亡只发事件（`player:died`），当前临时处理是松开选中；死亡全量重置在第 4 步由 `GameSession` 接管。
+- 死亡只发事件（`player:died`）；`main.ts` 听到后松开选中，`GameSession` 听到后把死亡重置记为待办，在同一个固定步的末尾（它自己的固定步回调，注册在所有伤害源之后）重新加载本关、回出生点、回满血蓝。统计（`elapsedSeconds`、`deaths`）跨死亡保留，只有开新的一局才清零。
+
+### 游戏流程（第 4 步接入）
+
+`GameSession` 管理 `menu → playing → cleared` 三态，启动默认 `menu`（构造时即暂停模拟、禁用输入，不发事件；`LevelMenu` 构造时读初始状态对齐显隐）。
+
+| 状态    | 模拟 | 输入 | 界面                                 |
+| ------- | ---- | ---- | ------------------------------------ |
+| menu    | 暂停 | 禁用 | 选关遮罩（背景是当前关卡的场景静帧） |
+| playing | 推进 | 启用 | 右上角关卡名 + 重开 / 选关按钮       |
+| cleared | 暂停 | 禁用 | 过关弹窗（重玩 / 下一关 / 选关）     |
+
+- **任意选关**：`startLevel(level)` 在任何状态可用——加载关卡、回出生点、回满血蓝、统计清零、进入 `playing`；新增关卡只需注册进 `LEVELS`，选关界面自动多一张卡。
+- **死亡全量重置**：重载本关 + 回出生点 + 回满血蓝，积木、探照灯、选中状态随 `World.load()` 一并复位；`elapsedSeconds` 与 `deaths` 跨死亡保留（本关累计战绩），只有 `startLevel` 清零。重置延迟到致命步末尾（见"更新顺序"）。
+- **过关**：固定步末尾用 `isInsideGoal`（圆柱半径 0.5、半高 1.1，与角色碰撞体一致）检查角色是否进入 `goal` 区域，进入即 `cleared`。沙盒没有 `goal`，过关流程待正式第 1 关（第 5 步）浏览器实测。
+- **Esc 语义**：`playing` ↔ `menu` 互切（菜单恢复是 `resume()`，继续当前进度不重载）；`cleared` 下 Esc 只把弹窗切回选关菜单——恢复一个已过关的角色会原地再次过关，所以故意不给 `resume`。
+- **输入隔离**：非 `playing` 状态 `input.setEnabled(false)`——所有按键与鼠标事件被吞掉，只放行 Esc（`toggleLevelMenu`）；禁用瞬间像失焦一样释放所有按住的键和鼠标键。禁用时非 Esc 键不 `preventDefault`，菜单里 Tab / Enter / Space 的原生焦点激活可用。另外 `InputManager` 永远丢弃落在非 canvas 元素上的 `mousedown`，所以游玩时点 HUD 按钮、菜单开着时点卡片都不会穿透到场景拾取。
+- **统计**：`elapsedSeconds` 只在 `playing` 累计，`deaths` 在死亡时 +1；两者是预留的展示槽位，界面暂不显示。
 
 ### 按键
 
@@ -124,8 +145,9 @@
 | Q / E         | 水平旋转，120°/s，按住连续转；Q 逆时针（yaw 增大）、E 顺时针 | `rotateBlockLeft` / `rotateBlockRight`                                        |
 | 右键拖拽      | 视角                                                         | （监听 `input:mouseMove`）                                                    |
 | F3            | 调试面板开关                                                 | `toggleDebugPanel`                                                            |
+| Esc           | 开 / 关选关菜单（游玩时进菜单，菜单里恢复，过关弹窗切选关）  | `toggleLevelMenu`                                                             |
 
-`InputManager` 的策略：不带修饰键的按键一律 `preventDefault`；带 Ctrl / Meta / Alt 的组合交给浏览器（上一轮评审中有意如此）。窗口失焦时释放所有按键和鼠标按钮。滚轮事件原样转发 `deltaY`，不阻止默认行为。
+`InputManager` 的策略：不带修饰键的按键一律 `preventDefault`；带 Ctrl / Meta / Alt 的组合交给浏览器（上一轮评审中有意如此）。窗口失焦时释放所有按键和鼠标按钮。滚轮事件原样转发 `deltaY`，不阻止默认行为。`setEnabled(false)` 时除 Esc 外的一切输入被吞掉（见"游戏流程"）；落在非 canvas 元素上的 `mousedown` 一律忽略，防止点 UI 按钮时穿透拾取。
 
 ## 核心设计
 
@@ -366,25 +388,27 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 - 随机数用固定种子，失败可以复现。
 - 浏览器实测沿用既有方式：跑场景清单，用 `window.__game` 读状态，截图确认，console 无错误。
 
-测试矩阵（2026-12-09，共 209 个）：
+测试矩阵（2026-12-10，共 244 个）：
 
-| 文件                                       | 覆盖                                                                                                                                                                         |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/core/EventSystem.test.ts`           | 订阅、退订、处理函数出错隔离                                                                                                                                                 |
-| `tests/core/InputManager.test.ts`          | 按键和鼠标状态、拦截策略、失焦释放、滚轮（happy-dom）                                                                                                                        |
-| `tests/entities/Player.test.ts`            | 移动、视角、跳跃缓冲、土狼时间、渲染插值、自定义出生位姿、落地落差上报（跳跃 / 走下平台 / 平台起跳）                                                                         |
-| `tests/entities/ThirdPersonCamera.test.ts` | 轨道、遮挡收缩、最小距离                                                                                                                                                     |
-| `tests/systems/Blocks.test.ts`             | 包围盒、分离轴测试（和通用多边形判定对拍）、射线                                                                                                                             |
-| `tests/systems/SpatialHash.test.ts`        | 查询和暴力筛选对拍、去重、格边界、DDA 射线、`clear()`                                                                                                                        |
-| `tests/systems/Physics.test.ts`            | 射线、角色移动、支撑关系、下落、头顶支撑、砸头事件（落速 / 落地无事）、持有、`removeBlock`、`clear()`、安全下限、`checkInvariants`、差分测试                                 |
-| `tests/systems/Manipulation.test.ts`       | 悬停、选中、拉伸、旋转、键盘移动、作用距离；法力池：维持扣蓝、蓝尽自动松手、按体积逐格伸缩扣蓝、部分被挡按实际体积、旋转 / 移动整帧预判与按比例扣蓝、蓝 0 拒绝选中           |
-| `tests/systems/PlayerVitals.test.ts`       | 扣血与死亡事件、死亡后免疫、`depleteHealth`、蓝量预判扣除、延迟回蓝（花费重置延迟）、`reset()`                                                                               |
-| `tests/systems/Searchlights.test.ts`       | 光锥几何（距离 / 锥角点积）、匀速扫掠与插值前值、朝向旋转、静态墙遮挡与挪开后复照、拉伸积木当步遮挡、空气墙不挡光、单采样点挡头仍受照、扣血与无 sink 路径、`load` / `clear`  |
-| `tests/world/World.test.ts`                | 关卡加载与切换卸载、`LEVELS` 全量校验、自动边界生成、终点区判定、实例数、不变量、出生点有支撑、顶面射线对齐、探照灯 SpotLight 数量与投影、日光投影、阴影视锥覆盖与零阴影偏移 |
-| `tests/world/BlockRenderer.test.ts`        | 实例矩阵和位姿一致、位姿变化后更新、`clear()` 复用、`dispose` 与释放后注册保护                                                                                               |
-| `tests/world/SearchlightRenderer.test.ts`  | SpotLight 参数与阴影贴图、零阴影偏移回归断言、锥壳材质、灯体不投影回归断言、朝向插值瞄准、`clear()` 复用、`dispose()` 退订                                                   |
-| `tests/ui/Hud.test.ts`                     | 红蓝条与数值随状态刷新、受击红边闪烁与定时器重置、轴提示（无操作手柄时隐藏）、按键提示、`dispose()`                                                                          |
-| `tests/ui/DebugPanel.test.ts`              | 读数更新、FPS 统计、F3 开关                                                                                                                                                  |
+| 文件                                       | 覆盖                                                                                                                                                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/core/EventSystem.test.ts`           | 订阅、退订、处理函数出错隔离                                                                                                                                                                                               |
+| `tests/core/InputManager.test.ts`          | 按键和鼠标状态、拦截策略、失焦释放、滚轮、Esc 绑定、非 canvas 元素点击过滤、禁用输入（吞键放行 Esc、释放按键、忽略鼠标滚轮）（happy-dom）                                                                                  |
+| `tests/entities/Player.test.ts`            | 移动、视角、跳跃缓冲、土狼时间、渲染插值、自定义出生位姿、落地落差上报（跳跃 / 走下平台 / 平台起跳）                                                                                                                       |
+| `tests/entities/ThirdPersonCamera.test.ts` | 轨道、遮挡收缩、最小距离                                                                                                                                                                                                   |
+| `tests/systems/Blocks.test.ts`             | 包围盒、分离轴测试（和通用多边形判定对拍）、射线                                                                                                                                                                           |
+| `tests/systems/SpatialHash.test.ts`        | 查询和暴力筛选对拍、去重、格边界、DDA 射线、`clear()`                                                                                                                                                                      |
+| `tests/systems/Physics.test.ts`            | 射线、角色移动、支撑关系、下落、头顶支撑、砸头事件（落速 / 落地无事）、持有、`removeBlock`、`clear()`、安全下限、`checkInvariants`、差分测试                                                                               |
+| `tests/systems/Manipulation.test.ts`       | 悬停、选中、拉伸、旋转、键盘移动、作用距离；法力池：维持扣蓝、蓝尽自动松手、按体积逐格伸缩扣蓝、部分被挡按实际体积、旋转 / 移动整帧预判与按比例扣蓝、蓝 0 拒绝选中                                                         |
+| `tests/systems/PlayerVitals.test.ts`       | 扣血与死亡事件、死亡后免疫、`depleteHealth`、蓝量预判扣除、延迟回蓝（花费重置延迟）、`reset()`                                                                                                                             |
+| `tests/systems/Searchlights.test.ts`       | 光锥几何（距离 / 锥角点积）、匀速扫掠与插值前值、朝向旋转、静态墙遮挡与挪开后复照、拉伸积木当步遮挡、空气墙不挡光、单采样点挡头仍受照、扣血与无 sink 路径、`load` / `clear`                                                |
+| `tests/systems/GameSession.test.ts`        | 启动 menu 暂停且输入禁用、开关切关与统计清零、`elapsed` 只在 `playing` 累计、死亡重置（统计留存、延迟到步末）、连死计数、终点过关与暂停、无 `goal` 关卡、Esc 切换与 `cleared` 不恢复、`restart` / `resume` 边界、`dispose` |
+| `tests/world/World.test.ts`                | 关卡加载与切换卸载、`LEVELS` 全量校验、自动边界生成、终点区判定、实例数、不变量、出生点有支撑、顶面射线对齐、探照灯 SpotLight 数量与投影、日光投影、阴影视锥覆盖与零阴影偏移                                               |
+| `tests/world/BlockRenderer.test.ts`        | 实例矩阵和位姿一致、位姿变化后更新、`clear()` 复用、`dispose` 与释放后注册保护                                                                                                                                             |
+| `tests/world/SearchlightRenderer.test.ts`  | SpotLight 参数与阴影贴图、零阴影偏移回归断言、锥壳材质、灯体不投影回归断言、朝向插值瞄准、`clear()` 复用、`dispose()` 退订                                                                                                 |
+| `tests/ui/Hud.test.ts`                     | 红蓝条与数值随状态刷新、受击红边闪烁与定时器重置、轴提示（无操作手柄时隐藏）、按键提示、`dispose()`                                                                                                                        |
+| `tests/ui/LevelMenu.test.ts`               | 选关卡片按 `LEVELS` 动态生成、点卡开卡、游玩态右上角关卡名与重开 / 选关、过关弹窗重玩 / 下一关 / 选关、最后一关隐藏下一关、随 `game:stateChanged` 切换显隐、`dispose()`（happy-dom，mock 注册表双关卡）                    |
+| `tests/ui/DebugPanel.test.ts`              | 读数更新、FPS 统计、F3 开关                                                                                                                                                                                                |
 
 没有覆盖到的行为：差分测试里的持有操作（操作循环不经过 `hold` / `release`）；差分场地里没有悬挑、桥形这类多级支撑的形状（操作循环可加入 hold / 移动 / release，场地加悬挑和桥形布局）；`Manipulation` 的蓝耗用理想化的假法力池（12 位有效数字消除固定步浮点噪声）验证规则，没有接真实 `PlayerVitals` 的组合测试。
 
@@ -401,27 +425,33 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 ## 已知问题
 
 - **演练场桥板谜题可以绕过**：不拉伸也能走到对岸（计划在正式第 1 关设计中解决）。
-- 没有 README；死亡当前只发 `player:died` 并松开选中，血量归零后没有重开流程（第 4 步由 `GameSession` 接管全量重置；掉进沟里靠 `fallDeathY` 耗尽血量，同样等第 4 步）。
+- 没有 README（游戏内按键提示已由 `Hud` 右下角覆盖）。
+- 过关弹窗（`cleared`）没有浏览器实测过：沙盒没有 `goal`，第 5 步的正式第 1 关配上终点后走全流程验收（单测已覆盖状态流转与显隐切换）。
 
 ## 决策记录
 
-| 决定         | 结论                                                                                            | 放弃的备选                                                         |
-| ------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 旋转         | 按住 Q / E 连续转                                                                               | 每按一下转 15°                                                     |
-| 搬运         | 方向键移动（按玩家朝向），R / C 升降（2026-12-07 用户实测后裁定）                               | 鼠标拖拽（射线法依赖相机视角，近水平视角易跳变，手感差且实现复杂） |
-| 移动时的高度 | R / C 只上下移动                                                                                | 移动中用滚轮升降                                                   |
-| 稳定规则     | 投影有任何重叠就算稳                                                                            | 重心落在支撑面内才算稳                                             |
-| 索引         | 稀疏哈希网格 + 增量维护                                                                         | 变化时全量重算                                                     |
-| 世界边界     | 空气墙 + 足够大的地面，积木掉不出去                                                             | 掉出后回到初始位姿                                                 |
-| 规模         | 按 1 万块积木验收                                                                               |                                                                    |
-| 头顶落物     | 积木砸到玩家头顶停住（后续接扣血），玩家走开继续落（2026-12-06 用户裁定）                       | 释放后正下方有角色则悬停（已废弃）                                 |
-| 积木状态     | 三态：静止 / 下落 / 持有；选中即持有，取消选中释放（2026-12-07 用户裁定）                       | 两态模型（持有与选中分离）                                         |
-| 持有与支撑   | 持有中的积木是合法支撑面和落点：不压别人，但可以被压（2026-12-08 用户裁定）                     | 额外维护一套"临时支撑"集合                                         |
-| 持有距离     | 超过 12 米自动取消选中并释放（2026-12-08 用户裁定）                                             | 无限牵引（走多远都能拉伸、旋转）                                   |
-| 耗蓝模型     | 每固定步先预判蓝量、够才执行；选中维持计时扣蓝，蓝尽自动松手并拒绝新选中（2026-12-08 计划定案） | 事后统一结算（操控可能超支、蓝量变负）                             |
-| 玩家数值     | 扣血三来源与耗蓝四系数按"血量、法力与耗蓝"一表的暂定参数实现，第 5 步浏览器实测精调             | 直接上最终手感数值（没有可玩关卡前无法实测）                       |
-| 探照灯受照   | 圆柱轴线上/中/下 3 采样点 + 物理 DDA 遮挡射线，与 GPU 阴影同源（2026-12-09 计划定案）           | 逐像素读回 GPU 阴影（不可行）；整圆柱逐点采样（浪费，三点已够）    |
-| 浏览器快捷键 | 带 Ctrl / Meta / Alt 的组合一律放行（上一轮评审时的取舍，用户未明确表态）                       | 所有按键都拦截                                                     |
+| 决定         | 结论                                                                                                                | 放弃的备选                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 旋转         | 按住 Q / E 连续转                                                                                                   | 每按一下转 15°                                                     |
+| 搬运         | 方向键移动（按玩家朝向），R / C 升降（2026-12-07 用户实测后裁定）                                                   | 鼠标拖拽（射线法依赖相机视角，近水平视角易跳变，手感差且实现复杂） |
+| 移动时的高度 | R / C 只上下移动                                                                                                    | 移动中用滚轮升降                                                   |
+| 稳定规则     | 投影有任何重叠就算稳                                                                                                | 重心落在支撑面内才算稳                                             |
+| 索引         | 稀疏哈希网格 + 增量维护                                                                                             | 变化时全量重算                                                     |
+| 世界边界     | 空气墙 + 足够大的地面，积木掉不出去                                                                                 | 掉出后回到初始位姿                                                 |
+| 规模         | 按 1 万块积木验收                                                                                                   |                                                                    |
+| 头顶落物     | 积木砸到玩家头顶停住（后续接扣血），玩家走开继续落（2026-12-06 用户裁定）                                           | 释放后正下方有角色则悬停（已废弃）                                 |
+| 积木状态     | 三态：静止 / 下落 / 持有；选中即持有，取消选中释放（2026-12-07 用户裁定）                                           | 两态模型（持有与选中分离）                                         |
+| 持有与支撑   | 持有中的积木是合法支撑面和落点：不压别人，但可以被压（2026-12-08 用户裁定）                                         | 额外维护一套"临时支撑"集合                                         |
+| 持有距离     | 超过 12 米自动取消选中并释放（2026-12-08 用户裁定）                                                                 | 无限牵引（走多远都能拉伸、旋转）                                   |
+| 耗蓝模型     | 每固定步先预判蓝量、够才执行；选中维持计时扣蓝，蓝尽自动松手并拒绝新选中（2026-12-08 计划定案）                     | 事后统一结算（操控可能超支、蓝量变负）                             |
+| 玩家数值     | 扣血三来源与耗蓝四系数按"血量、法力与耗蓝"一表的暂定参数实现，第 5 步浏览器实测精调                                 | 直接上最终手感数值（没有可玩关卡前无法实测）                       |
+| 探照灯受照   | 圆柱轴线上/中/下 3 采样点 + 物理 DDA 遮挡射线，与 GPU 阴影同源（2026-12-09 计划定案）                               | 逐像素读回 GPU 阴影（不可行）；整圆柱逐点采样（浪费，三点已够）    |
+| 浏览器快捷键 | 带 Ctrl / Meta / Alt 的组合一律放行（上一轮评审时的取舍，用户未明确表态）                                           | 所有按键都拦截                                                     |
+| 死亡重置时序 | 死亡只记待办，重置延迟到同一个固定步末尾执行（`GameSession` 固定步回调注册在所有伤害源之后）（2026-12-10 实现取舍） | 事件回调里立刻重载（会在结算半途拆掉物理世界与探照灯）             |
+| 菜单输入隔离 | 非 `playing` 禁用输入只放行 Esc + 始终丢弃落在非 canvas 元素上的鼠标按下；两条规则各管一半（2026-12-10 实现取舍）   | 只靠暂停模拟（按住的键会留到恢复后、菜单点击仍会穿透拾取）         |
+| Esc 语义     | 只在 `playing` 与 `menu` 间互切；`cleared` 下 Esc 一律回选关菜单（2026-12-10 实现取舍）                             | `cleared` 下 Esc 恢复游戏（角色还站在终点里，会原地再次过关）      |
+| 启动流程     | 启动即加载沙盒关做菜单背景，默认 `menu` 状态暂停模拟（2026-12-10 实现取舍）                                         | 启动直接进第一关；空场景菜单（没有可渲染的背景）                   |
+| 统计口径     | `elapsedSeconds` / `deaths` 跨死亡保留（本关累计战绩），只有 `startLevel`（开新局/切关）清零（2026-12-10 实现取舍） | 死亡时清零（无死亡次数可看）；跨关保留（不同关的战绩混在一起）     |
 
 除注明日期的条目外均为用户确认过的决定。
 

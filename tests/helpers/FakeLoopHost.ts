@@ -22,6 +22,8 @@ export class FakeLoopHost {
   private readonly fixedCallbacks = new Set<FrameCallback>()
   private readonly frameCallbacks = new Set<FrameCallback>()
   private fixedAccumulator = 0
+  // Mirrors Engine.setSimulationPaused: paused hosts skip fixed steps entirely.
+  private simulationPaused = false
 
   /** Number of fixed and frame subscriptions still active. */
   get subscriberCount(): number {
@@ -55,8 +57,27 @@ export class FakeLoopHost {
     }
   }
 
+  /** Whether fixed-step simulation is currently paused (mirrors Engine). */
+  get isSimulationPaused(): boolean {
+    return this.simulationPaused
+  }
+
+  /**
+   * Pause or resume fixed-step simulation, dropping pending time so a resume
+   * never replays a backlog (mirrors Engine.setSimulationPaused).
+   */
+  setSimulationPaused(paused: boolean): void {
+    this.simulationPaused = paused
+    this.fixedAccumulator = 0
+  }
+
   /** Run `seconds` of fixed steps, then render one frame with `alpha` of the next step pending. */
   step(seconds: number, alpha = 0): void {
+    if (this.simulationPaused) {
+      this.render(alpha)
+      return
+    }
+
     const steps = Math.round(seconds / FIXED_DT)
     for (let i = 0; i < steps; i++) {
       for (const callback of this.fixedCallbacks) callback(FIXED_DT)
