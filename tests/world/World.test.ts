@@ -190,6 +190,9 @@ describe('World', () => {
         halfHeight: 1.1,
       })
       expect(result.grounded, `${level.id} spawn should have support`).toBe(true)
+      // Lamps stand at their initial yaw right after load: a fresh spawn must
+      // open out of every beam, or the level starts as an instant damage tick.
+      expect(world.searchlights.isBodyLit(pos), `${level.id} spawn should start unlit`).toBe(false)
 
       world.dispose()
     }
