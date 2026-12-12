@@ -82,7 +82,8 @@ function blockVolume(halfExtents: THREE.Vector3): number {
  * arrow-key movement relative to the player's facing (R / C for height). A
  * selected block is held: it ignores gravity, so all three
  * manipulations compose freely until deselection releases it — by clicking
- * again, or automatically once the character walks beyond the hold range.
+ * again, automatically once the character walks beyond the hold range, or when
+ * the world unloads its level.
  * Selection and pose validation run in the fixed step; hover picking runs per
  * rendered frame, both through a raycast against the physics world.
  *
@@ -121,6 +122,7 @@ export class Manipulation {
   private readonly unsubscribeMouseUp: () => void
   private readonly unsubscribeWheel: () => void
   private readonly unsubscribeKeyDown: () => void
+  private readonly unsubscribeWorldUnloading: () => void
   private readonly unsubscribeFixedUpdate: () => void
   private readonly unsubscribeUpdate: () => void
 
@@ -168,6 +170,16 @@ export class Manipulation {
 
     this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
     this.unsubscribeUpdate = engine.onUpdate(() => this.update())
+
+    // The world announces its teardown while its blocks are still in the
+    // physics world, so the hold ends inside the level the block belongs to.
+    // A selection that outlived its block would keep paying upkeep for a block
+    // that no longer exists and, once released, drop it into whatever level
+    // loads next as an invisible collider.
+    this.unsubscribeWorldUnloading = eventBus.on('world:unloading', () => {
+      this.releaseSelected()
+      this.hovered = null
+    })
   }
 
   /** Unsubscribe from input and loops, and remove the highlight from the scene. */
@@ -179,6 +191,7 @@ export class Manipulation {
     this.unsubscribeMouseUp()
     this.unsubscribeWheel()
     this.unsubscribeKeyDown()
+    this.unsubscribeWorldUnloading()
     this.unsubscribeFixedUpdate()
     this.unsubscribeUpdate()
     this.highlight.removeFromParent()

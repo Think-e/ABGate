@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { Manipulation } from '../../src/systems/Manipulation'
@@ -130,6 +131,21 @@ describe('Manipulation', () => {
     expect(target.state).toBe('resting')
     expect(target.position.y).toBeCloseTo(0.5) // landed on the ground below
     expect(physics.checkInvariants()).toEqual([])
+  })
+
+  it('drops the selection when the world announces its teardown', () => {
+    click()
+    wheel(-120) // a notch queued for the next fixed step
+    expect(manipulation.hoveredBlock).toBe(target)
+
+    // Sent by World.unload() before it clears the physics world.
+    eventBus.emit('world:unloading', {})
+
+    expect(manipulation.selectedBlock).toBeNull()
+    expect(manipulation.hoveredBlock).toBeNull()
+    expect(target.state).toBe('resting') // released over its support, while still in the world
+    host.step(STEP)
+    expect(target.halfExtents.z).toBeCloseTo(0.75) // the queued notch went with the hold
   })
 
   it('rotates continuously while Q or E is held and wraps into [-π, π)', () => {

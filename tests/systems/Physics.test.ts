@@ -787,6 +787,63 @@ describe('PhysicsWorld', () => {
       expect(top.position.y).toBeCloseTo(0.5)
       expect(physics.checkInvariants()).toEqual([])
     })
+
+    it('ends a hold on the removed block', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const base = addMovable(physics, 0, 0.5, 0, 2, 1, 2)
+      physics.hold(base)
+
+      physics.removeBlock(base)
+
+      // A selector drops its selection once the block stops being held, so it
+      // never keeps a hold on a block that is no longer in the world.
+      expect(base.state).toBe('resting')
+      expect(physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('blocks outside the world', () => {
+    it('throws on posing, checking, holding, or releasing a block that was removed', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      physics.removeBlock(block)
+
+      expect(() => physics.canPose(block, vec(0, 0.5, 0), vec(0.5, 0.5, 0.5), 0)).toThrow()
+      expect(() => physics.setPose(block, vec(0, 0.5, 0), vec(0.5, 0.5, 0.5), 0)).toThrow()
+      expect(() => physics.hold(block)).toThrow()
+      expect(() => physics.release(block)).toThrow()
+      // The refused calls did not register the block in the index again: a
+      // ray down through its old place reaches the ground, 5 m below.
+      expect(physics.raycast(vec(0, 5, 0), vec(0, -1, 0), 20)?.distance).toBe(5)
+      expect(physics.blockCount).toBe(1)
+    })
+
+    it('throws on a block that belongs to another world', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const foreign = new PhysicsWorld().addBlock({ center: vec(0, 0.5, 0), size: vec(1, 1, 1) })
+
+      expect(() => physics.hold(foreign)).toThrow()
+      expect(() => physics.release(foreign)).toThrow()
+      expect(() => physics.canPose(foreign, foreign.position, foreign.halfExtents, 0)).toThrow()
+      expect(() => physics.setPose(foreign, foreign.position, foreign.halfExtents, 0)).toThrow()
+    })
+
+    it('refuses to release a held block after clear(), instead of registering it in the empty world', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      physics.hold(block)
+
+      physics.clear()
+      // The stale-selection path: a selector that outlived the level.
+      expect(() => physics.release(block)).toThrow()
+
+      expect(physics.blockCount).toBe(0)
+      expect(physics.raycast(vec(0, 5, 0), vec(0, -1, 0), 20)).toBeNull()
+    })
   })
 
   describe('safety floor and clear', () => {
@@ -820,6 +877,7 @@ describe('PhysicsWorld', () => {
       const { physics, move } = createWorld()
       addBlock(physics, 0, -0.5, 0, 10, 1, 10)
       const crate = addMovable(physics, 0, 0.5, 0, 1, 1, 1)
+      physics.hold(crate)
       move(vec(3, REST_HEIGHT, 0), vec(0, 0, 0))
       expect(physics.blockCount).toBe(2)
 
@@ -828,6 +886,8 @@ describe('PhysicsWorld', () => {
       expect(physics.blockCount).toBe(0)
       expect(crate.supports.size).toBe(0)
       expect(crate.cells).toEqual([])
+      // Nothing that leaves the world stays held, same as removeBlock().
+      expect(crate.state).toBe('resting')
       expect(physics.raycast(vec(0, 5, 0), vec(0, -1, 0), 20)).toBeNull()
 
       const freshGround = addBlock(physics, 0, -0.5, 0, 6, 1, 6)

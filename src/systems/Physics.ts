@@ -142,6 +142,12 @@ export class PhysicsWorld {
    * this support and fall, or settle on whatever else is below them.
    */
   removeBlock(block: Block): void {
+    // A block leaving the world is no longer held: whoever selected it drops
+    // the selection once the state changes, instead of keeping a hold on a
+    // block that is no longer here.
+    if (block.state === 'held') {
+      block.state = 'resting'
+    }
     const riders = [...block.pressedBy]
     this.hash.remove(block)
     this.blockSet.delete(block)
@@ -167,6 +173,10 @@ export class PhysicsWorld {
     for (const block of this.blockSet) {
       block.supports.clear()
       block.pressedBy.clear()
+      // Same as removeBlock(): nothing that leaves the world stays held.
+      if (block.state === 'held') {
+        block.state = 'resting'
+      }
     }
     this.hash.clear()
     this.blockSet.clear()
@@ -484,9 +494,11 @@ export class PhysicsWorld {
    * Apply a new pose to a block and refresh the index and support relations.
    * This is the only sanctioned way to move, stretch, or rotate a resting or
    * held block; it throws on a falling block, whose pose the fall owns until
-   * it lands. A non-fixed resting block left without support starts falling.
+   * it lands, and on a block that is not in this world. A non-fixed resting
+   * block left without support starts falling.
    */
   setPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): void {
+    this.assertInWorld(block)
     if (block.state === 'falling') {
       throw new Error('setPose only accepts resting or held blocks')
     }
@@ -504,9 +516,10 @@ export class PhysicsWorld {
    * Check whether a hypothetical new pose for the block is free of overlaps
    * with other blocks and the character. Support consequences are not
    * considered: a pose that leaves the block unsupported is allowed, and the
-   * block then falls.
+   * block then falls. Throws when the block is not in this world.
    */
   canPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): boolean {
+    this.assertInWorld(block)
     const candidate: BlockShape = { position, halfExtents, yaw }
     computeAabb(position, halfExtents, yaw, scratchBox)
 
@@ -545,9 +558,11 @@ export class PhysicsWorld {
    * Take a free block into the held state: it ignores gravity, presses
    * nothing, and hovers where it is until released. Selecting a block calls
    * this. Returns false and leaves the block untouched when it is not free
-   * (not resting, fixed, or with a block standing on it).
+   * (not resting, fixed, or with a block standing on it); throws when the
+   * block is not in this world.
    */
   hold(block: Block): boolean {
+    this.assertInWorld(block)
     if (!this.isFree(block)) {
       return false
     }
@@ -560,14 +575,31 @@ export class PhysicsWorld {
   /**
    * Release a held block back into the world: it rests on whatever is below
    * it, or starts falling (possibly onto the character's head). Deselecting
-   * calls this.
+   * calls this. Throws when the block is not in this world.
    */
   release(block: Block): void {
+    this.assertInWorld(block)
     if (block.state !== 'held') {
       return
     }
     block.state = 'resting'
     this.refreshSupport(block)
+  }
+
+  /**
+   * Fail loudly on a stale reference: a block that left this world through
+   * `removeBlock()` or `clear()`, such as the held block of a level that was
+   * just switched away from. Operating on one used to corrupt the index
+   * silently — `setPose` registered the block again without it being part of
+   * the world — so every entry point that poses, holds, or releases checks
+   * membership first.
+   */
+  private assertInWorld(block: Block): void {
+    if (!this.blockSet.has(block)) {
+      throw new Error(
+        `block ${block.id} is not in this world: it was removed or the world was cleared`,
+      )
+    }
   }
 
   /**

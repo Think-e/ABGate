@@ -43,8 +43,9 @@ export interface GamePlayerView {
  * Deaths are detected through the `player:died` event but applied at the end
  * of the same fixed step, so the fatal step finishes before the world tears
  * itself down mid-settlement. Esc toggles between `playing` and `menu`; in
- * `cleared` it dismisses the dialog into the menu (resuming a cleared level
- * would instantly re-clear it, since the character still stands in the goal).
+ * `cleared` it dismisses into a menu that cannot be resumed (the character
+ * still stands in the goal, so playing on would instantly re-clear it): play
+ * again through `restart()` or `startLevel()`.
  */
 export class GameSession {
   private readonly engine: Engine
@@ -54,6 +55,9 @@ export class GameSession {
   private stateValue: GameFlowState = 'menu'
   private elapsedSecondsValue = 0
   private deathsValue = 0
+  // This run reached the goal. Until the next startLevel the character still
+  // stands in it, so a resume would clear the level again within a step.
+  private clearedThisRun = false
   // Set by the death handler, consumed by this session's fixed-step callback
   // (registered last, so the fatal step settles first).
   private pendingDeathRestart = false
@@ -74,8 +78,8 @@ export class GameSession {
     // once the step that killed the character has fully settled.
     this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
 
-    // Startup sits in the menu over the level main.ts preloads as a backdrop;
-    // no `game:stateChanged` is emitted for this initial state.
+    // Startup sits in the menu over the level createGame preloads as a
+    // backdrop; no `game:stateChanged` is emitted for this initial state.
     this.applyFlowState()
   }
 
@@ -111,6 +115,7 @@ export class GameSession {
     this.elapsedSecondsValue = 0
     this.deathsValue = 0
     this.pendingDeathRestart = false
+    this.clearedThisRun = false
     this.setState('playing')
   }
 
@@ -131,11 +136,12 @@ export class GameSession {
 
   /**
    * Resume the loaded level from the menu (Esc while in the menu). The scene
-   * continues exactly as it was left; statistics keep accumulating.
+   * continues exactly as it was left; statistics keep accumulating. Does
+   * nothing for a run that already cleared the level: it stays in the menu.
    */
   resume(): void {
     if (this.isDisposed) return
-    if (this.stateValue !== 'menu' || !this.world.currentLevel) {
+    if (this.stateValue !== 'menu' || !this.world.currentLevel || this.clearedThisRun) {
       return
     }
 
@@ -223,6 +229,7 @@ export class GameSession {
         level.goal,
       )
     ) {
+      this.clearedThisRun = true
       this.setState('cleared')
     }
   }

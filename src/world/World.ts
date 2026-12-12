@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
+import { eventBus } from '../core/EventSystem'
 import { SANDBOX_LEVEL } from '../levels/sandbox'
 import type { PhysicsWorld } from '../systems/Physics'
 import { Searchlights } from '../systems/Searchlights'
@@ -137,7 +138,7 @@ export class World {
       environment.directionalIntensity,
     )
     // Sun (or moon) shadows across the whole level: aim an ortho shadow
-    // frustum at the level extent, keeping the spec offset as the direction.
+    // frustum at the level extent, along the direction the spec offset names.
     directionalLight.castShadow = true
     directionalLight.shadow.mapSize.set(DIRECTIONAL_SHADOW_MAP_SIZE, DIRECTIONAL_SHADOW_MAP_SIZE)
     // No depth bias: back-face depth keeps the closed blocks from self-shadowing
@@ -148,21 +149,23 @@ export class World {
     const directionalTarget = new THREE.Object3D()
     const extent = levelExtent(level)
     directionalTarget.position.copy(extent.center)
-    directionalLight.position
-      .set(
-        environment.directionalPosition[0],
-        environment.directionalPosition[1],
-        environment.directionalPosition[2],
-      )
-      .add(extent.center)
+    // Only the direction of `directionalPosition` matters: it points from the
+    // extent's center toward the light, which stands back along it at twice the
+    // extent radius. The shadow camera sits at the light, and seen from there
+    // the extent's bounding sphere spans exactly its near-to-far range. Parked
+    // at the raw offset instead (13 m from the center of the built-in levels),
+    // the light ends up inside the level, with everything beyond it behind the
+    // near plane and unshadowed.
+    const [dx, dy, dz] = environment.directionalPosition
+    const direction = new THREE.Vector3(dx, dy, dz).normalize()
+    directionalLight.position.copy(extent.center).addScaledVector(direction, 2 * extent.radius)
     const shadowCamera = directionalLight.shadow.camera
     shadowCamera.left = -extent.radius
     shadowCamera.right = extent.radius
     shadowCamera.top = extent.radius
     shadowCamera.bottom = -extent.radius
-    shadowCamera.near = 0.5
-    const [dx, dy, dz] = environment.directionalPosition
-    shadowCamera.far = Math.hypot(dx, dy, dz) + extent.radius * 2
+    shadowCamera.near = extent.radius
+    shadowCamera.far = 3 * extent.radius
     shadowCamera.updateProjectionMatrix()
 
     directionalLight.target = directionalTarget
@@ -199,11 +202,17 @@ export class World {
 
   /**
    * Remove the loaded level from the scene, block renderer, and physics world,
-   * leaving the world ready for another `load()` call.
+   * leaving the world ready for another `load()` call. Announces
+   * `world:unloading` first, while the blocks are still in place.
    */
   unload(): void {
     if (this.isDisposed) return
 
+    // Announce the teardown while the blocks are still in the physics world,
+    // so whatever holds one lets go of it inside the level it belongs to: the
+    // manipulation releases its selection here, instead of keeping a hold on a
+    // block that is about to be cleared with the level.
+    eventBus.emit('world:unloading', {})
     this.blockRenderer.clear()
     this.searchlights.clear()
     this.searchlightRenderer.clear()
@@ -211,6 +220,10 @@ export class World {
 
     for (const light of this.lights) {
       light.removeFromParent()
+      // A directional light's shadow map is a render target the renderer
+      // allocates on the first shadow pass; only disposing the light releases
+      // it, so every level change would otherwise keep the previous map.
+      light.dispose()
     }
     this.lights.length = 0
 

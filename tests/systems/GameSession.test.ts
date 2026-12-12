@@ -258,6 +258,36 @@ describe('GameSession', () => {
       expect(session.state).toBe('menu')
     })
 
+    it('does not resume a cleared level from the menu it was dismissed into', () => {
+      session.startLevel(LEVEL_A)
+      player.simulationPosition.set(10, 1.15, -10)
+      host.step(1 / 60)
+      pressEscape()
+      expect(session.state).toBe('menu')
+
+      pressEscape()
+      session.resume() // the same request made through the API
+      host.step(1)
+
+      expect(session.state).toBe('menu')
+      expect(host.isSimulationPaused).toBe(true)
+      // Nothing ran: no time passed and the level did not clear a second time.
+      expect(session.elapsedSeconds).toBeCloseTo(1 / 60, 5)
+    })
+
+    it('resumes again once the level is started afresh', () => {
+      session.startLevel(LEVEL_A)
+      player.simulationPosition.set(10, 1.15, -10)
+      host.step(1 / 60)
+      session.startLevel(LEVEL_A)
+
+      pressEscape()
+      pressEscape()
+
+      expect(session.state).toBe('playing')
+      expect(host.isSimulationPaused).toBe(false)
+    })
+
     it('leaves other keys alone', () => {
       session.startLevel(LEVEL_A)
       eventBus.emit('input:keyDown', { code: 'KeyW' })

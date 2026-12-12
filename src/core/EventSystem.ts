@@ -20,6 +20,11 @@ export interface GameEvents {
   'player:damaged': { amount: number; health: number; source: DamageSource }
   /** Health reached zero; raised once per death. */
   'player:died': Record<string, never>
+  /**
+   * The level is about to be unloaded. Sent before anything is cleared, so
+   * listeners can still release blocks into the level they belong to.
+   */
+  'world:unloading': Record<string, never>
   /** The game flow entered `state`; `previous` is null before the first transition. */
   'game:stateChanged': { state: GameFlowState; previous: GameFlowState | null }
   'input:keyDown': { code: string }

@@ -22,7 +22,8 @@ export class FakeLoopHost {
   private readonly fixedCallbacks = new Set<FrameCallback>()
   private readonly frameCallbacks = new Set<FrameCallback>()
   private fixedAccumulator = 0
-  // Mirrors Engine.setSimulationPaused: paused hosts skip fixed steps entirely.
+  // Mirrors Engine.setSimulationPaused: paused hosts skip fixed steps entirely
+  // and keep their pending fraction, so a drawn frame stays as it is.
   private simulationPaused = false
 
   /** Number of fixed and frame subscriptions still active. */
@@ -63,12 +64,12 @@ export class FakeLoopHost {
   }
 
   /**
-   * Pause or resume fixed-step simulation, dropping pending time so a resume
-   * never replays a backlog (mirrors Engine.setSimulationPaused).
+   * Pause or resume fixed-step simulation. The pending fraction is left where
+   * it is (mirrors Engine.setSimulationPaused): a pause freezes the frame as
+   * it was drawn and a resume carries on from it.
    */
   setSimulationPaused(paused: boolean): void {
     this.simulationPaused = paused
-    this.fixedAccumulator = 0
   }
 
   /** Run `seconds` of fixed steps, then render one frame with `alpha` of the next step pending. */
@@ -81,13 +82,22 @@ export class FakeLoopHost {
     const steps = Math.round(seconds / FIXED_DT)
     for (let i = 0; i < steps; i++) {
       for (const callback of this.fixedCallbacks) callback(FIXED_DT)
+      // Mirrors Engine: a step that paused the host leaves nothing pending.
+      if (this.simulationPaused) {
+        this.fixedAccumulator = 0
+      }
     }
     this.render(alpha)
   }
 
-  /** Render one frame with `alpha` of the next fixed step pending; simulates nothing. */
+  /**
+   * Render one frame with `alpha` of the next fixed step pending; simulates
+   * nothing. A paused host ignores `alpha` and keeps the frame as it is.
+   */
   render(alpha = 0, deltaTime = 0): void {
-    this.fixedAccumulator = alpha * FIXED_DT
+    if (!this.simulationPaused) {
+      this.fixedAccumulator = alpha * FIXED_DT
+    }
     for (const callback of this.frameCallbacks) callback(deltaTime)
   }
 

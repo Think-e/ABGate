@@ -119,6 +119,7 @@ export class Engine {
   /**
    * Fraction of the next fixed step accumulated but not yet simulated, in [0, 1).
    * Blend the last two simulation states with it to keep motion smooth between steps.
+   * It holds still while paused, so the frame stays as it was last drawn.
    */
   get fixedAlpha(): number {
     return this.fixedAccumulator / FIXED_DT
@@ -131,12 +132,15 @@ export class Engine {
 
   /**
    * Pause or resume fixed-step simulation while the frame loop keeps running,
-   * so a menu can sit over a live still of the scene. Pending simulation time
-   * is dropped on both transitions, so resuming never replays a backlog.
+   * so a menu can sit over a live still of the scene.
+   *
+   * The pending fraction of a step is what the last frame was blended with, so
+   * it is left alone: a pause freezes the frame exactly as drawn (dropping it
+   * would snap the picture back a step) and a resume carries on from it. Less
+   * than one step is ever pending, so nothing accumulates into a backlog.
    */
   setSimulationPaused(paused: boolean): void {
     this.simulationPaused = paused
-    this.fixedAccumulator = 0
   }
 
   /**
@@ -196,6 +200,12 @@ export class Engine {
       while (this.fixedAccumulator >= FIXED_DT) {
         this.fixedAccumulator -= FIXED_DT
         this.runCallbacks(this.fixedUpdateSnapshot, FIXED_DT)
+        // A subscriber may pause mid-step (reaching the goal). The frame is
+        // then drawn from the state that step started from, so the rest of the
+        // frame's time is dropped rather than blended with.
+        if (this.simulationPaused) {
+          this.fixedAccumulator = 0
+        }
       }
     }
 

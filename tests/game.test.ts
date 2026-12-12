@@ -1,0 +1,281 @@
+// @vitest-environment happy-dom
+import * as THREE from 'three'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { input, MouseButton } from '../src/core/InputManager'
+import { LEVELS } from '../src/levels'
+import { createGame } from '../src/game'
+import type { Game } from '../src/game'
+import type { Block } from '../src/systems/Blocks'
+import type { GoalSpec, LevelData, SearchlightSpec } from '../src/world/LevelData'
+import { FakeLoopHost } from './helpers/FakeLoopHost'
+import { key, mouse, press } from './helpers/inputEvents'
+
+// A quiet level: flat ground and one free crate straight ahead of the spawn,
+// well inside the interaction range, so a click through the camera grabs it.
+function makeLevel(
+  id: string,
+  searchlights: readonly SearchlightSpec[] = [],
+  goal?: GoalSpec,
+): LevelData {
+  return {
+    id,
+    name: `测试关 ${id}`,
+    spawn: { position: [0, 1.15, 0], yaw: 0 },
+    fallDeathY: -20,
+    environment: {
+      skyColor: 0x000000,
+      ambientColor: 0xffffff,
+      ambientIntensity: 1,
+      directionalColor: 0x000000,
+      directionalIntensity: 0,
+      directionalPosition: [0, 1, 0],
+    },
+    blocks: [
+      { center: [0, -0.5, 0], size: [20, 1, 20] },
+      { center: [0, 0.5, -3], size: [1, 1, 1], movable: true },
+    ],
+    searchlights,
+    ...(goal ? { goal } : {}),
+  }
+}
+
+// One lamp whose beam only sweeps over the spawn after ~4 s, so a run that
+// stays under that length opens unlit and its facings still visibly advance.
+const LAMP: SearchlightSpec = {
+  position: [4, 9, -4],
+  halfAngle: 0.3,
+  range: 20,
+  pitch: 0.7,
+  initialYaw: 0.3,
+  angularSpeed: 0.45,
+}
+
+// A goal beside the crate, with a lamp shining straight down onto it: anyone
+// standing there is lit for as long as the simulation runs.
+const GOAL: GoalSpec = { center: [6, 1.5, -3], size: [2, 3, 2] }
+const LAMP_OVER_GOAL: SearchlightSpec = {
+  position: [6, 9, -3],
+  halfAngle: 0.3,
+  range: 20,
+  pitch: Math.PI / 2,
+  initialYaw: 0,
+  angularSpeed: 0,
+}
+
+let host: FakeLoopHost
+let game: Game
+let crate: Block
+
+beforeEach(() => {
+  input.init(document.createElement('canvas'))
+  host = new FakeLoopHost()
+  game = createGame(host.asEngine(), makeLevel('a'))
+  // The game opens in the menu over its backdrop level; start that level, as
+  // clicking its card does, and let everything settle for one step.
+  game.session.startLevel(game.world.currentLevel!)
+  crate = crateOf()
+  host.step(1 / 60)
+})
+
+afterEach(() => {
+  game.dispose()
+  input.dispose()
+  // The session disables game input outside `playing`; restore for whoever
+  // shares the singleton next.
+  input.setEnabled(true)
+})
+
+/** The level's only movable block: the crate in front of the spawn. */
+function crateOf(): Block {
+  const found = [...game.physics.blocks].find((block) => !block.fixed)
+  expect(found, 'the crate should be registered').toBeDefined()
+  return found!
+}
+
+/** Where a world point currently sits on screen, in client pixels. */
+function onScreen(point: THREE.Vector3): { clientX: number; clientY: number } {
+  game.camera.updateMatrixWorld()
+  const ndc = point.clone().project(game.camera)
+  return {
+    clientX: ((ndc.x + 1) / 2) * window.innerWidth,
+    clientY: ((1 - ndc.y) / 2) * window.innerHeight,
+  }
+}
+
+/** Left-click a world point, the way the player clicks the block under the pointer. */
+function clickOn(point: THREE.Vector3): void {
+  const { clientX, clientY } = onScreen(point)
+  mouse('mousemove', { clientX, clientY })
+  mouse('mousedown', { button: MouseButton.Left, clientX, clientY })
+  mouse('mouseup', { button: MouseButton.Left, clientX, clientY })
+}
+
+/** Grab the crate through a real click and check the hold took. */
+function grabCrate(): void {
+  clickOn(crate.position)
+  expect(game.manipulation.selectedBlock).toBe(crate)
+  expect(crate.state).toBe('held')
+}
+
+/** The level menu's cards, one per registered level. */
+function levelCards(): HTMLButtonElement[] {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('.level-menu__card'))
+}
+
+/** Click the menu button labeled `label` inside the in-play status strip. */
+function clickStatusButton(label: string): void {
+  const button = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('.level-menu__status .level-menu__button'),
+  ).find((candidate) => candidate.textContent === label)
+  expect(button, `the status strip should have a ${label} button`).toBeDefined()
+  button!.click()
+}
+
+describe('createGame', () => {
+  describe('a held block when the level reloads', () => {
+    it('is released, not carried into the level started from the menu', () => {
+      grabCrate()
+
+      press('Escape') // playing → menu
+      levelCards()[0].click() // start the first registered level
+      expect(game.world.currentLevel).toBe(LEVELS[0])
+
+      // Let go while the old level was still loaded: the crate was released
+      // where it stood and left with that level.
+      expect(game.manipulation.selectedBlock).toBeNull()
+      expect(game.manipulation.hoveredBlock).toBeNull()
+      expect(crate.state).toBe('resting')
+
+      // A second of play in the new level: no upkeep for a vanished block.
+      host.step(1)
+      expect(game.vitals.mana).toBe(game.vitals.maxMana)
+      expect(game.physics.checkInvariants()).toEqual([])
+    })
+
+    it('is released on restart, so nothing drops into the fresh run', () => {
+      grabCrate()
+      // Carry it overhead, as a player holding a block while walking around does.
+      game.physics.setPose(crate, new THREE.Vector3(0, 4, 0), crate.halfExtents, crate.yaw)
+
+      clickStatusButton('重开')
+
+      expect(game.manipulation.selectedBlock).toBeNull()
+      // Released into the old level, mid-air: unsupported, it began to fall
+      // there and left with that level instead of hovering here as a hold.
+      expect(crate.state).toBe('falling')
+      // The reloaded level brought its own crate, back on the ground.
+      const fresh = crateOf()
+      expect(fresh).not.toBe(crate)
+      expect(fresh.position).toEqual(new THREE.Vector3(0, 0.5, -3))
+
+      // A click on bare ground releases nothing: two seconds on nothing has
+      // fallen on the character, nothing invisible floats overhead, and both
+      // pools are untouched.
+      clickOn(new THREE.Vector3(6, 0, -3))
+      host.step(2)
+      expect(game.vitals.health).toBe(game.vitals.maxHealth)
+      expect(game.vitals.mana).toBe(game.vitals.maxMana)
+      expect(
+        game.physics.raycast(new THREE.Vector3(0, 1.15, 0), new THREE.Vector3(0, 1, 0), 10),
+      ).toBeNull()
+      expect(game.physics.checkInvariants()).toEqual([])
+    })
+  })
+
+  describe('death restart', () => {
+    it('resets the character, both pools, the selection, and the level', () => {
+      game.session.startLevel(makeLevel('a', [LAMP]))
+      crate = crateOf()
+      const subscribers = host.subscriberCount
+      grabCrate()
+      host.step(2) // the lamp sweeps 0.9 rad away from its initial facing
+      expect(game.searchlights.lights[0].yaw).toBeCloseTo(LAMP.initialYaw + 0.9, 5)
+
+      game.vitals.depleteHealth('fall')
+      host.step(1 / 60) // the restart is applied at the end of the fatal step
+
+      expect(game.session.state).toBe('playing')
+      expect(game.session.deaths).toBe(1)
+      expect(game.vitals.health).toBe(game.vitals.maxHealth)
+      expect(game.vitals.mana).toBe(game.vitals.maxMana)
+      expect(game.player.simulationPosition).toEqual(new THREE.Vector3(0, 1.15, 0))
+      expect(game.player.velocity.length()).toBe(0)
+      expect(game.manipulation.selectedBlock).toBeNull()
+      // The level is back to its initial state under new block objects.
+      expect(game.physics.blocks).not.toContain(crate)
+      expect(game.physics.blockCount).toBe(2)
+      expect(game.physics.checkInvariants()).toEqual([])
+      expect(game.searchlights.lights[0].yaw).toBeCloseTo(LAMP.initialYaw, 5)
+      expect(game.searchlights.isPlayerLit).toBe(false)
+      // Reloading reuses the systems; nothing re-registered behind the loop.
+      expect(host.subscriberCount).toBe(subscribers)
+    })
+  })
+
+  describe('a cleared level', () => {
+    it('cannot be resumed from the menu, so nothing runs and it does not clear twice', () => {
+      game.session.startLevel(makeLevel('goal', [LAMP_OVER_GOAL], GOAL))
+      game.player.spawn(new THREE.Vector3(6, 1.15, -3), 0) // in the goal, under the lamp
+      host.step(1 / 60)
+      expect(game.session.state).toBe('cleared')
+      const health = game.vitals.health // the lit step that cleared the level hurt
+      expect(health).toBeLessThan(game.vitals.maxHealth)
+
+      press('Escape') // cleared → menu
+      press('Escape') // would resume
+      host.step(1 / 60)
+
+      expect(game.session.state).toBe('menu')
+      expect(game.session.elapsedSeconds).toBeCloseTo(1 / 60, 5)
+      expect(game.vitals.health).toBe(health) // no leaked step under the lamp
+    })
+  })
+
+  describe('pausing', () => {
+    it('freezes the frame as it was drawn instead of a step back', () => {
+      key('keydown', 'KeyD') // sideways, clear of the crate
+      host.step(1) // walking speed
+      host.render(0.9) // the frame on screen: 90% of the way to the latest step
+      const drawn = game.player.position.clone()
+      const camera = game.camera.position.clone()
+      expect(drawn).not.toEqual(game.player.simulationPosition) // mid-step
+
+      press('Escape') // playing → menu
+      host.step(1) // a second in the menu: still frames only
+
+      // The camera rides on the blended position, so a player snapped back to
+      // its previous step would drag the backdrop behind the menu with it.
+      expect(game.player.position).toEqual(drawn)
+      expect(game.camera.position).toEqual(camera)
+    })
+
+    it('draws the step that cleared the level from the state that step began in', () => {
+      game.session.startLevel(makeLevel('goal', [], GOAL))
+      game.player.spawn(new THREE.Vector3(4, 1.15, -3), 0) // a short walk to the goal
+      key('keydown', 'KeyD')
+      while (game.player.simulationPosition.x < 4.45) {
+        host.step(1 / 60)
+      }
+      host.render(0.9) // the frame before: 90% of the way to the latest step
+
+      host.step(1 / 60) // this step reaches the goal and pauses the loop
+      expect(game.session.state).toBe('cleared')
+
+      // Nothing of that step is blended into the still behind the dialog.
+      expect(host.fixedAlpha).toBe(0)
+    })
+  })
+
+  it('dispose() tears down every system, releasing what is held', () => {
+    grabCrate()
+
+    game.dispose()
+
+    expect(host.subscriberCount).toBe(0)
+    expect(host.getScene().children).toHaveLength(0)
+    expect(game.physics.blockCount).toBe(0)
+    expect(game.world.currentLevel).toBeNull()
+    expect(crate.state).toBe('resting')
+    expect(document.querySelector('.hud, .level-menu, .debug-panel')).toBeNull()
+  })
+})

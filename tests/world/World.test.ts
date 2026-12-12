@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { eventBus } from '../../src/core/EventSystem'
 import { LEVELS } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
@@ -12,13 +13,34 @@ import { FakeLoopHost } from '../helpers/FakeLoopHost'
 // air ceiling.
 const EXPECTED_VISIBLE_BLOCKS = 17
 const EXPECTED_COLLIDERS = 31
+// The character cylinder standing at a level's spawn, sized as `Player` shapes
+// it.
+const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
 
-function buildWorld() {
+function buildWorld(level?: LevelData) {
   const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics)
+  const world = new World(host.asEngine(), scene, physics, undefined, level)
   return { host, scene, physics, world }
+}
+
+/** The level's sun (or moon): the one directional light. */
+function directionalLightOf(scene: THREE.Scene): THREE.DirectionalLight {
+  const light = scene.children.find(
+    (child): child is THREE.DirectionalLight => child instanceof THREE.DirectionalLight,
+  )
+  expect(light, 'the level should bring a directional light').toBeDefined()
+  return light!
+}
+
+/** Every light that owns a shadow map: the directional light and the searchlights. */
+function shadowCasters(scene: THREE.Scene): (THREE.DirectionalLight | THREE.SpotLight)[] {
+  return scene.children.filter(
+    (child): child is THREE.DirectionalLight | THREE.SpotLight =>
+      (child instanceof THREE.DirectionalLight || child instanceof THREE.SpotLight) &&
+      child.castShadow,
+  )
 }
 
 function instancedMeshes(scene: THREE.Scene): THREE.InstancedMesh[] {
@@ -42,15 +64,13 @@ describe('World', () => {
     expect(spots.every((light) => light.castShadow)).toBe(true)
     // The sun (directional) casts over the whole level: its ortho shadow
     // frustum spans the arena's xz half-diagonal.
-    const directional = lights.find(
-      (light): light is THREE.DirectionalLight => light instanceof THREE.DirectionalLight,
-    )
-    expect(directional!.castShadow).toBe(true)
-    expect(directional!.shadow.camera.right).toBeGreaterThan(25)
-    expect(directional!.shadow.camera.far).toBeGreaterThan(20)
+    const directional = directionalLightOf(scene)
+    expect(directional.castShadow).toBe(true)
+    expect(directional.shadow.camera.right).toBeGreaterThan(25)
+    expect(directional.shadow.camera.far).toBeGreaterThan(20)
     // Same zero-bias rule as the searchlights: no light leak at contacts.
-    expect(directional!.shadow.bias).toBe(0)
-    expect(directional!.shadow.normalBias).toBe(0)
+    expect(directional.shadow.bias).toBe(0)
+    expect(directional.shadow.normalBias).toBe(0)
     expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(1)
     expect(meshes.length).toBeGreaterThan(0)
     // Invisible air walls exist only as colliders: a ray aimed -z from inside
@@ -106,17 +126,57 @@ describe('World', () => {
     }
   })
 
+  it("releases the outgoing level's shadow maps on unload", () => {
+    const { scene, world } = buildWorld()
+    // The renderer allocates a light's shadow map on its first shadow pass. No
+    // WebGL runs here, so stand in for what it would have allocated.
+    const maps = shadowCasters(scene).map((light) => {
+      const map = new THREE.WebGLRenderTarget(2048, 2048)
+      light.shadow.map = map
+      return map
+    })
+    const released = maps.map((map) => vi.spyOn(map, 'dispose'))
+
+    world.load(LEVELS[1]) // a level switch unloads the outgoing level first
+
+    // Regression: the moonlight was only removed from the scene, keeping a
+    // 2048² render target alive through every death restart and level change.
+    expect(maps).toHaveLength(3) // the moonlight and both searchlights
+    for (const dispose of released) {
+      expect(dispose).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('supports the player at the spawn point', () => {
     const { physics } = buildWorld()
     const position = new THREE.Vector3(0, 1.15, 0)
 
     const result = physics.moveCharacter(position, new THREE.Vector3(0, -1, 0), 1 / 60, {
-      radius: 0.5,
-      halfHeight: 1.1,
+      radius: CHARACTER_SHAPE.radius,
+      halfHeight: CHARACTER_SHAPE.halfHeight,
     })
 
     expect(result.grounded).toBe(true)
     expect(position.y).toBeCloseTo(1.15)
+  })
+
+  it('announces world:unloading while the outgoing level is still in the physics world', () => {
+    const { physics, world } = buildWorld()
+    const backdrop = physics.blockCount
+    // What each announcement saw, in order: the level about to leave, intact.
+    const seenAtUnloading: number[] = []
+    const unsubscribe = eventBus.on('world:unloading', () => {
+      seenAtUnloading.push(physics.blockCount)
+    })
+
+    world.load(LEVELS[1]) // a level switch announces the outgoing level first
+    const loaded = physics.blockCount
+    world.unload()
+
+    unsubscribe()
+    expect(loaded).toBeGreaterThan(0)
+    expect(seenAtUnloading).toEqual([backdrop, loaded])
+    expect(physics.blockCount).toBe(0)
   })
 
   it('dispose() empties the scene, unsubscribes, and is safe to repeat', () => {
@@ -178,21 +238,76 @@ describe('World', () => {
 
   it('validates every registered level in LEVELS', () => {
     for (const level of LEVELS) {
-      const scene = new THREE.Scene()
-      const physics = new PhysicsWorld()
-      const host = new FakeLoopHost()
-      const world = new World(host.asEngine(), scene, physics, undefined, level)
+      const { physics, world } = buildWorld(level)
 
       expect(physics.checkInvariants(), level.id).toEqual([])
       const pos = toVector3(level.spawn.position)
       const result = physics.moveCharacter(pos, new THREE.Vector3(0, -1, 0), 1 / 60, {
-        radius: 0.5,
-        halfHeight: 1.1,
+        radius: CHARACTER_SHAPE.radius,
+        halfHeight: CHARACTER_SHAPE.halfHeight,
       })
       expect(result.grounded, `${level.id} spawn should have support`).toBe(true)
       // Lamps stand at their initial yaw right after load: a fresh spawn must
       // open out of every beam, or the level starts as an instant damage tick.
       expect(world.searchlights.isBodyLit(pos), `${level.id} spawn should start unlit`).toBe(false)
+
+      world.dispose()
+    }
+  })
+
+  it('keeps every registered level inside the directional shadow frustum', () => {
+    for (const level of LEVELS) {
+      const { scene, physics, world } = buildWorld(level)
+      const directional = directionalLightOf(scene)
+      scene.updateMatrixWorld(true)
+      // Place the shadow camera and derive its frustum the way the shadow pass
+      // does before culling casters: anything outside is never drawn into the
+      // shadow map, so it casts nothing.
+      directional.shadow.updateMatrices(directional)
+      const frustum = directional.shadow.getFrustum()
+
+      // Regression: the light stood at the raw `directionalPosition` offset,
+      // 13 m from the level's center and so inside the level, and everything
+      // reaching farther than that fell behind the near plane. The whole spawn
+      // end of level 1, character and tutorial wall included, cast no shadow.
+      for (const block of physics.blocks) {
+        if (block.invisible) continue
+        const { min, max } = block.aabb
+        for (const x of [min.x, max.x]) {
+          for (const y of [min.y, max.y]) {
+            for (const z of [min.z, max.z]) {
+              expect(
+                frustum.containsPoint(new THREE.Vector3(x, y, z)),
+                `${level.id}: corner ${x}, ${y}, ${z} of a block`,
+              ).toBe(true)
+            }
+          }
+        }
+      }
+      // The character standing at the spawn, from the soles of its feet to the
+      // top of its head.
+      const spawn = toVector3(level.spawn.position)
+      for (const y of [
+        spawn.y - CHARACTER_SHAPE.halfHeight,
+        spawn.y + CHARACTER_SHAPE.halfHeight,
+      ]) {
+        expect(
+          frustum.containsPoint(new THREE.Vector3(spawn.x, y, spawn.z)),
+          `${level.id}: the character at the spawn`,
+        ).toBe(true)
+      }
+      // Standing back from the level must not turn the light: seen from the
+      // level's center it still sits along `directionalPosition`, shining the
+      // other way.
+      const fromCenterToLight = directional
+        .getWorldPosition(new THREE.Vector3())
+        .sub(directional.target.getWorldPosition(new THREE.Vector3()))
+        .normalize()
+      const named = toVector3(level.environment.directionalPosition).normalize()
+      expect(
+        fromCenterToLight.distanceTo(named),
+        `${level.id}: the light's direction`,
+      ).toBeLessThan(1e-12)
 
       world.dispose()
     }
