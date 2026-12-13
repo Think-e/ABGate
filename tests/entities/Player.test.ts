@@ -22,6 +22,9 @@ const LEDGE = { center: new THREE.Vector3(0, -0.5, 1.5), size: new THREE.Vector3
 
 let host: FakeLoopHost
 let player: Player
+// The player no longer subscribes to the loop itself; its step is driven by
+// the composition root's pipeline, which the tests mirror here.
+let unsubscribePlayerStep: () => void
 
 /** Spawn the player on a world made of the given solids, and let it settle. */
 function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }>): void {
@@ -30,6 +33,7 @@ function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }
     physics.addBlock({ center: solid.center, size: solid.size, fixed: true })
   }
   player = new Player(host.asEngine(), physics)
+  unsubscribePlayerStep = host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
   player.spawn()
   host.step(0.5)
 }
@@ -74,6 +78,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  unsubscribePlayerStep()
   player.dispose()
   input.dispose()
 })
@@ -116,6 +121,21 @@ describe('Player', () => {
     expect(player.simulationYaw).toBeCloseTo(Math.PI / 2, 5)
     expect(player.viewPitch).toBeCloseTo(Math.atan2(3, 6), 5)
     expect(player.velocity.lengthSq()).toBe(0)
+  })
+
+  it('spawn() resets the view even without a yaw', () => {
+    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousemove', { clientX: 120, clientY: 3000 })
+    host.step(1)
+    expect(Math.abs(player.facingYaw)).toBeGreaterThan(0.3)
+    expect(player.viewPitch).toBeGreaterThan(Math.PI / 4)
+
+    mouse('mouseup', { button: MouseButton.Right, clientX: 120 })
+    player.spawn()
+
+    expect(player.facingYaw).toBeCloseTo(0, 5)
+    expect(player.simulationYaw).toBeCloseTo(0, 5)
+    expect(player.viewPitch).toBeCloseTo(Math.atan2(3, 6), 5)
   })
 
   it('walks forward at the move speed without leaving the ground', () => {
@@ -265,12 +285,14 @@ describe('Player', () => {
   })
 
   it('dispose() unsubscribes from the loop and removes its model', () => {
+    // Two subscriptions: the test-registered step and the player's own render sync.
     expect(host.subscriberCount).toBe(2)
 
     player.dispose()
     player.dispose()
 
-    expect(host.subscriberCount).toBe(0)
+    // Only the test's own step registration is left.
+    expect(host.subscriberCount).toBe(1)
     expect(host.getScene().children).toHaveLength(0)
   })
 

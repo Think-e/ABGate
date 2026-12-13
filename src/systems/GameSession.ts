@@ -36,9 +36,10 @@ export interface GamePlayerView {
  * Non-playing states pause the fixed-step simulation and disable game input
  * (except the Esc menu toggle), so menu clicks and keys cannot reach the
  * scene. Starting a level loads it fresh — blocks, searchlights, character,
- * and both pools — and resets the per-run statistics. Death restarts the
- * level the same way but keeps the statistics (`elapsedSeconds`, `deaths`),
- * so they read as totals across attempts. Reaching the goal zone clears the
+ * and both pools — and resets the per-run statistics, announced as
+ * `game:runStarted`. Death restarts the level the same way but keeps the
+ * statistics (`elapsedSeconds`, `deaths`), so they read as totals across
+ * attempts; a respawn is not a new run and only announces `player:spawn`. Reaching the goal zone clears the
  * level; the overlay UI decides what happens next through `restart()`,
  * `openMenu()`, or starting another level.
  *
@@ -60,12 +61,12 @@ export class GameSession {
   // This run reached the goal. Until the next startLevel the character still
   // stands in it, so a resume would clear the level again within a step.
   private clearedThisRun = false
-  // Set by the death handler, consumed by this session's fixed-step callback
-  // (registered last, so the fatal step settles first).
+  // Set by the death handler, consumed by this session's fixed-step callback,
+  // which the fixed-step pipeline (see `createGame`) runs after every damage
+  // source, so the fatal step settles first.
   private pendingDeathRestart = false
   private readonly unsubscribeDied: () => void
   private readonly unsubscribeKeyDown: () => void
-  private readonly unsubscribeFixedUpdate: () => void
   private isDisposed = false
 
   constructor(engine: Engine, world: GameWorldView, player: GamePlayerView, vitals: PlayerVitals) {
@@ -76,9 +77,6 @@ export class GameSession {
 
     this.unsubscribeDied = eventBus.on('player:died', () => this.handleDied())
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => this.handleKeyDown(code))
-    // Registered after every damage source, so a death restarts the level only
-    // once the step that killed the character has fully settled.
-    this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
 
     // Startup sits in the menu over the level createGame preloads as a
     // backdrop; no `game:stateChanged` is emitted for this initial state.
@@ -108,7 +106,10 @@ export class GameSession {
   /**
    * Start `level` from scratch: load it, respawn, refill both pools, and zero
    * the statistics. Works from any state, so it doubles as level switching
-   * and the restart buttons.
+   * and the restart buttons. Ends by announcing `game:runStarted`
+   * unconditionally: a restart from `playing` leaves the flow state unchanged
+   * (`setState` stays silent), so this event is the only "a new run began"
+   * signal for listeners like a future timer/deaths HUD.
    */
   startLevel(level: LevelData): void {
     if (this.isDisposed) return
@@ -119,6 +120,11 @@ export class GameSession {
     this.pendingDeathRestart = false
     this.clearedThisRun = false
     this.setState('playing')
+    eventBus.emit('game:runStarted', {
+      levelId: level.id,
+      elapsedSeconds: this.elapsedSecondsValue,
+      deaths: this.deathsValue,
+    })
   }
 
   /** Restart the loaded level as a fresh run (restart buttons). */
@@ -150,13 +156,12 @@ export class GameSession {
     this.setState('playing')
   }
 
-  /** Unsubscribe from events and the fixed step; the session cannot be reused. */
+  /** Unsubscribe from events; the session cannot be reused. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.unsubscribeDied()
     this.unsubscribeKeyDown()
-    this.unsubscribeFixedUpdate()
     this.isDisposed = true
   }
 
@@ -205,14 +210,20 @@ export class GameSession {
     }
   }
 
-  private fixedUpdate(deltaTime: number): void {
+  /**
+   * Run one fixed step: accumulate time, apply a queued death restart, and
+   * check the goal. Driven by the composition root's fixed-step pipeline (see
+   * `createGame`) as its last entry, so every damage source of the same step
+   * has settled by the time a death restart or a clear runs.
+   */
+  fixedUpdate(deltaTime: number): void {
     if (this.isDisposed || this.stateValue !== 'playing') {
       return
     }
 
     this.elapsedSecondsValue += deltaTime
 
-    // Restart only after the fatal step settled (this callback runs last).
+    // Restart only after the fatal step settled (this step runs last).
     if (this.pendingDeathRestart) {
       this.pendingDeathRestart = false
       const level = this.world.currentLevel

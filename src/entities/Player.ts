@@ -101,7 +101,6 @@ export class Player {
   // Functions that remove this player's input and loop subscriptions.
   private readonly unsubscribeJump: () => void
   private readonly unsubscribeMouseMove: () => void
-  private readonly unsubscribeFixedUpdate: () => void
   private readonly unsubscribeUpdate: () => void
 
   // Set by dispose(); the loop callbacks check it in case one is still queued
@@ -150,17 +149,16 @@ export class Player {
       }
     })
 
-    this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
     this.unsubscribeUpdate = engine.onUpdate(() => this.syncRender())
   }
 
   /**
    * Place the player at `position` (defaulting to the fallback spawn point),
-   * optionally reset its view yaw and pitch, zero velocity, and announce the
-   * position. Call after all systems are wired up, so `player:spawn` listeners
-   * exist.
+   * reset its view to `yaw` (default 0) and the default pitch, zero velocity,
+   * and announce the position. Call after all systems are wired up, so
+   * `player:spawn` listeners exist.
    */
-  spawn(position?: THREE.Vector3, yaw?: number): void {
+  spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
 
     const target = position ?? SPAWN_POSITION
@@ -173,16 +171,14 @@ export class Player {
     this.timeSinceGrounded = 0
     this.jumpBufferTimer = 0
     this.peakFeetY = target.y - CHARACTER_SHAPE.halfHeight
-    if (yaw !== undefined) {
-      const wrapped = wrapAngle(yaw)
-      this.currentYaw = wrapped
-      this.previousYaw = wrapped
-      this.targetYaw = wrapped
-      this.currentPitch = INITIAL_PITCH
-      this.previousPitch = INITIAL_PITCH
-      this.targetPitch = INITIAL_PITCH
-      this.model.rotation.y = wrapped
-    }
+    const wrapped = wrapAngle(yaw)
+    this.currentYaw = wrapped
+    this.previousYaw = wrapped
+    this.targetYaw = wrapped
+    this.currentPitch = INITIAL_PITCH
+    this.previousPitch = INITIAL_PITCH
+    this.targetPitch = INITIAL_PITCH
+    this.model.rotation.y = wrapped
     eventBus.emit('player:spawn', { position: this.model.position.clone() })
   }
 
@@ -192,7 +188,6 @@ export class Player {
 
     this.unsubscribeJump()
     this.unsubscribeMouseMove()
-    this.unsubscribeFixedUpdate()
     this.unsubscribeUpdate()
     this.model.removeFromParent()
     this.model.geometry.dispose()
@@ -253,9 +248,11 @@ export class Player {
 
   /**
    * Run one fixed simulation step: gravity, input-driven horizontal velocity,
-   * jump timers, and collision-resolved movement.
+   * jump timers, and collision-resolved movement. Driven by the composition
+   * root's fixed-step pipeline (see `createGame`), after the block-dynamics
+   * step so the character moves against settled blocks.
    */
-  private fixedUpdate(deltaTime: number): void {
+  fixedUpdate(deltaTime: number): void {
     if (this.isDisposed) return
 
     // Remember the last state so rendering can blend toward the new one below.

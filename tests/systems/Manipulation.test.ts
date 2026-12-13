@@ -41,6 +41,10 @@ beforeEach(() => {
   player = new Player(host.asEngine(), physics)
   player.spawn()
   manipulation = new Manipulation(host.asEngine(), physics, player)
+  // Neither system subscribes to the loop itself; their steps are driven by
+  // the composition root's pipeline, which the tests mirror in its order.
+  host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
+  host.onFixedUpdate((deltaTime) => manipulation.fixedUpdate(deltaTime))
   host.step(0.5)
 
   // Look straight at the target from above the player, pointer centered.
@@ -54,12 +58,19 @@ afterEach(() => {
   manipulation.dispose()
   player.dispose()
   input.dispose()
+  // Tests that disable game input share the singleton with the rest of the file.
+  input.setEnabled(true)
 })
 
-/** Dispatch a left click at the pointer's current position. */
+/**
+ * Dispatch a left click at the pointer's current position, then flush the
+ * fixed step that processes it. The flush runs at dt 0, so it queues no
+ * stretch time, upkeep, or movement of its own.
+ */
 function click(): void {
   mouse('mousedown', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
   mouse('mouseup', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
+  manipulation.fixedUpdate(0)
 }
 
 /** Send one wheel notch; negative deltaY is the scroll-up direction. */
@@ -109,6 +120,20 @@ describe('Manipulation', () => {
     click()
     expect(manipulation.selectedBlock).toBeNull()
     // Released over support: resting again.
+    expect(target.state).toBe('resting')
+  })
+
+  it('does not queue a click from the release burst of a pause', () => {
+    // Disabling input (as a pause does) releases everything held; the
+    // synthetic mouseUp of that cleanup announces a release, not a click, so
+    // nothing may be picked on the step after the resume.
+    mouse('mousedown', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
+    input.setEnabled(false)
+    input.setEnabled(true)
+
+    manipulation.fixedUpdate(0)
+
+    expect(manipulation.selectedBlock).toBeNull()
     expect(target.state).toBe('resting')
   })
 
@@ -693,7 +718,9 @@ describe('Manipulation', () => {
     const subscribers = host.subscriberCount
     manipulation.dispose()
 
-    expect(host.subscriberCount).toBe(subscribers - 2)
+    // The only loop subscription left is the per-frame highlight update; the
+    // fixed step is driven by the composition root's pipeline.
+    expect(host.subscriberCount).toBe(subscribers - 1)
   })
 
   describe('with a mana pool', () => {

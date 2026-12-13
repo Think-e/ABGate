@@ -40,9 +40,10 @@ export interface Game {
   readonly vitals: PlayerVitals
   readonly session: GameSession
   /**
-   * Tear the game down in the reverse of its construction order, so every
-   * system lets go of its blocks while its level is still loaded. The engine
-   * itself is left running.
+   * Tear the game down: the fixed-step pipeline stops first, then the systems
+   * go in the reverse of their construction order, so every system lets go of
+   * its blocks while its level is still loaded. The engine itself is left
+   * running.
    */
   dispose(): void
 }
@@ -53,9 +54,9 @@ export interface Game {
  *
  * This is the only place systems are wired together, so the entry point
  * (`main.ts`) and the integration tests run the very same code; tests pass a
- * loop stand-in in place of the engine. `Engine` calls its subscribers in
- * registration order, which makes the order of the statements below (and the
- * comments saying what must register after what) part of the game's behavior.
+ * loop stand-in in place of the engine. The fixed-step pipeline near the end
+ * of this function pins the steps' execution order in one array, instead of
+ * leaving it to subscription order across the systems' constructors.
  */
 export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEVEL): Game {
   // Settle-frame damage rules in effect for the loaded level: the config
@@ -66,17 +67,6 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
   const vitals = new PlayerVitals()
 
   const physics = new PhysicsWorld()
-  // Block dynamics run before everything else in a fixed step, so character
-  // movement and manipulation see settled blocks. Blocks landing on the
-  // character's head come back as impacts and turn into damage by speed.
-  const unsubscribeStep = engine.onFixedUpdate((deltaTime) => {
-    const { headImpacts } = physics.step(deltaTime)
-    for (const { impactSpeed } of headImpacts) {
-      if (impactSpeed >= activeDamage.headImpactMinSpeed) {
-        vitals.damage(impactSpeed * activeDamage.headImpactDamagePerSpeed, 'headImpact')
-      }
-    }
-  })
 
   const camera = engine.getCamera()
 
@@ -94,12 +84,7 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
   )
   const player = new Player(engine, physics)
   const thirdPersonCamera = new ThirdPersonCamera(engine, camera, player, physics)
-  // Registered after the player, so stretching validates against the latest position.
   const manipulation = new Manipulation(engine, physics, player, vitals)
-  // Registered after manipulation, so beams test the latest player and block poses.
-  const unsubscribeSearchlights = engine.onFixedUpdate((deltaTime) => {
-    searchlights.tick(deltaTime, player.simulationPosition)
-  })
   const hud = new Hud(engine, vitals, manipulation)
   const debugPanel = new DebugPanel(engine, player, camera)
 
@@ -131,23 +116,55 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
     }
   })
 
-  // Mana regrows after the last spend's delay; runs after manipulation so a
-  // step's spends restart the delay before regeneration is evaluated.
-  const unsubscribeVitals = engine.onFixedUpdate((deltaTime) => vitals.tick(deltaTime))
-  // Falling below the level's death line drains health at once; safe to run
-  // every step because a dead character takes no further damage.
-  const unsubscribeDeathLine = engine.onFixedUpdate(() => {
-    const level = world.currentLevel
-    if (level && player.simulationPosition.y - CHARACTER_HALF_HEIGHT <= level.fallDeathY) {
-      vitals.depleteHealth('fall')
-    }
-  })
-
-  // Flow state machine, registered after every settlement callback above so a
-  // death restarts the level only once the killing step has fully settled. It
-  // starts paused in the level menu, with this default level as the backdrop.
+  // Flow state machine. It starts paused in the level menu, with this default
+  // level as the backdrop.
   const session = new GameSession(engine, world, player, vitals)
   const levelMenu = new LevelMenu(session)
+
+  // The fixed-step pipeline, in execution order: one engine subscription over
+  // an ordered array, so the order the game's behavior depends on is written
+  // here rather than resting on subscription order across the constructors
+  // above. (Engine error isolation covers the pipeline as a whole — a step
+  // that throws logs and skips the rest of this step's entries.) The steps:
+  // 1. block dynamics settle first, so every later step reads settled poses;
+  //    blocks landing on the character's head come back as impacts and turn
+  //    into damage by speed;
+  // 2. the character moves against the settled blocks (landing damage is
+  //    reported, and charged, inside this step);
+  // 3. manipulation stretches and moves blocks against the latest position;
+  // 4. searchlight beams test the latest player and block poses;
+  // 5. mana regrows after the step's spends, so a spend restarts the delay
+  //    before regeneration is evaluated;
+  // 6. falling below the level's death line drains health at once; safe to run
+  //    every step because a dead character takes no further damage;
+  // 7. the session runs after every settlement callback above, so a death
+  //    restarts the level only once the killing step has fully settled.
+  const fixedSteps: ((deltaTime: number) => void)[] = [
+    (deltaTime) => {
+      const { headImpacts } = physics.step(deltaTime)
+      for (const { impactSpeed } of headImpacts) {
+        if (impactSpeed >= activeDamage.headImpactMinSpeed) {
+          vitals.damage(impactSpeed * activeDamage.headImpactDamagePerSpeed, 'headImpact')
+        }
+      }
+    },
+    (deltaTime) => player.fixedUpdate(deltaTime),
+    (deltaTime) => manipulation.fixedUpdate(deltaTime),
+    (deltaTime) => searchlights.tick(deltaTime, player.simulationPosition),
+    (deltaTime) => vitals.tick(deltaTime),
+    () => {
+      const level = world.currentLevel
+      if (level && player.simulationPosition.y - CHARACTER_HALF_HEIGHT <= level.fallDeathY) {
+        vitals.depleteHealth('fall')
+      }
+    },
+    (deltaTime) => session.fixedUpdate(deltaTime),
+  ]
+  const unsubscribeStep = engine.onFixedUpdate((deltaTime) => {
+    for (const step of fixedSteps) {
+      step(deltaTime)
+    }
+  })
 
   player.spawn(toVector3(initialLevel.spawn.position), initialLevel.spawn.yaw)
 
@@ -162,20 +179,20 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
     vitals,
     session,
     dispose() {
+      // Stop the whole pipeline first, so nothing simulates while the systems
+      // unwind; a hold still releases inside the loaded level, through the
+      // `world:unloading` announce in World.dispose() below.
+      unsubscribeStep()
       levelMenu.dispose()
       session.dispose()
       unsubscribeWorldLoaded()
-      unsubscribeDeathLine()
-      unsubscribeVitals()
       unsubscribeLanded()
       debugPanel.dispose()
       hud.dispose()
-      unsubscribeSearchlights()
       manipulation.dispose()
       thirdPersonCamera.dispose()
       player.dispose()
       world.dispose()
-      unsubscribeStep()
     },
   }
 }

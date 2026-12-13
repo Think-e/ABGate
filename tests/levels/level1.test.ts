@@ -1,21 +1,19 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+import { manipulationConfig } from '../../src/config/manipulation'
 import { LEVEL1_LEVEL } from '../../src/levels'
 import type { Block } from '../../src/systems/Physics'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
-// Key numbers mirrored from level1.ts, so these tests document the design
-// intent: the trench must beat every jump, the plank must never bridge it
-// unstretched, and the tutorial wall must demand the stacked crates.
-const TRENCH_SOUTH_EDGE = -32
-const TRENCH_NORTH_EDGE = -38
-const TUTORIAL_WALL_TOP = 2.25
-// Measured player figures (design.md 实测结论): a full-speed flat jump
-// crosses ~3.3 m and a jump off the 1 m plank top down to level ground
-// ~4.4 m; the cylinder's support tolerance effectively adds ~0.5 m. A jump
-// peaks ~1.09 m above the feet.
+// The trench band and the tutorial wall are read off LEVEL1_LEVEL itself, so
+// a layout change cannot slip past these tests: the trench must beat every
+// jump, the plank must never bridge it unstretched, and the tutorial wall
+// must demand the stacked crates. The player figures are measured values
+// (design.md 实测结论): a full-speed flat jump crosses ~3.3 m and a jump off
+// the 1 m plank top down to level ground ~4.4 m; the cylinder's support
+// tolerance effectively adds ~0.5 m. A jump peaks ~1.09 m above the feet.
 const BANK_JUMP_REACH = 3.3 + 0.5
 const PERCH_JUMP_REACH = 4.4 + 0.5
 const JUMP_HEIGHT = 1.09
@@ -37,15 +35,39 @@ function findPlank(physics: PhysicsWorld): Block {
   return plank!
 }
 
+/** The two fixed slabs whose top sits at ground level frame the trench band. */
+function trenchBand(): { southEdge: number; northEdge: number } {
+  const slabs = LEVEL1_LEVEL.blocks
+    .filter((block) => !block.movable && block.center[1] + block.size[1] / 2 === 0)
+    .sort((a, b) => b.center[2] - a.center[2])
+  expect(slabs, 'two ground slabs with their top at y = 0 should frame the trench').toHaveLength(2)
+  return {
+    southEdge: slabs[0].center[2] - slabs[0].size[2] / 2,
+    northEdge: slabs[1].center[2] + slabs[1].size[2] / 2,
+  }
+}
+
+/** The tutorial wall: the fixed block spanning the full playable width above ground. */
+function tutorialWallTop(): number {
+  const bounds = LEVEL1_LEVEL.bounds!
+  const width = bounds.maxX - bounds.minX
+  const wall = LEVEL1_LEVEL.blocks.find(
+    (block) => !block.movable && block.size[0] === width && block.center[1] + block.size[1] / 2 > 0,
+  )
+  expect(wall, 'the full-width tutorial wall should exist above the ground').toBeDefined()
+  return wall!.center[1] + wall!.size[1] / 2
+}
+
 describe('level1 layout invariants', () => {
   it('is too wide for any jump from the bank or the parked plank', () => {
     const { physics } = buildLevel()
 
     // Nothing walkable crosses the trench band at any x: the only geometry
     // there is the pit floor, below the death line.
+    const { southEdge, northEdge } = trenchBand()
     const down = new THREE.Vector3(0, -1, 0)
     for (const x of [-12.4, -6, 0, 6, 12.4]) {
-      const hit = physics.raycast(new THREE.Vector3(x, 10, -35), down, 30)
+      const hit = physics.raycast(new THREE.Vector3(x, 10, (southEdge + northEdge) / 2), down, 30)
       expect(hit, `pit floor should exist at x = ${x}`).not.toBeNull()
       expect(hit!.block.position.y + hit!.block.halfExtents.y, `x = ${x}`).toBeLessThanOrEqual(
         LEVEL1_LEVEL.fallDeathY,
@@ -56,11 +78,9 @@ describe('level1 layout invariants', () => {
     // north of the far bank edge — so both jumps drop into the abyss.
     const plank = findPlank(physics)
     const plankNorthEnd = plank.position.z - plank.halfExtents.z
-    expect(BANK_JUMP_REACH + TRENCH_SOUTH_EDGE, 'bank edge jump falls in').toBeGreaterThan(
-      TRENCH_NORTH_EDGE,
-    )
+    expect(BANK_JUMP_REACH + southEdge, 'bank edge jump falls in').toBeGreaterThan(northEdge)
     expect(plankNorthEnd - PERCH_JUMP_REACH, 'perch jump from the plank falls in').toBeGreaterThan(
-      TRENCH_NORTH_EDGE,
+      northEdge,
     )
   })
 
@@ -88,12 +108,12 @@ describe('level1 layout invariants', () => {
     const plank = findPlank(physics)
     expect(physics.hold(plank)).toBe(true)
 
-    // What the wheel produces: seven z notches stretch the plank 5 -> 6.75 m
-    // (each notch adds 0.25 m to the full length), then a push out over the
-    // gap. Both ends gain a real overlap with a bank, so the release settles
-    // into a resting bridge flush with the bank tops.
+    // What the wheel produces: seven z notches, each adding one stretchNotch
+    // (0.25 m) to the half-extent — 5 m -> 8.5 m end to end — then a push out
+    // over the gap. Both ends gain a real overlap with a bank, so the release
+    // settles into a resting bridge flush with the bank tops.
     const halfExtents = plank.halfExtents.clone()
-    halfExtents.z += 7 * 0.125
+    halfExtents.z += 7 * manipulationConfig.stretchNotch
     physics.setPose(plank, new THREE.Vector3(0, 0.5, -34.75), halfExtents, plank.yaw)
     physics.release(plank)
     physics.step(1 / 60)
@@ -127,10 +147,12 @@ describe('level1 layout invariants', () => {
   })
 
   it('needs the stacked crates to clear the tutorial wall', () => {
-    // Any climbable pedestal tops out near the jump height, and one crate
-    // underfoot peaks at ~2.09: no single-crate pose clears the 2.25 wall.
-    // The stacked pair peaks at ~3.09 and clears it with margin.
-    expect(1 + JUMP_HEIGHT).toBeLessThan(TUTORIAL_WALL_TOP)
-    expect(2 + JUMP_HEIGHT).toBeGreaterThan(TUTORIAL_WALL_TOP + 0.5)
+    // The wall's top comes from the level data. Any climbable pedestal tops
+    // out near the jump height, and one crate underfoot peaks at ~2.09: no
+    // single-crate pose clears the wall. The stacked pair peaks at ~3.09 and
+    // clears it with margin.
+    const wallTop = tutorialWallTop()
+    expect(1 + JUMP_HEIGHT).toBeLessThan(wallTop)
+    expect(2 + JUMP_HEIGHT).toBeGreaterThan(wallTop + 0.5)
   })
 })

@@ -78,6 +78,9 @@ beforeEach(() => {
   player = new StubPlayer()
   vitals = new PlayerVitals()
   session = new GameSession(host.asEngine(), world, player, vitals)
+  // The session no longer subscribes to the loop itself; its step is driven
+  // by the composition root's pipeline, which the tests mirror here.
+  host.onFixedUpdate((deltaTime) => session.fixedUpdate(deltaTime))
 })
 
 afterEach(() => {
@@ -123,6 +126,37 @@ describe('GameSession', () => {
       expect(transitions).toEqual([{ state: 'playing', previous: 'menu' }])
     })
 
+    it('announces the fresh run with the level id and zeroed statistics', () => {
+      const runs: GameEvents['game:runStarted'][] = []
+      on('game:runStarted', (payload) => runs.push({ ...payload }))
+
+      session.startLevel(LEVEL_A)
+
+      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }])
+    })
+
+    it('announces the fresh run even when the flow state does not change', () => {
+      // Review R14: restarting while already playing produces no
+      // `game:stateChanged` (playing → playing is dropped by setState); the
+      // run signal must fire regardless, so a timer/deaths HUD can reset.
+      const transitions: GameEvents['game:stateChanged'][] = []
+      const runs: GameEvents['game:runStarted'][] = []
+      on('game:stateChanged', (payload) => transitions.push({ ...payload }))
+      on('game:runStarted', (payload) => runs.push({ ...payload }))
+
+      session.startLevel(LEVEL_A)
+      host.step(1)
+      vitals.damage(100, 'fall')
+      host.step(1 / 60)
+      session.startLevel(LEVEL_A) // the restart button while playing
+
+      expect(transitions).toEqual([{ state: 'playing', previous: 'menu' }]) // the restart adds none
+      expect(runs).toEqual([
+        { levelId: 'a', elapsedSeconds: 0, deaths: 0 },
+        { levelId: 'a', elapsedSeconds: 0, deaths: 0 },
+      ])
+    })
+
     it('switches levels from any state and zeroes the statistics', () => {
       session.startLevel(LEVEL_A)
       host.step(1)
@@ -159,8 +193,9 @@ describe('GameSession', () => {
 
       vitals.damage(100, 'fall')
       expect(session.deaths).toBe(1)
-      // The reload is deferred to the session's fixed callback (registered
-      // last), so the fatal step settles before the world tears down.
+      // The reload is deferred to the session's fixed step — the pipeline's
+      // last (see createGame) — so the fatal step settles before the world
+      // tears down.
       expect(world.loaded).toHaveLength(1)
 
       host.step(1 / 60)
@@ -184,6 +219,20 @@ describe('GameSession', () => {
       host.step(1 / 60)
 
       expect(session.deaths).toBe(2)
+    })
+
+    it('does not announce a fresh run on the death respawn', () => {
+      // A respawn keeps the statistics, so it is not a new run; its reload
+      // announces through the world events and `player:spawn` instead.
+      const runs: GameEvents['game:runStarted'][] = []
+      on('game:runStarted', (payload) => runs.push({ ...payload }))
+
+      session.startLevel(LEVEL_A)
+      vitals.damage(100, 'fall')
+      host.step(1 / 60)
+
+      expect(world.loaded).toHaveLength(2) // the respawn did reload
+      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }]) // the start only
     })
 
     it('ignores deaths while not playing', () => {
@@ -337,6 +386,17 @@ describe('GameSession', () => {
       session.resume()
 
       expect(session.state).toBe('playing')
+    })
+
+    it('resume() continues the same run without announcing a fresh one', () => {
+      const runs: GameEvents['game:runStarted'][] = []
+      on('game:runStarted', (payload) => runs.push({ ...payload }))
+
+      session.startLevel(LEVEL_A)
+      session.openMenu()
+      session.resume()
+
+      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }])
     })
 
     it('openMenu() from cleared pauses over the finished level', () => {

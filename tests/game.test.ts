@@ -124,6 +124,9 @@ function clickOn(point: THREE.Vector3): void {
   mouse('mousemove', { clientX, clientY })
   mouse('mousedown', { button: MouseButton.Left, clientX, clientY })
   mouse('mouseup', { button: MouseButton.Left, clientX, clientY })
+  // The click is picked inside the fixed step; flush it at dt 0, so it costs
+  // no time, upkeep, or lamp sweep of its own.
+  game.manipulation.fixedUpdate(0)
 }
 
 /** Grab the crate through a real click and check the hold took. */

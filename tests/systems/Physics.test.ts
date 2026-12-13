@@ -2,7 +2,12 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import type { Block } from '../../src/systems/Blocks'
-import { PhysicsWorld, type CharacterShape, type HeadImpact } from '../../src/systems/Physics'
+import {
+  PhysicsWorld,
+  type CharacterShape,
+  type HeadImpact,
+  type StepResult,
+} from '../../src/systems/Physics'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mulberry32 } from '../helpers/random'
@@ -765,6 +770,26 @@ describe('PhysicsWorld', () => {
 
       expect(physics.step(DT).headImpacts).toEqual([])
       expect(physics.step(DT).headImpacts).toEqual([])
+    })
+
+    it('keeps its returned events intact when another world steps afterwards', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      move(vec(0, 1.15, 0), vec(0, 0, 0))
+      const block = addMovable(physics, 0, 4, 0, 1, 1, 1)
+      let landed: StepResult | null = null
+      for (let i = 0; i < 240 && landed === null; i++) {
+        const result = physics.step(DT)
+        if (result.headImpacts.length > 0) {
+          landed = result
+        }
+      }
+
+      // A second world stepping must not clear the first world's result: the
+      // events used to live in one module-level buffer shared by every world.
+      expect(new PhysicsWorld().step(DT).headImpacts).toEqual([])
+      expect(landed!.headImpacts).toHaveLength(1)
+      expect(landed!.headImpacts[0].block).toBe(block)
     })
   })
 

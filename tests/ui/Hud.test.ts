@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACTIONS, type ActionName } from '../../src/core/InputManager'
+import type { Manipulation } from '../../src/systems/Manipulation'
 import { PlayerVitals } from '../../src/systems/PlayerVitals'
 import { Hud } from '../../src/ui/Hud'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -97,10 +99,36 @@ describe('Hud', () => {
     expect(axis?.classList.contains('hud__axis--visible')).toBe(false)
   })
 
-  it('shows the key hints as plain text', () => {
-    const hints = container.querySelector<HTMLDivElement>('.hud__hints')
-    expect(hints?.textContent).toContain('左键')
-    expect(hints?.textContent).toContain('Space')
+  it('builds the key hints from the ACTIONS binding table', () => {
+    const hints = container.querySelector<HTMLDivElement>('.hud__hints')?.textContent ?? ''
+    // Labels read back out of ACTIONS: rebinding an action changes the hint.
+    const letter = (action: ActionName) => ACTIONS[action][0].slice(3) // 'KeyX' -> 'X'
+    expect(hints).toContain(`${letter('cycleStretchAxis')} 切换轴`)
+    expect(hints).toContain(`${letter('rotateBlockLeft')} / ${letter('rotateBlockRight')} 旋转`)
+    expect(hints).toContain(`${letter('raiseBlock')} / ${letter('lowerBlock')} 升降`)
+    expect(hints).toContain(
+      letter('moveForward') +
+        letter('moveLeft') +
+        letter('moveBackward') +
+        letter('moveRight') +
+        ' 移动',
+    )
+    expect(hints).toContain(`${ACTIONS.jump[0]} 跳跃`)
+    // The arrow glyphs are display-only labels, asserted as-is.
+    expect(hints).toContain('↑↓←→ 移动')
+  })
+
+  it('names the bound stretch-axis key in the axis hint', () => {
+    // Hud only reads selectedBlock and axis; a structural stub keeps this
+    // display-only instead of wiring a real Manipulation.
+    const manipulation = { selectedBlock: {}, axis: 'x' } as unknown as Manipulation
+    hud.dispose()
+    hud = new Hud(host.asEngine(), vitals, manipulation, container)
+    host.render()
+
+    const axis = container.querySelector<HTMLDivElement>('.hud__axis')!
+    expect(axis.classList.contains('hud__axis--visible')).toBe(true)
+    expect(axis.textContent).toContain(`${ACTIONS.cycleStretchAxis[0].slice(3)} 键切换`)
   })
 
   it('stops updating and removes itself on dispose()', () => {

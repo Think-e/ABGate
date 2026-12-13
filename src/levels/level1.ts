@@ -24,7 +24,8 @@ const TUTORIAL_WALL_TOP = 2.25
 // Act 3, abyss bridge (trench z -32 .. -38): the trench cuts the full width
 // and is 6 m across, past the 4.4 m perch jump even with support tolerance,
 // so no jump crosses it. The plank is 5 m long, a meter short of both banks:
-// at least one meter of z-stretch (4 wheel notches) is mandatory, after
+// at least one meter of z-stretch (2 wheel notches — one notch adds 0.25 m to
+// the half-extent, 0.5 m to the length) is mandatory, after
 // moving it out over the gap (stretching in place cannot work — half-extents
 // cap at 6 m, so a fully stretched plank centered at the bank edge still
 // misses the far bank). The pit floor is real but sits below `fallDeathY`,

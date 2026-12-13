@@ -62,7 +62,8 @@ export interface HeadImpact {
   impactSpeed: number
 }
 
-/** The dynamic events one `step()` produced; reuse the arrays until the next call. */
+/** The dynamic events one `step()` produced; the array is reused until the
+ * same world's next `step()` call. */
 export interface StepResult {
   /** Blocks that landed on the character's head this step, for damage. */
   readonly headImpacts: readonly HeadImpact[]
@@ -72,8 +73,6 @@ export interface StepResult {
 const scratchBox = new THREE.Box3()
 const scratchClosest = new THREE.Vector2()
 const scratchCellKeys: number[] = []
-// Head landings of the latest step; valid until the next step() call.
-const stepHeadImpacts: HeadImpact[] = []
 
 /**
  * Block collision world: yaw-rotated cuboids ("blocks") indexed in a sparse
@@ -106,6 +105,10 @@ export class PhysicsWorld {
   private characterPosition: THREE.Vector3 | null = null
   private characterShape: CharacterShape | null = null
   private readonly noLandingWarned = new WeakSet<Block>()
+  // Head landings of this world's latest step; valid until this world's next
+  // step() call. Per-instance, so two worlds' results cannot overwrite each
+  // other through a shared buffer.
+  private readonly stepHeadImpacts: HeadImpact[] = []
 
   /** Number of blocks in the world. */
   get blockCount(): number {
@@ -602,11 +605,11 @@ export class PhysicsWorld {
    * highest support below (a resting or held block's top, or the character's
    * head). Call before character movement, so manipulations see settled
    * blocks.
-   * @returns This step's dynamic events; the arrays are reused, so consume
-   *   them before the next step.
+   * @returns This step's dynamic events; the array is reused per world, so
+   *   consume it before this world's next step.
    */
   step(deltaTime: number): StepResult {
-    stepHeadImpacts.length = 0
+    this.stepHeadImpacts.length = 0
 
     if (this.characterSupported.size > 0) {
       const dropped: Block[] = []
@@ -622,7 +625,7 @@ export class PhysicsWorld {
     }
 
     if (this.falling.size === 0) {
-      return { headImpacts: stepHeadImpacts }
+      return { headImpacts: this.stepHeadImpacts }
     }
 
     const landed: Array<{ block: Block; onCharacter: boolean }> = []
@@ -668,7 +671,7 @@ export class PhysicsWorld {
         const onCharacter = this.characterSupports(block)
         landed.push({ block, onCharacter })
         if (onCharacter) {
-          stepHeadImpacts.push({ block, impactSpeed })
+          this.stepHeadImpacts.push({ block, impactSpeed })
         }
       }
     }
@@ -683,7 +686,7 @@ export class PhysicsWorld {
       this.refreshSupport(block)
     }
 
-    return { headImpacts: stepHeadImpacts }
+    return { headImpacts: this.stepHeadImpacts }
   }
 
   /**

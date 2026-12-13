@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { uiConfig } from '../config/ui'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
+import { ACTIONS, type ActionName } from '../core/InputManager'
 import type { Manipulation, StretchAxis } from '../systems/Manipulation'
 import type { PlayerVitals } from '../systems/PlayerVitals'
 
@@ -10,11 +11,42 @@ const HURT_FLASH_MS = uiConfig.hurtFlashMs
 // Uppercase letter shown for each stretch axis.
 const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
 
-// Right-hand key reference, one line per group; static for the whole session.
+// Glyphs for the block-movement keys; other non-letter keys show their
+// KeyboardEvent.code as-is (Space, F3).
+const ARROW_LABELS: Record<string, string> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+}
+
+/** Display label for one key binding: letter keys show the letter, arrows the glyph. */
+function keyLabel(code: string): string {
+  if (/^Key[A-Z]$/.test(code)) {
+    return code.slice(3)
+  }
+  return ARROW_LABELS[code] ?? code
+}
+
+/** Every key bound to an action, joined for display ('Q / E', 'Space'). */
+function keysOf(action: ActionName): string {
+  return ACTIONS[action].map(keyLabel).join(' / ')
+}
+
+/** The actions' labels back to back, for keys that read as one group ('WASD', '↑↓←→'). */
+function keysOfAll(...actions: ActionName[]): string {
+  return actions.map(keysOf).join('')
+}
+
+// Right-hand key reference, one line per group; the key names are read from
+// the ACTIONS binding table, so rebinding an action updates the hints.
 const KEY_HINTS = [
-  '左键 选中 · 滚轮 拉伸 · X 切换轴',
-  'Q / E 旋转 · 方向键 移动 · R / C 升降',
-  'WASD 移动 · Space 跳跃 · 右键拖拽 视角',
+  `左键 选中 · 滚轮 拉伸 · ${keysOf('cycleStretchAxis')} 切换轴`,
+  `${keysOf('rotateBlockLeft')} / ${keysOf('rotateBlockRight')} 旋转 · ` +
+    `${keysOfAll('moveBlockForward', 'moveBlockBackward', 'moveBlockLeft', 'moveBlockRight')} 移动 · ` +
+    `${keysOf('raiseBlock')} / ${keysOf('lowerBlock')} 升降`,
+  `${keysOfAll('moveForward', 'moveLeft', 'moveBackward', 'moveRight')} 移动 · ` +
+    `${keysOf('jump')} 跳跃 · 右键拖拽 视角`,
 ].join('\n')
 
 /** Update a DOM text node only when its string has changed. */
@@ -124,7 +156,10 @@ export class Hud {
     const selected = this.manipulation?.selectedBlock ?? null
     this.axisHint.classList.toggle('hud__axis--visible', selected !== null)
     if (selected) {
-      setText(this.axisHint, `拉伸轴 ${AXIS_LABELS[this.manipulation!.axis]}（X 键切换）`)
+      setText(
+        this.axisHint,
+        `拉伸轴 ${AXIS_LABELS[this.manipulation!.axis]}（${keysOf('cycleStretchAxis')} 键切换）`,
+      )
     }
   }
 

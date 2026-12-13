@@ -115,6 +115,8 @@ export class Manipulation {
   private stretchAxis: StretchAxis = 'x'
   // Stretch requested by wheel notches since the last fixed step, in meters.
   private pendingStretch = 0
+  // A left click arrived since the last fixed step; the step picks with it.
+  private pendingClick = false
   private isDisposed = false
 
   // Functions that remove this system's input and loop subscriptions.
@@ -122,12 +124,12 @@ export class Manipulation {
   private readonly unsubscribeWheel: () => void
   private readonly unsubscribeKeyDown: () => void
   private readonly unsubscribeWorldUnloading: () => void
-  private readonly unsubscribeFixedUpdate: () => void
   private readonly unsubscribeUpdate: () => void
 
   /**
    * Create the manipulation system and its highlight wireframe in the scene.
-   * Register after `Player`, so the fixed step sees the character's latest position.
+   * Drive `fixedUpdate` after `Player`'s in the composition root's fixed-step
+   * pipeline (see `createGame`), so the step sees the character's latest position.
    * @param engine The engine providing the scene, camera, loops, and blend fraction.
    * @param physics The collision world whose blocks are operated.
    * @param player The player, for the interaction range and stretch-axis orientation.
@@ -156,10 +158,15 @@ export class Manipulation {
     this.highlight.visible = false
     engine.getScene().add(this.highlight)
 
+    // Like the wheel notches, a click is only queued here: it is picked, and
+    // physics changes hold, inside the fixed step. A releaseAll burst (input
+    // disabled by a pause or the menu) announces a cleanup, not a click, so it
+    // does not bank a phantom selection for the resume step.
     this.unsubscribeMouseUp = eventBus.on('input:mouseUp', ({ button }) => {
       if (button !== MouseButton.Left) return
+      if (!input.enabled) return
 
-      this.handleClick()
+      this.pendingClick = true
     })
 
     this.unsubscribeWheel = eventBus.on('input:wheel', ({ deltaY }) => {
@@ -175,7 +182,6 @@ export class Manipulation {
       }
     })
 
-    this.unsubscribeFixedUpdate = engine.onFixedUpdate((deltaTime) => this.fixedUpdate(deltaTime))
     this.unsubscribeUpdate = engine.onUpdate(() => this.update())
 
     // The world announces its teardown while its blocks are still in the
@@ -208,7 +214,6 @@ export class Manipulation {
     this.unsubscribeWheel()
     this.unsubscribeKeyDown()
     this.unsubscribeWorldUnloading()
-    this.unsubscribeFixedUpdate()
     this.unsubscribeUpdate()
     this.highlight.removeFromParent()
     this.highlight.geometry.dispose()
@@ -234,7 +239,7 @@ export class Manipulation {
   /** Select or deselect the block under the pointer, keeping only operable ones. */
   private handleClick(): void {
     const picked = this.pickBlock()
-    if (picked && this.isOperable(picked)) {
+    if (picked && this.isOperable(picked, this.player.simulationPosition)) {
       if (this.selected !== picked) {
         // A drained pool cannot take a new hold: the click changes nothing.
         if (this.mana !== undefined && this.mana.mana <= 0) {
@@ -264,9 +269,22 @@ export class Manipulation {
     }
   }
 
-  /** Run one fixed step: revalidate the selection, then stretch, rotate, and move. */
-  private fixedUpdate(deltaTime: number): void {
+  /**
+   * Run one fixed step: process a queued click, revalidate the selection, then
+   * stretch, rotate, and move. Driven by the composition root's fixed-step
+   * pipeline (see `createGame`) after `Player`'s step, so reach and direction
+   * read the character's latest simulation state.
+   */
+  fixedUpdate(deltaTime: number): void {
     if (this.isDisposed) return
+
+    // Pick with the queued click before anything else, so the newest user
+    // intent decides what the rest of the step acts on. Holds and releases
+    // change physics here, inside a step, like every other manipulation.
+    if (this.pendingClick) {
+      this.pendingClick = false
+      this.handleClick()
+    }
 
     // A held block stays held; only a state lost outside this system (which
     // should not happen) drops the selection.
@@ -594,7 +612,9 @@ export class Manipulation {
     if (this.selected) {
       this.highlightMaterial.color.setHex(COLOR_SELECTED)
     } else {
-      this.highlightMaterial.color.setHex(this.isOperable(target) ? COLOR_OPERABLE : COLOR_BLOCKED)
+      this.highlightMaterial.color.setHex(
+        this.isOperable(target, this.player.position) ? COLOR_OPERABLE : COLOR_BLOCKED,
+      )
     }
     this.highlight.visible = true
     // Follow the interpolated render pose, matching the block meshes.
@@ -630,23 +650,16 @@ export class Manipulation {
     return hit?.block ?? null
   }
 
-  /** Whether the block can be picked up: free and within the interaction range. */
-  private isOperable(block: Block): boolean {
-    return this.physics.isFree(block) && this.withinReach(block)
-  }
-
-  /** Whether the block sits within the interaction range of the character. */
-  private withinReach(block: Block): boolean {
-    return this.withinReachShape(block, block.position, block.halfExtents)
-  }
-
-  /** Same range check for a hypothetical pose, used by selection. */
-  private withinReachShape(
-    shape: BlockShape,
-    position: THREE.Vector3,
-    halfExtents: THREE.Vector3,
-  ): boolean {
-    return this.reachDistance(shape, position, halfExtents, this.player.position) <= REACH_DISTANCE
+  /**
+   * Whether the block can be picked up: free and within the interaction range
+   * of `playerPosition`. Hover measures from the render blend (what the
+   * pointer sees), selection from the simulation state (the fixed step).
+   */
+  private isOperable(block: Block, playerPosition: THREE.Vector3): boolean {
+    return (
+      this.physics.isFree(block) &&
+      this.reachDistance(block, block.position, block.halfExtents, playerPosition) <= REACH_DISTANCE
+    )
   }
 
   /**
@@ -656,7 +669,8 @@ export class Manipulation {
    * measured against the given pose — measuring the block's current footprint
    * instead would make every candidate look identical to the status quo.
    * @param playerPosition Which player state to measure from: the fixed step
-   *   passes the simulation position, hover and click the render blend.
+   *   (selection and the hold range) passes the simulation position, hover the
+   *   render blend.
    */
   private reachDistance(
     shape: BlockShape,
@@ -683,8 +697,9 @@ export class Manipulation {
    * looks.
    */
   private defaultStretchAxis(block: Block): StretchAxis {
-    const dx = block.position.x - this.player.position.x
-    const dz = block.position.z - this.player.position.z
+    // The simulation position: selection runs inside the fixed step.
+    const dx = block.position.x - this.player.simulationPosition.x
+    const dz = block.position.z - this.player.simulationPosition.z
     const cos = Math.cos(block.yaw)
     const sin = Math.sin(block.yaw)
     const alongX = Math.abs(dx * cos - dz * sin)

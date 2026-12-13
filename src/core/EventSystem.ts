@@ -32,6 +32,15 @@ export interface GameEvents {
   'world:loaded': Record<string, never>
   /** The game flow entered `state`; `previous` is null before the first transition. */
   'game:stateChanged': { state: GameFlowState; previous: GameFlowState | null }
+  /**
+   * A fresh run started: the level was loaded, the character respawned, both
+   * pools refilled, and the statistics zeroed. Sent unconditionally at the end
+   * of every `GameSession.startLevel`, including restarts that leave the flow
+   * state at `playing` (those change nothing, so `game:stateChanged` stays
+   * silent). Death respawns are not a new run — the statistics survive them —
+   * and announce through `player:spawn` / the world events instead.
+   */
+  'game:runStarted': { levelId: string; elapsedSeconds: number; deaths: number }
   'input:keyDown': { code: string }
   'input:keyUp': { code: string }
   'input:keyRepeat': { code: string }
