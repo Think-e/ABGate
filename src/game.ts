@@ -1,4 +1,8 @@
 import type { PerspectiveCamera } from 'three'
+import { damageConfig } from './config/damage'
+import type { DamageConfig } from './config/damage'
+import { resolveLevelTuning } from './config/level'
+import { playerConfig } from './config/player'
 import type { Engine } from './core/Engine'
 import { eventBus } from './core/EventSystem'
 import { DEFAULT_LEVEL } from './levels'
@@ -17,19 +21,9 @@ import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
 import { DebugPanel } from './ui/DebugPanel'
 
-// Settle-frame damage rules; numbers are initial values, tuned with the first
-// real level in step 5.
-// A fall shorter than this hurts nothing (a jump arc reaches ~1.1 m).
-const SAFE_FALL_HEIGHT = 3.5
-// Health lost per meter of fall beyond the safe height.
-const FALL_DAMAGE_PER_METER = 15
-// Head impacts slower than this only push the character around.
-const HEAD_IMPACT_MIN_SPEED = 3
-// Health lost per m/s of head-impact speed beyond zero.
-const HEAD_IMPACT_DAMAGE_PER_SPEED = 4
 // The character cylinder's half height, to compare feet (not center) against
 // the level's fall-death line.
-const CHARACTER_HALF_HEIGHT = 1.1
+const CHARACTER_HALF_HEIGHT = playerConfig.characterShape.halfHeight
 
 /**
  * A running game: every system plus the teardown matching its wiring. The
@@ -64,6 +58,10 @@ export interface Game {
  * comments saying what must register after what) part of the game's behavior.
  */
 export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEVEL): Game {
+  // Settle-frame damage rules in effect for the loaded level: the config
+  // defaults, refreshed on every world load with the level's `tuning`.
+  let activeDamage: DamageConfig = { ...damageConfig }
+
   // Health and mana pools; the mana side is charged by the manipulation system.
   const vitals = new PlayerVitals()
 
@@ -74,8 +72,8 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
   const unsubscribeStep = engine.onFixedUpdate((deltaTime) => {
     const { headImpacts } = physics.step(deltaTime)
     for (const { impactSpeed } of headImpacts) {
-      if (impactSpeed >= HEAD_IMPACT_MIN_SPEED) {
-        vitals.damage(impactSpeed * HEAD_IMPACT_DAMAGE_PER_SPEED, 'headImpact')
+      if (impactSpeed >= activeDamage.headImpactMinSpeed) {
+        vitals.damage(impactSpeed * activeDamage.headImpactDamagePerSpeed, 'headImpact')
       }
     }
   })
@@ -105,12 +103,31 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
   const hud = new Hud(engine, vitals, manipulation)
   const debugPanel = new DebugPanel(engine, player, camera)
 
+  // Per-level tuning: on every world load, resolve the five gameplay numbers
+  // (config defaults plus the loaded level's optional `tuning`) and hand them
+  // to the systems. World.load emits `world:loaded` at the end of each load,
+  // after `world.currentLevel` is updated; the boot level loaded during
+  // World's construction, before this wiring existed, so it is applied once
+  // here as well.
+  const applyLevelTuning = (): void => {
+    const tuning = resolveLevelTuning(world.currentLevel)
+    activeDamage = tuning.damage
+    vitals.applyTuning(tuning.vitals)
+    // A level load is a run (re)start: full pools at the level's maxima. The
+    // spawn path's own reset re-runs to the same effect.
+    vitals.reset()
+    searchlights.applyTuning({ damagePerSecond: tuning.searchlightDamagePerSecond })
+    manipulation.applyTuning(tuning.manaCosts)
+  }
+  const unsubscribeWorldLoaded = eventBus.on('world:loaded', applyLevelTuning)
+  applyLevelTuning()
+
   // Landing damage: the player reports how far it fell, the excess over the
   // safe height is deducted.
   const unsubscribeLanded = eventBus.on('player:landed', ({ fallDistance }) => {
-    const excess = fallDistance - SAFE_FALL_HEIGHT
+    const excess = fallDistance - activeDamage.safeFallHeight
     if (excess > 0) {
-      vitals.damage(excess * FALL_DAMAGE_PER_METER, 'fall')
+      vitals.damage(excess * activeDamage.fallDamagePerMeter, 'fall')
     }
   })
 
@@ -147,6 +164,7 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
     dispose() {
       levelMenu.dispose()
       session.dispose()
+      unsubscribeWorldLoaded()
       unsubscribeDeathLine()
       unsubscribeVitals()
       unsubscribeLanded()

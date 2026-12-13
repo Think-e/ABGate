@@ -185,4 +185,19 @@ describe('Searchlights', () => {
     expect(searchlights.lights).toHaveLength(0)
     expect(searchlights.isPlayerLit).toBe(false)
   })
+
+  it('applyTuning replaces the damage rate for the ticks that follow', () => {
+    const { searchlights, sink } = buildSystem()
+    const litPosition = new THREE.Vector3(0, 0, -5)
+
+    searchlights.applyTuning({ damagePerSecond: 8 })
+    searchlights.tick(FIXED_DT, litPosition)
+    expect(sink.calls).toHaveLength(1)
+    expect(sink.calls[0].amount).toBeCloseTo(8 * FIXED_DT, 12)
+
+    searchlights.applyTuning({ damagePerSecond: 40 })
+    searchlights.tick(FIXED_DT, litPosition)
+    expect(sink.calls).toHaveLength(2)
+    expect(sink.calls[1].amount).toBeCloseTo(40 * FIXED_DT, 12)
+  })
 })

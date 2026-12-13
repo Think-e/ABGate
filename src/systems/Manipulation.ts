@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { manipulationConfig } from '../config/manipulation'
+import type { ManaCosts } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
@@ -7,45 +9,39 @@ import type { Block, BlockShape } from './Blocks'
 import type { PhysicsWorld } from './Physics'
 import type { Player } from '../entities/Player'
 
-// Tuning constants, grouped by the concern they shape.
+// Tuning constants come from src/config/manipulation.ts, grouped by the
+// concern they shape; the local names below keep the step logic unchanged.
+// The mana costs are instance state instead: a level tunes them (see
+// `applyTuning`, wired to `world:loaded` in game.ts).
 
 // Interaction range, from the character's center to the block's surface.
-const REACH_DISTANCE = 8
+const REACH_DISTANCE = manipulationConfig.reachDistance
 // Hold range: a held block is released automatically once the character walks
-// farther than this from it, so manipulations cannot act blindly across the
-// map. Larger than the interaction range, so normal carrying never trips it.
-const HOLD_DISTANCE = 12
+// farther than this from it; larger than the interaction range, so normal
+// carrying never trips it.
+const HOLD_DISTANCE = manipulationConfig.holdDistance
 // Stretch per wheel notch, in meters.
-const STRETCH_NOTCH = 0.25
+const STRETCH_NOTCH = manipulationConfig.stretchNotch
 // Half-extent clamp, so blocks stay 0.5–12 m per side.
-const HALF_EXTENT_MIN = 0.25
-const HALF_EXTENT_MAX = 6
+const HALF_EXTENT_MIN = manipulationConfig.halfExtentMin
+const HALF_EXTENT_MAX = manipulationConfig.halfExtentMax
 // Largest pose change applied at once, in meters; larger changes are split
 // into validated sub-steps so the block stops at the first obstruction. Also
 // used as the rotation sub-step's arc length.
-const STRETCH_SUB_STEP = 0.05
+const STRETCH_SUB_STEP = manipulationConfig.stretchSubStep
 // Rotation speed while Q / E is held, in radians per second.
-const ROTATION_SPEED = THREE.MathUtils.degToRad(120)
+const ROTATION_SPEED = THREE.MathUtils.degToRad(manipulationConfig.rotationSpeedDegreesPerSecond)
 // Block movement speed while an arrow key is held, in meters per second.
-const BLOCK_MOVE_SPEED = 10
+const BLOCK_MOVE_SPEED = manipulationConfig.blockMoveSpeed
 // One full turn, for wrapping the block yaw.
 const TWO_PI = Math.PI * 2
 // Wireframe grown by this much per axis, so it does not z-fight with the block.
-const HIGHLIGHT_INFLATE = 0.02
-
-// Mana costs of the manipulations, charged to the pool every fixed step. The
-// volume term is the held block's full volume: turning or carrying a bigger
-// block costs proportionally more, and a stretch pays for the size it grows
-// into. These are the plan's initial values, pending step-5 browser tuning.
-const MANA_SELECTION_PER_SECOND = 3
-const MANA_ROTATION_PER_SECOND_PER_VOLUME = 1.2
-const MANA_MOVE_PER_SECOND_PER_VOLUME = 1.5
-const MANA_STRETCH_PER_VOLUME = 0.5
+const HIGHLIGHT_INFLATE = manipulationConfig.highlightInflate
 
 // Highlight colors: operable, not operable, and currently selected.
-const COLOR_OPERABLE = 0x22cc55
-const COLOR_BLOCKED = 0xcc3344
-const COLOR_SELECTED = 0xeecc33
+const COLOR_OPERABLE = manipulationConfig.colorOperable
+const COLOR_BLOCKED = manipulationConfig.colorBlocked
+const COLOR_SELECTED = manipulationConfig.colorSelected
 
 /**
  * The pool manipulation costs are charged to, kept narrow so any vitals
@@ -97,6 +93,9 @@ export class Manipulation {
   private readonly physics: PhysicsWorld
   private readonly player: Player
   private readonly mana: ManaPool | undefined
+  // The level-tunable mana costs; config defaults plus any constructor
+  // overrides, replaced wholesale on each level load.
+  private manaCosts: ManaCosts
   private readonly camera: THREE.Camera
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointerNDC = new THREE.Vector2()
@@ -134,11 +133,19 @@ export class Manipulation {
    * @param player The player, for the interaction range and stretch-axis orientation.
    * @param mana Optional pool the upkeep and manipulation costs are charged to.
    */
-  constructor(engine: Engine, physics: PhysicsWorld, player: Player, mana?: ManaPool) {
+  constructor(
+    engine: Engine,
+    physics: PhysicsWorld,
+    player: Player,
+    mana?: ManaPool,
+    options: Partial<ManaCosts> = {},
+  ) {
     this.engine = engine
     this.physics = physics
     this.player = player
     this.mana = mana
+    const configCosts: ManaCosts = manipulationConfig
+    this.manaCosts = { ...configCosts, ...options }
     this.camera = engine.getCamera()
 
     this.highlightMaterial = new THREE.LineBasicMaterial({ color: COLOR_OPERABLE })
@@ -183,6 +190,15 @@ export class Manipulation {
   }
 
   /** Unsubscribe from input and loops, and remove the highlight from the scene. */
+  /**
+   * Replace the per-level mana costs with a resolved set (see
+   * `resolveLevelTuning` in src/config/level.ts). Full replacement, not a
+   * merge, so re-applying is idempotent.
+   */
+  applyTuning(manaCosts: ManaCosts): void {
+    this.manaCosts = { ...manaCosts }
+  }
+
   dispose(): void {
     if (this.isDisposed) return
 
@@ -264,7 +280,10 @@ export class Manipulation {
 
     // Selection upkeep runs before any manipulation: a pool that cannot pay
     // for this step drains to zero and the hold drops at once.
-    if (this.mana !== undefined && !this.mana.spend(deltaTime * MANA_SELECTION_PER_SECOND)) {
+    if (
+      this.mana !== undefined &&
+      !this.mana.spend(deltaTime * this.manaCosts.manaSelectionPerSecond)
+    ) {
       this.mana.deplete()
       this.releaseSelected()
       return
@@ -338,7 +357,8 @@ export class Manipulation {
     const frameDistance = BLOCK_MOVE_SPEED * deltaTime
     let frameCost = 0
     if (this.mana !== undefined) {
-      frameCost = deltaTime * blockVolume(block.halfExtents) * MANA_MOVE_PER_SECOND_PER_VOLUME
+      frameCost =
+        deltaTime * blockVolume(block.halfExtents) * this.manaCosts.manaMovePerSecondPerVolume
       if (!this.mana.canAfford(frameCost)) {
         return // the pool cannot pay for even one step of carrying
       }
@@ -404,7 +424,7 @@ export class Manipulation {
       }
       if (
         this.mana !== undefined &&
-        !this.mana.spend(blockVolume(this.scratchHalfExtents) * MANA_STRETCH_PER_VOLUME)
+        !this.mana.spend(blockVolume(this.scratchHalfExtents) * this.manaCosts.manaStretchPerVolume)
       ) {
         break // not enough mana for this notch's new size
       }
@@ -544,7 +564,8 @@ export class Manipulation {
     const frameAngle = ROTATION_SPEED * deltaTime
     let frameCost = 0
     if (this.mana !== undefined) {
-      frameCost = deltaTime * blockVolume(block.halfExtents) * MANA_ROTATION_PER_SECOND_PER_VOLUME
+      frameCost =
+        deltaTime * blockVolume(block.halfExtents) * this.manaCosts.manaRotationPerSecondPerVolume
       if (!this.mana.canAfford(frameCost)) {
         return // the pool cannot pay for even one step of turning
       }

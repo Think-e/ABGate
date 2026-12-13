@@ -1,11 +1,13 @@
 import * as THREE from 'three'
+import { searchlightsConfig } from '../config/searchlights'
+import type { SearchlightsConfig } from '../config/searchlights'
 import type { DamageSource } from '../core/EventSystem'
 import type { SearchlightSpec } from '../world/LevelData'
-import type { CharacterShape, PhysicsWorld } from './Physics'
+import type { PhysicsWorld } from './Physics'
 
 // Raycasts stop this short of the sample point, so a block face flush with the
 // point (a plank resting on the head) counts as blocking instead of borderline.
-const OCCLUSION_SKIN = 0.05
+const OCCLUSION_SKIN = searchlightsConfig.occlusionSkin
 // A sample this close to the lamp origin has no meaningful beam direction.
 const MIN_SAMPLE_DISTANCE = 1e-6
 
@@ -19,17 +21,14 @@ export interface DamageSink {
   damage(amount: number, source: DamageSource): void
 }
 
-/** Tunable searchlight numbers; the defaults await browser tuning in step 5. */
-export interface SearchlightsOptions {
-  /** Health drained per second while the character stands in a beam. */
-  damagePerSecond: number
-  /** Character collision cylinder the three body samples sit on. */
-  shape: CharacterShape
-}
+/** Tunable searchlight numbers: the slice of `SearchlightsConfig` the
+ * simulation reads (the beam renderer reads the rest of the category
+ * directly). */
+export type SearchlightsOptions = Pick<SearchlightsConfig, 'damagePerSecond' | 'shape'>
 
 const DEFAULT_OPTIONS: SearchlightsOptions = {
-  damagePerSecond: 40,
-  shape: { radius: 0.5, halfHeight: 1.1 },
+  damagePerSecond: searchlightsConfig.damagePerSecond,
+  shape: searchlightsConfig.shape,
 }
 
 /** One live searchlight: its immutable spec plus the mutable facing. */
@@ -62,7 +61,8 @@ export interface SearchlightState {
 export class Searchlights {
   private readonly physics: PhysicsWorld
   private readonly sink: DamageSink | undefined
-  private readonly options: SearchlightsOptions
+  // Replaced wholesale by `applyTuning` when a level with its own numbers loads.
+  private options: SearchlightsOptions
   private readonly states: SearchlightState[] = []
   private playerLit = false
 
@@ -74,6 +74,16 @@ export class Searchlights {
     this.physics = physics
     this.sink = sink
     this.options = { ...DEFAULT_OPTIONS, ...options }
+  }
+
+  /**
+   * Replace the level-tunable numbers with a resolved set (see
+   * `resolveLevelTuning` in src/config/level.ts). `damagePerSecond` is the
+   * only searchlight number a level tunes; the sample shape stays the shared
+   * character config.
+   */
+  applyTuning(options: { damagePerSecond: number }): void {
+    this.options = { ...this.options, damagePerSecond: options.damagePerSecond }
   }
 
   /** The live searchlights, in load order; read by the renderer. */

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { LevelTuning } from '../src/config/level'
 import { input, MouseButton } from '../src/core/InputManager'
+import { eventBus } from '../src/core/EventSystem'
 import { LEVELS } from '../src/levels'
 import { createGame } from '../src/game'
 import type { Game } from '../src/game'
@@ -16,6 +18,7 @@ function makeLevel(
   id: string,
   searchlights: readonly SearchlightSpec[] = [],
   goal?: GoalSpec,
+  tuning?: LevelTuning,
 ): LevelData {
   return {
     id,
@@ -36,7 +39,20 @@ function makeLevel(
     ],
     searchlights,
     ...(goal ? { goal } : {}),
+    ...(tuning ? { tuning } : {}),
   }
+}
+
+// Tuned numbers well away from the defaults, so which set is active is obvious.
+const TUNING: LevelTuning = {
+  vitals: { maxHealth: 80 },
+  damage: { safeFallHeight: 1, fallDamagePerMeter: 20 },
+  manaCosts: { manaSelectionPerSecond: 10 },
+  searchlightDamagePerSecond: 8,
+}
+
+function tunedLevel(id: string, searchlights: readonly SearchlightSpec[] = []): LevelData {
+  return makeLevel(id, searchlights, undefined, TUNING)
 }
 
 // One lamp whose beam only sweeps over the spawn after ~4 s, so a run that
@@ -277,5 +293,55 @@ describe('createGame', () => {
     expect(game.world.currentLevel).toBeNull()
     expect(crate.state).toBe('resting')
     expect(document.querySelector('.hud, .level-menu, .debug-panel')).toBeNull()
+  })
+
+  describe('per-level tuning', () => {
+    it('boots into a tuned level with its numbers applied', () => {
+      const bootHost = new FakeLoopHost()
+      const bootGame = createGame(bootHost.asEngine(), tunedLevel('tuned-boot'))
+      try {
+        // The menu backdrop level loaded during World's construction, before
+        // the wiring existed; the explicit first application covers it.
+        expect(bootGame.vitals.maxHealth).toBe(80)
+        expect(bootGame.vitals.health).toBe(80) // fresh pools at the level's max
+      } finally {
+        bootGame.dispose()
+      }
+    })
+
+    it('startLevel applies a level tuning and an untuned level restores the defaults', () => {
+      game.session.startLevel(tunedLevel('tuned'))
+      expect(game.vitals.maxHealth).toBe(80)
+      expect(game.vitals.health).toBe(80)
+
+      // The level's damage rules: a 2 m fall hurts (safe height 1, 20 per m).
+      eventBus.emit('player:landed', { fallDistance: 2 })
+      expect(game.vitals.health).toBe(60)
+
+      game.session.startLevel(makeLevel('plain'))
+      expect(game.vitals.maxHealth).toBe(100)
+      expect(game.vitals.health).toBe(100)
+      // The same fall is inside the default safe height: untouched.
+      eventBus.emit('player:landed', { fallDistance: 2 })
+      expect(game.vitals.health).toBe(100)
+
+      // Selection upkeep is back to the default 3 per second.
+      crate = crateOf()
+      grabCrate()
+      host.step(1)
+      expect(game.vitals.mana).toBeCloseTo(100 - 3, 5)
+    })
+
+    it('uses the tuned searchlight damage and selection upkeep together', () => {
+      game.session.startLevel(tunedLevel('lit', [LAMP_OVER_GOAL]))
+      crate = crateOf()
+      // Stand under the static lamp, holding the crate, for one second.
+      game.player.spawn(new THREE.Vector3(6, 1.15, -3), 0)
+      grabCrate()
+      host.step(1)
+
+      expect(game.vitals.health).toBeCloseTo(80 - 8, 5) // 8/s under the beam
+      expect(game.vitals.mana).toBeCloseTo(100 - 10, 5) // 10/s selection upkeep
+    })
   })
 })

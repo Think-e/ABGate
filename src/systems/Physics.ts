@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { CharacterShape } from '../config/player'
+import { physicsConfig } from '../config/physics'
 import {
   TOUCH_EPSILON,
   blocksOverlap,
@@ -15,34 +17,26 @@ import { cellKeysForAabb, SpatialHash } from './SpatialHash'
 // Re-exported so callers only need the Physics module.
 export type { Block, BlockSpec } from './Blocks'
 
-// Gap kept between the character and a surface after a collision response, so
-// resting contact never registers as a face-to-face overlap.
-const CONTACT_SKIN = 0.05
-// How far below the feet the grounded probe looks for support.
-const GROUND_PROBE_DEPTH = 0.1
-// A surface top this much above the feet is a wall side, not support.
-const SUPPORT_UP_TOLERANCE = 0.01
-// Horizontal depenetration pushes allowed per step, so a corner between two
-// walls cannot ping-pong forever.
-const MAX_PUSHOUT_ITERATIONS = 3
+// Collision-response skins, tolerances, and falling-block dynamics come from
+// src/config/physics.ts; the local names below keep the step logic unchanged.
+const CONTACT_SKIN = physicsConfig.contactSkin
+const GROUND_PROBE_DEPTH = physicsConfig.groundProbeDepth
+const SUPPORT_UP_TOLERANCE = physicsConfig.supportUpTolerance
+const MAX_PUSHOUT_ITERATIONS = physicsConfig.maxPushoutIterations
 // Tolerance for a face-to-face support match: |block bottom − surface top|.
 const SUPPORT_FACE_EPSILON = 0.001
 // Tolerance for "the block's bottom sits on the character's head".
 const HEAD_SUPPORT_EPSILON = 1e-6
-// Gravity and terminal speed of a falling block, matching the character.
-const FALL_GRAVITY = 20
-const FALL_TERMINAL_SPEED = 30
+const FALL_GRAVITY = physicsConfig.fallGravity
+const FALL_TERMINAL_SPEED = physicsConfig.fallTerminalSpeed
 // How far below a falling block the landing search looks.
-const LANDING_SEARCH_DEPTH = 1000
-// Safety floor below any valid level geometry: a falling block with no landing
-// surface stops descending here instead of leaving the spatial hash volume.
-const FALL_FLOOR_Y = -1000
+const LANDING_SEARCH_DEPTH = physicsConfig.landingSearchDepth
+const FALL_FLOOR_Y = physicsConfig.fallFloorY
 
-/** The character's collision cylinder: a circular footprint plus a height. */
-export interface CharacterShape {
-  readonly radius: number
-  readonly halfHeight: number
-}
+/** The character's collision cylinder lives in src/config/player.ts, the
+ * single source the player geometry, the searchlight samples, and the goal
+ * check all read; re-exported so callers only need the Physics module. */
+export type { CharacterShape }
 
 /** Contact flags produced by one character movement step. */
 export interface CharacterMoveResult {

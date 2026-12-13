@@ -1,8 +1,11 @@
 import * as THREE from 'three'
+import { cameraConfig } from '../config/camera'
+import { engineConfig } from '../config/engine'
 
-const FIXED_DT = 1 / 60
-const MAX_FIXED_STEPS = 5
-const MAX_PIXEL_RATIO = 2
+// Loop timing and render sizing, from src/config.
+const FIXED_DT = engineConfig.fixedDeltaTime
+const MAX_FIXED_STEPS = engineConfig.maxFixedStepsPerFrame
+const MAX_PIXEL_RATIO = engineConfig.maxPixelRatio
 
 type FrameCallback = (deltaTime: number) => void
 
@@ -37,7 +40,12 @@ export class Engine {
   /** Initialize the renderer and create the scene and camera. */
   constructor() {
     this.scene = new THREE.Scene()
-    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000)
+    this.camera = new THREE.PerspectiveCamera(
+      cameraConfig.fov,
+      window.innerWidth / window.innerHeight,
+      cameraConfig.near,
+      cameraConfig.far,
+    )
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.setSize(window.innerWidth, window.innerHeight)

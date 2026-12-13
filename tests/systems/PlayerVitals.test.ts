@@ -45,6 +45,35 @@ describe('PlayerVitals', () => {
     expect(vitals.mana).toBe(20)
   })
 
+  it('applyTuning replaces the whole options set; pools follow on reset', () => {
+    const vitals = new PlayerVitals()
+    vitals.damage(40, 'fall')
+    vitals.spend(30)
+
+    vitals.applyTuning({
+      maxHealth: 80,
+      maxMana: 60,
+      manaRegenDelay: 1,
+      manaRegenPerSecond: 5,
+    })
+
+    // The getters and regeneration use the new numbers right away…
+    expect(vitals.maxHealth).toBe(80)
+    expect(vitals.maxMana).toBe(60)
+    // …but the pools are not resized; the caller decides when that is safe.
+    expect(vitals.health).toBe(60)
+    expect(vitals.mana).toBe(70)
+
+    vitals.reset()
+    expect(vitals.health).toBe(80)
+    expect(vitals.mana).toBe(60)
+
+    // Regeneration runs on the new delay and rate.
+    vitals.spend(10)
+    vitals.tick(1) // exactly the new delay: one second of regen at 5/s
+    expect(vitals.mana).toBe(55)
+  })
+
   describe('health', () => {
     it('deducts damage and reports the remainder with its source', () => {
       const vitals = new PlayerVitals()

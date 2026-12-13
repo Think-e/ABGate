@@ -1,0 +1,22 @@
+/**
+ * Settle-frame damage rules, applied where the wiring turns physics events
+ * into `PlayerVitals` calls (`src/game.ts`). Numbers were tuned with the
+ * first real level.
+ */
+export interface DamageConfig {
+  /** A fall shorter than this hurts nothing (a jump arc reaches ~1.1 m). */
+  readonly safeFallHeight: number
+  /** Health lost per meter of fall beyond the safe height. */
+  readonly fallDamagePerMeter: number
+  /** Head impacts slower than this only push the character around. */
+  readonly headImpactMinSpeed: number
+  /** Health lost per m/s of head-impact speed beyond zero. */
+  readonly headImpactDamagePerSpeed: number
+}
+
+export const damageConfig: DamageConfig = {
+  safeFallHeight: 3.5,
+  fallDamagePerMeter: 15,
+  headImpactMinSpeed: 3,
+  headImpactDamagePerSpeed: 4,
+}

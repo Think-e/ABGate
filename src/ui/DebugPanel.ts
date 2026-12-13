@@ -1,11 +1,12 @@
 import * as THREE from 'three'
+import { uiConfig } from '../config/ui'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 
 // Window over which frame times are averaged into the displayed FPS, in seconds.
-const FPS_SAMPLE_INTERVAL = 0.25
+const FPS_SAMPLE_INTERVAL = uiConfig.fpsSampleInterval
 
 /** Format a number to fixed decimal places without a signed "-0" display. */
 function formatNumber(value: number, digits: number): string {

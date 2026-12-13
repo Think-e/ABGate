@@ -1,19 +1,15 @@
 import * as THREE from 'three'
+import { searchlightsConfig } from '../config/searchlights'
 import type { Engine } from '../core/Engine'
 import type { SearchlightState } from '../systems/Searchlights'
 
 // One full turn, for wrapping interpolated yaws onto the shortest arc.
 const TWO_PI = Math.PI * 2
-// Shadow map resolution per searchlight; 1024 keeps four lights inside the
-// texture-unit budget while staying crisp enough for gameplay shadows.
-const SHADOW_MAP_SIZE = 1024
-// Softness of the spotlight edge; the simulation damages on the hard cone, so
-// the penumbra stays a thin visual band rather than a gameplay margin.
-const EDGE_PENUMBRA = 0.15
-// Opacity of the additive volumetric cone shell.
-const CONE_OPACITY = 0.1
-// How far in front of the lamp origin the lamp head sits, along the beam.
-const HEAD_OFFSET = 0.3
+// Beam visual parameters come from src/config/searchlights.ts.
+const SHADOW_MAP_SIZE = searchlightsConfig.shadowMapSize
+const EDGE_PENUMBRA = searchlightsConfig.edgePenumbra
+const CONE_OPACITY = searchlightsConfig.coneOpacity
+const HEAD_OFFSET = searchlightsConfig.headOffset
 
 /** Wrap a yaw difference into [-π, π), the shortest arc between two facings. */
 function shortestArc(angle: number): number {

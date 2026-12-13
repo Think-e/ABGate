@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { LevelTuning } from '../config/level'
 
 /** Plain three-component vector tuple so level definitions stay JSON-serializable. */
 export type Vec3 = readonly [number, number, number]
@@ -97,6 +98,12 @@ export interface LevelData {
   readonly bounds?: LevelBoundsSpec
   readonly blocks: readonly LevelBlockSpec[]
   readonly searchlights: readonly SearchlightSpec[]
+  /**
+   * Per-level gameplay numbers (vitals pools, damage rules, mana costs,
+   * searchlight damage), merged onto the config defaults when the level
+   * loads. Omitted, every number is the config default.
+   */
+  readonly tuning?: LevelTuning
 }
 
 /** Convert a plain Vec3 tuple into a fresh THREE.Vector3. */

@@ -25,6 +25,11 @@ export interface GameEvents {
    * listeners can still release blocks into the level they belong to.
    */
   'world:unloading': Record<string, never>
+  /**
+   * A level finished loading. Sent after `World.currentLevel` is updated, so
+   * listeners can apply level-scoped numbers to the level they belong to.
+   */
+  'world:loaded': Record<string, never>
   /** The game flow entered `state`; `previous` is null before the first transition. */
   'game:stateChanged': { state: GameFlowState; previous: GameFlowState | null }
   'input:keyDown': { code: string }

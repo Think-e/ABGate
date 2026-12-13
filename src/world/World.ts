@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { worldConfig } from '../config/world'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { SANDBOX_LEVEL } from '../levels/sandbox'
@@ -9,17 +10,13 @@ import { buildBoundaryWalls, toVector3 } from './LevelData'
 import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 
-// Vertical offset from the player cylinder center at rest (top + 1.15) to just
-// above the supporting ground face, avoiding z-fighting on the start pad.
-const START_MARKER_DROP = 1.13
-const START_MARKER_COLOR = 0x33dd88
-const GOAL_COLOR = 0x33ccff
-const GOAL_PAD_HEIGHT = 0.08
-// Resolution of the sun/moon shadow map covering the whole level extent.
-const DIRECTIONAL_SHADOW_MAP_SIZE = 2048
-// Extra shadow-frustum margin beyond the level's xz half-diagonal, so blocks
-// hugging the boundary still cast into the frustum.
-const DIRECTIONAL_SHADOW_MARGIN = 2
+// Level dressing and shadow parameters come from src/config/world.ts.
+const START_MARKER_DROP = worldConfig.startMarkerDrop
+const START_MARKER_COLOR = worldConfig.startMarkerColor
+const GOAL_COLOR = worldConfig.goalColor
+const GOAL_PAD_HEIGHT = worldConfig.goalPadHeight
+const DIRECTIONAL_SHADOW_MAP_SIZE = worldConfig.directionalShadowMapSize
+const DIRECTIONAL_SHADOW_MARGIN = worldConfig.directionalShadowMargin
 
 /** Dispose a material or material array cleanly. */
 function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
@@ -198,6 +195,9 @@ export class World {
     this.searchlightRenderer.load(this.searchlights.lights)
 
     this.level = level
+    // Announce the completed load while the new level is the current one, so
+    // listeners resolve level-scoped numbers against `world.currentLevel`.
+    eventBus.emit('world:loaded', {})
   }
 
   /**

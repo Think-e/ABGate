@@ -1,47 +1,37 @@
 import * as THREE from 'three'
+import { playerConfig } from '../config/player'
 import { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import type { CharacterShape, PhysicsWorld } from '../systems/Physics'
 
-// Tuning constants, grouped by the concern they shape.
+// Tuning constants come from src/config/player.ts, grouped by the concern
+// they shape; the local names below keep the step logic unchanged.
 
 // Horizontal movement.
-// Target walking speed, in world units per second.
-const MOVE_SPEED = 5
-// How fast velocity approaches the input direction, as exponential damping.
-const MOVEMENT_SMOOTHING = 8
+const MOVE_SPEED = playerConfig.moveSpeed
+const MOVEMENT_SMOOTHING = playerConfig.movementSmoothing
 
 // View angles, driven by the mouse and followed by the third person camera.
-// Radians of view angle per pixel of right-drag movement.
-const MOUSE_SENSITIVITY = 0.005
-// How fast yaw and pitch damp toward the mouse-driven targets.
-const VIEW_SMOOTHING = 8
-// Initial view pitch: looking down along the camera's default orbit (3 up over 6 back).
-const INITIAL_PITCH = Math.atan2(3, 6)
-// How far the view can tilt: negative looks up, positive looks down, in radians.
-const MIN_PITCH = THREE.MathUtils.degToRad(-30)
-const MAX_PITCH = THREE.MathUtils.degToRad(60)
+const MOUSE_SENSITIVITY = playerConfig.mouseSensitivity
+const VIEW_SMOOTHING = playerConfig.viewSmoothing
+const INITIAL_PITCH = playerConfig.initialPitch
+const MIN_PITCH = THREE.MathUtils.degToRad(playerConfig.minPitchDegrees)
+const MAX_PITCH = THREE.MathUtils.degToRad(playerConfig.maxPitchDegrees)
 // One full turn, for wrapping the yaw.
 const TWO_PI = Math.PI * 2
 
 // Gravity and jumping.
-// Downward acceleration, in world units per second squared.
-const GRAVITY = 20
-// Fall speed cap, in world units per second.
-const TERMINAL_FALL_SPEED = 30
-// Upward launch speed of a jump, in world units per second.
-const JUMP_SPEED = 6.6
-// Window after a jump press, in seconds, in which landing still triggers it.
-const JUMP_BUFFER_TIME = 0.12
-// Window after leaving ground, in seconds, in which a jump is still allowed.
-const COYOTE_TIME = 0.1
+const GRAVITY = playerConfig.gravity
+const TERMINAL_FALL_SPEED = playerConfig.terminalFallSpeed
+const JUMP_SPEED = playerConfig.jumpSpeed
+const JUMP_BUFFER_TIME = playerConfig.jumpBufferTime
+const COYOTE_TIME = playerConfig.coyoteTime
 
 // Spawn point and collision shape.
-// World position the player occupies on spawn.
-const SPAWN_POSITION = new THREE.Vector3(0, 1.15, 0)
-// Matches the visible capsule (r=0.5, total height 2.2).
-const CHARACTER_SHAPE: CharacterShape = { radius: 0.5, halfHeight: 1.1 }
+const SPAWN_POSITION = new THREE.Vector3(...playerConfig.spawnPosition)
+// Matches the visible capsule; the geometry is derived from it below.
+const CHARACTER_SHAPE: CharacterShape = playerConfig.characterShape
 
 /** Wrap an angle into [-π, π), the half-open range the view yaw is kept inside. */
 function wrapAngle(angle: number): number {
@@ -128,8 +118,14 @@ export class Player {
     this.physics = physics
 
     // 8 cap × 32 radial segments: the defaults (4 × 8) read as an octagonal
-    // model and cast an octagonal shadow.
-    const geometry = new THREE.CapsuleGeometry(0.5, 1.2, 8, 32)
+    // model and cast an octagonal shadow. The capsule matches the collision
+    // cylinder: total height twice the half height, mid-section minus the caps.
+    const geometry = new THREE.CapsuleGeometry(
+      CHARACTER_SHAPE.radius,
+      CHARACTER_SHAPE.halfHeight * 2 - CHARACTER_SHAPE.radius * 2,
+      8,
+      32,
+    )
     const material = new THREE.MeshStandardMaterial({ color: 0x00ff88 })
     this.model = new THREE.Mesh(geometry, material)
     this.model.position.copy(SPAWN_POSITION)

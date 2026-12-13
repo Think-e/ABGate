@@ -1,11 +1,12 @@
 import * as THREE from 'three'
+import { uiConfig } from '../config/ui'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import type { Manipulation, StretchAxis } from '../systems/Manipulation'
 import type { PlayerVitals } from '../systems/PlayerVitals'
 
 // How long the red damage vignette stays at full strength before fading.
-const HURT_FLASH_MS = 180
+const HURT_FLASH_MS = uiConfig.hurtFlashMs
 // Uppercase letter shown for each stretch axis.
 const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
 

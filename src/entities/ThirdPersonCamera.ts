@@ -1,14 +1,18 @@
 import * as THREE from 'three'
+import { cameraConfig } from '../config/camera'
 import { Engine } from '../core/Engine'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 
-// Fraction of the obstruction distance the eye keeps when pulled in; the ray
-// also searches 1/margin past the desired eye, so a surface just beyond it
-// pulls the eye in with the same margin and the pull fades out continuously.
-const OCCLUSION_MARGIN = 0.9
+// Orbit and occlusion numbers come from src/config/camera.ts. The occlusion
+// ray also searches 1/margin past the desired eye, so a surface just beyond
+// it pulls the eye in with the same margin and the pull fades out
+// continuously.
+const OCCLUSION_MARGIN = cameraConfig.occlusionMargin
 // The eye never gets closer to the pivot than this, even against a wall.
-const MIN_EYE_DISTANCE = 0.5
+const MIN_EYE_DISTANCE = cameraConfig.minEyeDistance
+// Height above the target the camera looks at.
+const LOOK_AT_HEIGHT_OFFSET = cameraConfig.lookAtHeightOffset
 
 /**
  * Smooth orbit camera that follows a target from behind and above, orbiting
@@ -19,8 +23,8 @@ export class ThirdPersonCamera {
   private readonly target: Player
   private readonly physics: PhysicsWorld
   // Orbit radius from the target; the default view pitch in Player looks down
-  // this orbit from 3 units up over 6 back.
-  private readonly distance = Math.hypot(3, 6)
+  // this orbit from `orbitUp` up over `orbitBack` back.
+  private readonly distance = Math.hypot(cameraConfig.orbitUp, cameraConfig.orbitBack)
   private readonly offset = new THREE.Vector3()
   private readonly lookAtPosition = new THREE.Vector3()
   private readonly toEye = new THREE.Vector3()
@@ -63,7 +67,7 @@ export class ThirdPersonCamera {
     this.camera.position.copy(this.target.position).add(this.offset)
 
     this.lookAtPosition.copy(this.target.position)
-    this.lookAtPosition.y += 1
+    this.lookAtPosition.y += LOOK_AT_HEIGHT_OFFSET
 
     // Pull the eye in front of solid geometry along the ray from the pivot to
     // the desired eye position, so the camera never clips through ground or

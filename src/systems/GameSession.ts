@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import type { GameFlowState } from '../core/EventSystem'
@@ -7,9 +8,10 @@ import { isInsideGoal, toVector3 } from '../world/LevelData'
 import type { LevelData } from '../world/LevelData'
 import type { PlayerVitals } from './PlayerVitals'
 
-// Character collision cylinder, matching the Player's shape; the goal check
-// tests the cylinder (feet to head) against the goal volume.
-const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
+// Character collision cylinder, shared through src/config/player.ts and
+// matching the Player's shape; the goal check tests the cylinder (feet to
+// head) against the goal volume.
+const CHARACTER_SHAPE = playerConfig.characterShape
 
 /**
  * The slice of `World` the session drives: load a level, read what is loaded.
