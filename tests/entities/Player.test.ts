@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
+import type { CharacterBody, CharacterFrameState } from '../../src/entities/CharacterBody'
 import { Player } from '../../src/entities/Player'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -400,6 +401,177 @@ describe('Player', () => {
       host.step(1) // land and keep standing
 
       expect(landedDistances).toHaveLength(1) // only the jump itself
+    })
+  })
+
+  describe('character body', () => {
+    interface UpdateRecord {
+      deltaTime: number
+      velocity: THREE.Vector3
+      facingYaw: number
+      grounded: boolean
+      paused: boolean
+      rootPosition: THREE.Vector3 | null
+      rootYaw: number | null
+    }
+
+    interface FakeBody extends CharacterBody {
+      readonly updates: UpdateRecord[]
+      readonly resetRoots: Array<{ position: THREE.Vector3 | null; yaw: number | null }>
+      readonly parentOnDispose: Array<THREE.Object3D | null>
+      mutateVelocityInUpdate: boolean
+      resets: number
+      disposes: number
+    }
+
+    function makeFakeBody(): FakeBody {
+      const object = new THREE.Group()
+      const body: FakeBody = {
+        object,
+        updates: [],
+        resetRoots: [],
+        parentOnDispose: [],
+        mutateVelocityInUpdate: false,
+        resets: 0,
+        disposes: 0,
+        update(deltaTime: number, state: CharacterFrameState) {
+          body.updates.push({
+            deltaTime,
+            velocity: state.velocity.clone(),
+            facingYaw: state.facingYaw,
+            grounded: state.grounded,
+            paused: state.paused,
+            rootPosition: object.parent ? object.parent.position.clone() : null,
+            rootYaw: object.parent ? object.parent.rotation.y : null,
+          })
+          if (body.mutateVelocityInUpdate) {
+            state.velocity.set(999, 999, 999)
+          }
+        },
+        reset() {
+          body.resets += 1
+          body.resetRoots.push({
+            position: object.parent ? object.parent.position.clone() : null,
+            yaw: object.parent ? object.parent.rotation.y : null,
+          })
+        },
+        dispose() {
+          body.disposes += 1
+          body.parentOnDispose.push(object.parent)
+        },
+      }
+      return body
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('mounts the default shadow-casting green capsule under a root group', () => {
+      const scene = host.getScene()
+      expect(scene.children).toHaveLength(1)
+      const root = scene.children[0]
+      expect(root).toBeInstanceOf(THREE.Group)
+      expect(root.children).toHaveLength(1)
+      const mesh = root.children[0]
+      expect(mesh).toBeInstanceOf(THREE.Mesh)
+      expect((mesh as THREE.Mesh).geometry).toBeInstanceOf(THREE.CapsuleGeometry)
+      expect(mesh.castShadow).toBe(true)
+      expect(mesh.receiveShadow).toBe(true)
+    })
+
+    it('setBody() swaps bodies under the root, detaching and disposing the previous one', () => {
+      const root = host.getScene().children[0]
+      const capsule = root.children[0] as THREE.Mesh
+      const geoDispose = vi.spyOn(capsule.geometry, 'dispose')
+      const matDispose = vi.spyOn(capsule.material as THREE.Material, 'dispose')
+
+      const first = makeFakeBody()
+      player.setBody(first)
+
+      expect(capsule.parent).toBeNull()
+      expect(geoDispose).toHaveBeenCalledTimes(1)
+      expect(matDispose).toHaveBeenCalledTimes(1)
+      expect(root.children).toEqual([first.object])
+
+      // Re-setting the active body is a no-op and never disposes it.
+      player.setBody(first)
+      expect(first.disposes).toBe(0)
+      expect(root.children).toEqual([first.object])
+
+      const second = makeFakeBody()
+      player.setBody(second)
+
+      expect(first.disposes).toBe(1)
+      expect(first.parentOnDispose).toEqual([null])
+      expect(root.children).toEqual([second.object])
+    })
+
+    it('spawn() resets the active body after placing the root transform', () => {
+      const body = makeFakeBody()
+      player.setBody(body)
+
+      const target = new THREE.Vector3(3, REST_HEIGHT, -4)
+      player.spawn(target, Math.PI / 3)
+
+      expect(body.resets).toBe(1)
+      expect(body.resetRoots[0].position).toEqual(target)
+      expect(body.resetRoots[0].yaw).toBeCloseTo(Math.PI / 3, 5)
+    })
+
+    it('passes frame delta and read-only state to update() after syncing the root', () => {
+      const body = makeFakeBody()
+      body.mutateVelocityInUpdate = true
+      player.setBody(body)
+
+      press('KeyW')
+      host.step(0.5)
+      const expectedVelocity = player.velocity.clone()
+      body.updates.length = 0
+
+      host.render(0.5, 1 / 60)
+
+      expect(body.updates).toHaveLength(1)
+      const frame = body.updates[0]
+      expect(frame.deltaTime).toBeCloseTo(1 / 60, 6)
+      expect(frame.rootPosition).toEqual(player.position)
+      expect(frame.rootYaw).toBeCloseTo(player.facingYaw, 5)
+      expect(frame.velocity).toEqual(expectedVelocity)
+      expect(frame.grounded).toBe(true)
+      expect(frame.paused).toBe(false)
+      // Mutating state.velocity inside update() cannot corrupt simulation velocity.
+      expect(player.velocity).toEqual(expectedVelocity)
+
+      // Airborne and paused flags follow simulation and engine state.
+      release('KeyW')
+      jump()
+      body.updates.length = 0
+      host.render(0, 1 / 30)
+      expect(body.updates[0].grounded).toBe(false)
+      expect(body.updates[0].deltaTime).toBeCloseTo(1 / 30, 6)
+
+      host.setSimulationPaused(true)
+      body.updates.length = 0
+      host.render(0, 1 / 60)
+      expect(body.updates[0].paused).toBe(true)
+    })
+
+    it('dispose() detaches and disposes the active body once, and rejects late setBody()', () => {
+      const active = makeFakeBody()
+      player.setBody(active)
+
+      player.dispose()
+      player.dispose()
+
+      expect(active.disposes).toBe(1)
+      expect(active.parentOnDispose).toEqual([null])
+      expect(host.getScene().children).toHaveLength(0)
+
+      const late = makeFakeBody()
+      player.setBody(late)
+      expect(late.disposes).toBe(1)
+      expect(late.parentOnDispose).toEqual([null])
+      expect(host.getScene().children).toHaveLength(0)
     })
   })
 })

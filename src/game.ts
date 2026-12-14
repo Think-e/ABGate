@@ -13,6 +13,7 @@ import { toVector3 } from './world/LevelData'
 import type { LevelData } from './world/LevelData'
 import { Searchlights } from './world/Searchlights'
 import { World } from './world/World'
+import type { CharacterBody } from './entities/CharacterBody'
 import { Player } from './entities/Player'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { Manipulation } from './entities/Manipulation'
@@ -48,6 +49,16 @@ export interface Game {
   dispose(): void
 }
 
+/** Optional hooks for `createGame`, used for async assets and test injection. */
+export interface CreateGameOptions {
+  /**
+   * Async factory producing the player's visible body. The default capsule
+   * stays mounted while loading or on failure; if the game is already disposed
+   * when the promise resolves, the result is disposed directly.
+   */
+  readonly character?: () => Promise<CharacterBody>
+}
+
 /**
  * Assemble the whole game on `engine` over `initialLevel`, which stays on
  * screen behind the level menu the game starts in.
@@ -58,7 +69,11 @@ export interface Game {
  * of this function pins the steps' execution order in one array, instead of
  * leaving it to subscription order across the systems' constructors.
  */
-export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEVEL): Game {
+export function createGame(
+  engine: Engine,
+  initialLevel: LevelData = DEFAULT_LEVEL,
+  options?: CreateGameOptions,
+): Game {
   // Settle-frame damage rules in effect for the loaded level: the config
   // defaults, refreshed on every world load with the level's `tuning`.
   let activeDamage: DamageConfig = { ...damageConfig }
@@ -168,6 +183,29 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
 
   player.spawn(toVector3(initialLevel.spawn.position), initialLevel.spawn.yaw)
 
+  let isDisposed = false
+  if (options?.character) {
+    try {
+      options.character().then(
+        (body) => {
+          if (isDisposed) {
+            body.object.removeFromParent()
+            body.dispose()
+            return
+          }
+          player.setBody(body)
+        },
+        (error) => {
+          if (!isDisposed) {
+            console.warn('Failed to load character body; keeping default capsule:', error)
+          }
+        },
+      )
+    } catch (error) {
+      console.warn('Failed to load character body; keeping default capsule:', error)
+    }
+  }
+
   return {
     player,
     physics,
@@ -179,6 +217,9 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
     vitals,
     session,
     dispose() {
+      if (isDisposed) return
+      isDisposed = true
+
       // Stop the whole pipeline first, so nothing simulates while the systems
       // unwind; a hold still releases inside the loaded level, through the
       // `world:unloading` announce in World.dispose() below.

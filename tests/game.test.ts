@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LevelTuning } from '../src/config/level'
 import { input, MouseButton } from '../src/core/InputManager'
 import { eventBus } from '../src/core/EventSystem'
+import type { CharacterBody } from '../src/entities/CharacterBody'
 import { LEVELS } from '../src/levels'
 import { createGame } from '../src/game'
 import type { Game } from '../src/game'
@@ -345,6 +346,175 @@ describe('createGame', () => {
 
       expect(game.vitals.health).toBeCloseTo(80 - 8, 5) // 8/s under the beam
       expect(game.vitals.mana).toBeCloseTo(100 - 10, 5) // 10/s selection upkeep
+    })
+  })
+
+  describe('character body factory', () => {
+    interface Deferred<T> {
+      readonly promise: Promise<T>
+      resolve(value: T): void
+      reject(reason?: unknown): void
+    }
+
+    interface FakeBody extends CharacterBody {
+      updates: number
+      resets: number
+      disposes: number
+      readonly parentOnDispose: Array<THREE.Object3D | null>
+    }
+
+    function deferred<T>(): Deferred<T> {
+      let resolve!: (value: T) => void
+      let reject!: (reason?: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    function makeFakeBody(): FakeBody {
+      const object = new THREE.Group()
+      const body: FakeBody = {
+        object,
+        updates: 0,
+        resets: 0,
+        disposes: 0,
+        parentOnDispose: [],
+        update() {
+          body.updates += 1
+        },
+        reset() {
+          body.resets += 1
+        },
+        dispose() {
+          body.disposes += 1
+          body.parentOnDispose.push(object.parent)
+        },
+      }
+      return body
+    }
+
+    /** Locate the default capsule mesh inside a scene graph, if still mounted. */
+    function findCapsule(scene: THREE.Scene): THREE.Mesh | null {
+      let found: THREE.Mesh | null = null
+      scene.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.geometry instanceof THREE.CapsuleGeometry) {
+          found = child
+        }
+      })
+      return found
+    }
+
+    /** Drain pending microtasks created by promise chains. */
+    async function flushPromises(): Promise<void> {
+      await Promise.resolve()
+      await Promise.resolve()
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('keeps the capsule while loading, swaps on resolve, and disposes on teardown', async () => {
+      const pending = deferred<CharacterBody>()
+      const localHost = new FakeLoopHost()
+      const localGame = createGame(localHost.asEngine(), makeLevel('char'), {
+        character: () => pending.promise,
+      })
+
+      const loaded = makeFakeBody()
+      try {
+        // Default capsule stays in the scene until the async factory finishes.
+        expect(findCapsule(localHost.getScene())).not.toBeNull()
+        expect(loaded.object.parent).toBeNull()
+
+        pending.resolve(loaded)
+        await flushPromises()
+
+        expect(findCapsule(localHost.getScene())).toBeNull()
+        expect(loaded.object.parent).not.toBeNull()
+        expect(loaded.object.parent?.parent).toBe(localHost.getScene())
+
+        // Starting a level resets the swapped body, and rendering drives update().
+        localGame.session.startLevel(localGame.world.currentLevel!)
+        expect(loaded.resets).toBe(1)
+
+        localHost.render(0, 1 / 60)
+        expect(loaded.updates).toBe(1)
+      } finally {
+        localGame.dispose()
+      }
+
+      expect(loaded.disposes).toBe(1)
+      expect(loaded.parentOnDispose).toEqual([null])
+      expect(localHost.getScene().children).toHaveLength(0)
+    })
+
+    it('disposes the resolved body directly when the game was already disposed', async () => {
+      const pending = deferred<CharacterBody>()
+      const localHost = new FakeLoopHost()
+      const localGame = createGame(localHost.asEngine(), makeLevel('char-disposed'), {
+        character: () => pending.promise,
+      })
+
+      localGame.dispose()
+      expect(localHost.getScene().children).toHaveLength(0)
+
+      const late = makeFakeBody()
+      pending.resolve(late)
+      await flushPromises()
+
+      expect(late.disposes).toBe(1)
+      expect(late.parentOnDispose).toEqual([null])
+      expect(late.object.parent).toBeNull()
+      expect(late.updates).toBe(0)
+      expect(localHost.getScene().children).toHaveLength(0)
+    })
+
+    it('keeps the default capsule when the factory rejects or throws', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const pending = deferred<CharacterBody>()
+      const localHost = new FakeLoopHost()
+      const localGame = createGame(localHost.asEngine(), makeLevel('char-fail'), {
+        character: () => pending.promise,
+      })
+
+      try {
+        pending.reject(new Error('404'))
+        await flushPromises()
+
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(findCapsule(localHost.getScene())).not.toBeNull()
+        localHost.render(0, 1 / 60)
+      } finally {
+        localGame.dispose()
+      }
+
+      // Rejection arriving after disposal stays silent and does not surface unhandled.
+      const latePending = deferred<CharacterBody>()
+      const lateHost = new FakeLoopHost()
+      const lateGame = createGame(lateHost.asEngine(), makeLevel('char-late-fail'), {
+        character: () => latePending.promise,
+      })
+      lateGame.dispose()
+      latePending.reject(new Error('cancelled'))
+      await flushPromises()
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      // A synchronous throw from the factory also falls back to the capsule.
+      const syncHost = new FakeLoopHost()
+      const syncGame = createGame(syncHost.asEngine(), makeLevel('char-sync-fail'), {
+        character: () => {
+          throw new Error('sync boom')
+        },
+      })
+      try {
+        expect(warn).toHaveBeenCalledTimes(2)
+        expect(findCapsule(syncHost.getScene())).not.toBeNull()
+      } finally {
+        syncGame.dispose()
+      }
     })
   })
 })

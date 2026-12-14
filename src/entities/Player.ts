@@ -4,6 +4,8 @@ import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import type { CharacterShape, PhysicsWorld } from '../systems/Physics'
+import { CapsuleBody } from './CapsuleBody'
+import type { CharacterBody } from './CharacterBody'
 
 // Tuning constants come from src/config/player.ts, grouped by the concern
 // they shape; the local names below keep the step logic unchanged.
@@ -30,7 +32,7 @@ const COYOTE_TIME = playerConfig.coyoteTime
 
 // Spawn point and collision shape.
 const SPAWN_POSITION = new THREE.Vector3(...playerConfig.spawnPosition)
-// Matches the visible capsule; the geometry is derived from it below.
+// Shared with CapsuleBody and PhysicsWorld so visuals and collision agree.
 const CHARACTER_SHAPE: CharacterShape = playerConfig.characterShape
 
 /** Wrap an angle into [-π, π), the half-open range the view yaw is kept inside. */
@@ -39,18 +41,21 @@ function wrapAngle(angle: number): number {
 }
 
 /**
- * Player placeholder with smoothed movement, gravity, and jumping, simulated at
- * the engine's fixed step against the block collision world. Also owns the
- * view angles (facing yaw and view pitch) that the third person camera follows.
+ * Player character with smoothed movement, gravity, and jumping, simulated at
+ * the engine's fixed step against the block collision world. Owns the view
+ * angles (facing yaw and view pitch) that the third person camera follows, and
+ * mounts a swappable `CharacterBody` under a render-interpolated transform root.
  */
 export class Player {
-  // The engine loops and collision world the player runs against, and the
-  // visible model it owns.
+  // The engine loops and collision world the player runs against, plus the
+  // transform root and visible body it owns.
   private readonly engine: Engine
   private readonly physics: PhysicsWorld
-  // The model's transform is the blended render state, written by the
+  // The root's transform is the blended render state, written by the
   // constructor, spawn(), and syncRender() only; the simulation never touches it.
-  private readonly model: THREE.Mesh
+  private readonly root: THREE.Group
+  // Visible body mounted under `root`, replaceable at runtime through setBody().
+  private body: CharacterBody
 
   // Simulation state: linear motion (velocity in world units per second,
   // position in world units).
@@ -97,6 +102,20 @@ export class Player {
   private readonly targetVelocity = new THREE.Vector3()
   // Constant up axis, used to derive `right` from `forward`.
   private readonly worldUp = new THREE.Vector3(0, 1, 0)
+  // Reusable render-frame snapshot passed to body.update(), so rendering does
+  // not allocate and a body cannot mutate `simVelocity`.
+  private readonly frameVelocity = new THREE.Vector3()
+  private readonly frameState: {
+    velocity: THREE.Vector3
+    facingYaw: number
+    grounded: boolean
+    paused: boolean
+  } = {
+    velocity: this.frameVelocity,
+    facingYaw: 0,
+    grounded: false,
+    paused: false,
+  }
 
   // Functions that remove this player's input and loop subscriptions.
   private readonly unsubscribeJump: () => void
@@ -108,29 +127,25 @@ export class Player {
   private isDisposed = false
 
   /**
-   * Create the player and add its placeholder model to the scene.
+   * Create the player and add its transform root (with the default capsule
+   * body unless overridden) to the scene.
    * @param engine The engine providing the scene, fixed-step loop, and update loop.
    * @param physics The collision world the player is simulated against.
+   * @param body Initial visible body; defaults to a green capsule matching `characterShape`.
    */
-  constructor(engine: Engine, physics: PhysicsWorld) {
+  constructor(
+    engine: Engine,
+    physics: PhysicsWorld,
+    body: CharacterBody = new CapsuleBody(CHARACTER_SHAPE),
+  ) {
     this.engine = engine
     this.physics = physics
 
-    // 8 cap × 32 radial segments: the defaults (4 × 8) read as an octagonal
-    // model and cast an octagonal shadow. The capsule matches the collision
-    // cylinder: total height twice the half height, mid-section minus the caps.
-    const geometry = new THREE.CapsuleGeometry(
-      CHARACTER_SHAPE.radius,
-      CHARACTER_SHAPE.halfHeight * 2 - CHARACTER_SHAPE.radius * 2,
-      8,
-      32,
-    )
-    const material = new THREE.MeshStandardMaterial({ color: 0x00ff88 })
-    this.model = new THREE.Mesh(geometry, material)
-    this.model.position.copy(SPAWN_POSITION)
-    this.model.castShadow = true
-    this.model.receiveShadow = true
-    engine.getScene().add(this.model)
+    this.root = new THREE.Group()
+    this.root.position.copy(SPAWN_POSITION)
+    this.body = body
+    this.root.add(this.body.object)
+    engine.getScene().add(this.root)
 
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
       if (!input.isButtonDown(MouseButton.Right)) return
@@ -149,13 +164,33 @@ export class Player {
       }
     })
 
-    this.unsubscribeUpdate = engine.onUpdate(() => this.syncRender())
+    this.unsubscribeUpdate = engine.onUpdate((deltaTime) => this.syncRender(deltaTime))
+  }
+
+  /**
+   * Replace the visible body mounted under the player's root. Detaches and
+   * disposes the previous body; if the player is already disposed, the
+   * incoming body is detached and disposed right away instead of being mounted.
+   */
+  setBody(body: CharacterBody): void {
+    if (this.isDisposed) {
+      body.object.removeFromParent()
+      body.dispose()
+      return
+    }
+    if (body === this.body) return
+
+    const previous = this.body
+    previous.object.removeFromParent()
+    this.body = body
+    this.root.add(body.object)
+    previous.dispose()
   }
 
   /**
    * Place the player at `position` (defaulting to the fallback spawn point),
    * reset its view to `yaw` (default 0) and the default pitch, zero velocity,
-   * and announce the new position through `player:spawn`.
+   * reset the visible body, and announce the new position through `player:spawn`.
    */
   spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
@@ -164,7 +199,7 @@ export class Player {
     // Reset the history too, so blending cannot streak across the teleport.
     this.simPosition.copy(target)
     this.previousSimPosition.copy(target)
-    this.model.position.copy(target)
+    this.root.position.copy(target)
     this.simVelocity.set(0, 0, 0)
     this.isGrounded = false
     this.timeSinceGrounded = 0
@@ -177,35 +212,27 @@ export class Player {
     this.currentPitch = INITIAL_PITCH
     this.previousPitch = INITIAL_PITCH
     this.targetPitch = INITIAL_PITCH
-    this.model.rotation.y = wrapped
-    eventBus.emit('player:spawn', { position: this.model.position.clone() })
+    this.root.rotation.y = wrapped
+    this.body.reset()
+    eventBus.emit('player:spawn', { position: this.root.position.clone() })
   }
 
-  /** Unsubscribe from input and loops, remove the model, and release its GPU resources. */
+  /** Unsubscribe from input and loops, remove the root and body, and release GPU resources. */
   dispose(): void {
     if (this.isDisposed) return
 
+    this.isDisposed = true
     this.unsubscribeJump()
     this.unsubscribeMouseMove()
     this.unsubscribeUpdate()
-    this.model.removeFromParent()
-    this.model.geometry.dispose()
-
-    const material = this.model.material
-    if (Array.isArray(material)) {
-      for (const item of material) {
-        item.dispose()
-      }
-    } else {
-      material.dispose()
-    }
-
-    this.isDisposed = true
+    this.body.object.removeFromParent()
+    this.root.removeFromParent()
+    this.body.dispose()
   }
 
   /** Current world position of the player. */
   get position(): THREE.Vector3 {
-    return this.model.position
+    return this.root.position
   }
 
   /** Horizontal orientation blended for the current render frame, in radians, wrapped to [-π, π). */
@@ -335,12 +362,19 @@ export class Player {
     this.isGrounded = contact.grounded
   }
 
-  /** Blend the last two simulation states into the mesh once per rendered frame. */
-  private syncRender(): void {
+  /** Blend the last two simulation states into the root, then update the visible body. */
+  private syncRender(deltaTime: number): void {
     if (this.isDisposed) return
 
     const alpha = this.engine.fixedAlpha
-    this.model.position.lerpVectors(this.previousSimPosition, this.simPosition, alpha)
-    this.model.rotation.y = THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, alpha)
+    this.root.position.lerpVectors(this.previousSimPosition, this.simPosition, alpha)
+    const renderedYaw = THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, alpha)
+    this.root.rotation.y = renderedYaw
+
+    this.frameVelocity.copy(this.simVelocity)
+    this.frameState.facingYaw = wrapAngle(renderedYaw)
+    this.frameState.grounded = this.isGrounded
+    this.frameState.paused = this.engine.isSimulationPaused
+    this.body.update(deltaTime, this.frameState)
   }
 }
