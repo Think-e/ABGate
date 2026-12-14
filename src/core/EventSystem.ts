@@ -30,8 +30,11 @@ export interface GameEvents {
    * listeners can apply level-scoped numbers to the level they belong to.
    */
   'world:loaded': Record<string, never>
-  /** The game flow entered `state`; `previous` is null before the first transition. */
-  'game:stateChanged': { state: GameFlowState; previous: GameFlowState | null }
+  /**
+   * The game flow entered `state`, leaving `previous`. The initial state is
+   * never announced, so `previous` is always a real state.
+   */
+  'game:stateChanged': { state: GameFlowState; previous: GameFlowState }
   /**
    * A fresh run started: the level was loaded, the character respawned, both
    * pools refilled, and the statistics zeroed. Sent unconditionally at the end

@@ -91,7 +91,7 @@ export class World {
    * @param blockRenderer Optional renderer for visible blocks; created on demand
    *   when omitted, and disposed together with the world.
    * @param searchlights Optional searchlight simulation; created without a
-   *   damage sink when omitted (main injects one wired to the vitals).
+   *   damage sink when omitted (`createGame` injects one wired to the vitals).
    */
   constructor(
     engine: Engine,

@@ -155,8 +155,7 @@ export class Player {
   /**
    * Place the player at `position` (defaulting to the fallback spawn point),
    * reset its view to `yaw` (default 0) and the default pitch, zero velocity,
-   * and announce the position. Call after all systems are wired up, so
-   * `player:spawn` listeners exist.
+   * and announce the new position through `player:spawn`.
    */
   spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
@@ -207,11 +206,6 @@ export class Player {
   /** Current world position of the player. */
   get position(): THREE.Vector3 {
     return this.model.position
-  }
-
-  /** Current world orientation of the player. */
-  get quaternion(): THREE.Quaternion {
-    return this.model.quaternion
   }
 
   /** Horizontal orientation blended for the current render frame, in radians, wrapped to [-π, π). */

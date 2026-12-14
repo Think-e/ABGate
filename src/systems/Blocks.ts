@@ -63,6 +63,9 @@ export interface BlockHit {
   readonly normal: THREE.Vector3 | null
 }
 
+// Process-wide and never reset (not by a world's `clear()`), so an id is unique
+// within a session but depends on how many blocks were created before it.
+// Diagnostics only; not a stable identifier for saves or replays.
 let nextBlockId = 0
 
 // Reusable vectors, so the geometry helpers allocate nothing per call beyond

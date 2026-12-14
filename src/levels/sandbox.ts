@@ -1,7 +1,7 @@
 import type { LevelBlockSpec, LevelData, SearchlightSpec } from '../world/LevelData'
 
 // Night theme: the dim cool moonlight makes the searchlight beams and their
-// shadows the dominant visual, which is the core gameplay read of step 3.
+// shadows the dominant visual.
 const SKY_COLOR = 0x0b1020
 const GROUND_COLOR = 0x8fb573
 const OBSTACLE_COLOR = 0xb08e5a
@@ -61,8 +61,8 @@ const ENCLOSURE_COLLIDERS: readonly LevelBlockSpec[] = [
   { center: [0, AIR_WALL_HEIGHT + 0.5, 0], size: [50, 1, 50], invisible: true },
 ]
 
-// Two rotating searchlights over the course, so the step-3 beam system can be
-// verified in the browser: one sweeping the warm-up area, one the far half.
+// Two rotating searchlights over the course: one sweeping the warm-up area,
+// one the far half.
 const SEARCHLIGHTS: readonly SearchlightSpec[] = [
   {
     position: [5, 9, -3],

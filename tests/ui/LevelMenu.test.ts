@@ -6,7 +6,7 @@ import { LevelMenu } from '../../src/ui/LevelMenu'
 import type { LevelMenuController } from '../../src/ui/LevelMenu'
 
 // Two registry entries so both the card grid and the 下一关 button can be
-// exercised; the real registry ships a single sandbox level.
+// exercised independently of what the real registry ships.
 const { LEVELS, LEVEL_A, LEVEL_B } = vi.hoisted(() => {
   const makeLevel = (id: string, name: string, description: string): LevelData => ({
     id,

@@ -460,7 +460,7 @@ export class Manipulation {
    */
   private planStretch(delta: number): number | null {
     const block = this.selected
-    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+    if (!block || block.state !== 'held') {
       return null
     }
 
@@ -524,7 +524,7 @@ export class Manipulation {
    */
   private rotateBy(angle: number): number {
     const block = this.selected
-    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+    if (!block || block.state !== 'held') {
       return 0
     }
 
@@ -554,7 +554,7 @@ export class Manipulation {
    */
   private tryRotate(delta: number): number {
     const block = this.selected
-    if (!block || (block.state !== 'resting' && block.state !== 'held')) {
+    if (!block || block.state !== 'held') {
       return 0
     }
 

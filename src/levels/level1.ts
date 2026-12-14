@@ -3,8 +3,8 @@ import type { LevelBlockSpec, LevelData, SearchlightSpec } from '../world/LevelD
 // The first real level: a ~60 m night course along -Z in three acts. Block
 // numbers lean on measured player figures (design.md): jump height ~1.09 m,
 // flat run-jump ~3.3 m, run-jump from a 1 m perch down ~4.4 m, plus ~0.5 m of
-// cylinder support tolerance. All rotation and mana numbers keep the plan's
-// initial values until the step-5 browser pass tunes them.
+// cylinder support tolerance. All rotation and mana numbers are provisional
+// until a browser pass tunes them.
 
 // Night palette in the sandbox's family: a dark pit floor reads as depth, and
 // the blue plank marks the one movable bridge piece.
