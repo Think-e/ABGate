@@ -3,8 +3,8 @@ import { uiConfig } from '../config/ui'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { ACTIONS, type ActionName } from '../core/InputManager'
-import type { Manipulation, StretchAxis } from '../systems/Manipulation'
-import type { PlayerVitals } from '../systems/PlayerVitals'
+import type { Manipulation, StretchAxis } from '../entities/Manipulation'
+import type { PlayerVitals } from '../entities/PlayerVitals'
 
 // How long the red damage vignette stays at full strength before fading.
 const HURT_FLASH_MS = uiConfig.hurtFlashMs

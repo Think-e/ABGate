@@ -27,7 +27,7 @@
 | R10 | P2     | 测试     | `level1.test.ts` 有常量自证的断言；滚轮一格的长度说法不一（已修复）                       | 读代码   |
 | R11 | P2     | 扩展     | 调参入口分散，递增难度关卡没有落脚点（已修复）                                            | 读代码   |
 | R12 | P2     | 扩展     | 关卡数据没有校验函数                                                                      | 读代码   |
-| R13 | P3     | 结构     | `World` 依赖一个具体关卡                                                                  | 读代码   |
+| R13 | P3     | 结构     | `World` 依赖一个具体关卡（已修复）                                                        | 读代码   |
 | R14 | P3     | 扩展     | 重开和死亡重置不发任何事件（已修复，见处理记录）                                          | 读代码   |
 | R15 | P3     | 规模     | 自动边界墙整块登记，格子数随地图面积增长                                                  | 探针复现 |
 | R16 | P3     | 规模     | 块组里有一块在动，three 每帧重算整组包围球                                                | 源码推断 |
@@ -35,7 +35,7 @@
 | R18 | P3     | 接口     | `Player.spawn()` 的重置范围取决于有没有传 `yaw`（已修复）                                 | 读代码   |
 | R19 | P3     | 维护     | HUD 按键提示是写死的字符串（已修复）                                                      | 读代码   |
 | R20 | P3     | 表现     | F3 在菜单和过关状态下无效                                                                 | 探针复现 |
-| R21 | P3     | 结构     | 层依赖方向和 `design.md` 的描述不一致                                                     | 读代码   |
+| R21 | P3     | 结构     | 层依赖方向和 `design.md` 的描述不一致（部分处理）                                         | 读代码   |
 | R22 | P3     | 维护     | 演练场的手写围墙和 `bounds` 是两套做法                                                    | 读代码   |
 
 ## 一、缺陷
@@ -200,11 +200,15 @@ shadowCamera.far = 3 * extent.radius
 
 ### R13（P3）`World` 依赖一个具体关卡
 
+> 2026-12-13 已修复，做法见文末"处理记录"。
+
 位置：`src/world/World.ts:3`、`:103`。
 
 通用的关卡加载器 import 了 `levels/sandbox`，只为给 `level` 参数一个默认值。`main.ts` 总是显式传入，默认值只有测试在用。结果是 `world` → `levels` → `world/LevelData` 的反向依赖。把 `level` 改成必填、测试里显式传入即可。
 
 ### R21（P3）层依赖方向和 `design.md` 的描述不一致
+
+> 2026-12-13 部分处理：`GameSession` 挪到 `src/session/`，`Manipulation` 挪到 `src/entities/`；`SearchlightSpec` 改由 `systems/Searchlights` 定义，关卡格式反过来引用它；分层由 `eslint.config.ts` 的 `no-restricted-imports` 守住。见文末"处理记录"。下面第二条（`PlayerVitals` 用全局总线）、第三条（`PhysicsWorld` 单角色）没有动。
 
 `design.md:49` 写的分层是 `core` → `systems`（纯模拟）→ `entities` / `world` / `ui` → `main`，并登记了 `Manipulation` 和 `GameSession` 两处跨层。这里补充另外几处：
 
@@ -459,3 +463,49 @@ shadowCamera.far = 3 * extent.radius
 - **变异检查**（各撤一处）：撤 R17 的实例化，1 条红；只回退 R18 的 `spawn` 一处，1 条红；R19 改回写死提示并把 `jump` 临时改绑 `KeyF`，提示用例红（提示里没有 `F 跳跃`）。过程插曲：R18 第一次变异用 `git stash` 回退 Player.ts 做基线，`push -- <path>` 把该文件暂存区里的条目一起带走、`pop` 又没带 `--index`，暂存标记丢了（文件内容无损，当时红 7 条是回退到更旧的 HEAD 版本所致）；改用只回退 `spawn` 一处的精确变异重做后才得到干净的红。
 - **验证**：typecheck、lint、format:check 全过，281 条测试全过（278 → 281）。浏览器实测（应用内浏览器，真实 Esc 键 + 窗口合成鼠标事件）：右下角提示与 `ACTIONS` 一致；右键拖拽把视角转到 yaw −1.4 / pitch 0.314 后调 `player.spawn()`，视角回 yaw 0 / pitch 0.4636，相机从侧后方回到角色正后方 (0, 4.15, 6)；按住 W 行走、二次出生、页面错误收集均正常，控制台无报错。R17 未在浏览器验证：游戏里只有一个 `PhysicsWorld`，多世界互相覆盖只能在单测里构造。
 - `design.md` 已同步：模块表（Physics、Hud 两行）、"按键"一节补提示生成说明、`Player.spawn` 的复位语义、测试矩阵（281，Physics / Player / Hud 三行）。
+
+### 2026-12-13：R13 已修复（附两处 `Engine` 改为类型导入）
+
+- **R13**：按建议把 `level` 改成必填，`src/world/World.ts` 不再 import `levels/sandbox`。必填参数不能排在可选参数后面，签名调成 `(engine, scene, physics, level, blockRenderer?, searchlights?)`。"启动加载哪一关"只剩 `src/game.ts` 的 `createGame(engine, initialLevel = DEFAULT_LEVEL)` 一处。
+- **调用点比正文说的多**：正文写"默认值只有测试在用"，实际依赖默认值的测试除了 `tests/systems/Physics.test.ts` 的两处 `new World(...)`（改为显式传 `SANDBOX_LEVEL`），还有 `tests/world/World.test.ts`——它的助手 `buildWorld(level?)` 自己带可选参数，8 条单关用例经它间接依赖默认值（断言是按演练场布局写的）。默认值挪进了这个助手：`buildWorld(level: LevelData = SANDBOX_LEVEL)`，8 处调用和断言都没动。其余调用点（`game.ts`、`World.test.ts`、`level1.test.ts`）只是按新顺序传参。
+- **附**（正文没有列，做 R13 / R21 的依赖梳理时发现）：`Player.ts` 和 `ThirdPersonCamera.ts` 只把 `Engine` 当类型用，却写成值导入；项目开着 `verbatimModuleSyntax`，这行 import 会原样留在产物里。两处改成 `import type`，和其余 8 个模块一致。
+- **变异检查**：把 `game.ts` 的实参换回旧顺序，`tests/game.test.ts` 10 条全红（`this.blockRenderer.clear is not a function` 等）。漏传 `level` 的情形在修改过程中实际出现过一次（测试助手还没改的时候）：typecheck 报 `TS2345`，`World.test.ts` 8 条红（`World.load` 解构 `environment` 时抛 `TypeError`）——必填参数由编译期和运行时两头兜住。`import type` 没有对应的红灯：撤回去四项检查照常全绿，改用脚本核对 TypeScript 的输出，HEAD 的产物里两个文件各有一行 `import { Engine } from '../core/Engine'`，改后没有，其余产物逐行相同（量的是 TypeScript 自己的输出，没有量打包器）。
+- **验证**：typecheck、lint、format:check 全过，281 条测试全过（数量不变）。浏览器未实测：实参只是换了位置，传的对象没变，`createGame()` 的接线由 `tests/game.test.ts` 覆盖。
+- **没有做的**：没有东西拦着有人把默认关卡加回 `World`，要拦是 R21 那条按目录限制 import 的 ESLint 规则的事。`import type` 的写法同理，这次没有加规则锁住。
+- `design.md` 已同步：模块表（`World`、`Player`、`ThirdPersonCamera` 三行）；决策记录"启动流程"一行的"启动即加载沙盒关"早已过时（见"小问题"），改为"默认关卡（`DEFAULT_LEVEL`，现为第 1 关）"。
+
+### 2026-12-13：R21 部分处理——`GameSession`、`Manipulation` 挪出 `systems/`
+
+- **做了什么**：纯移动，零逻辑改动。`src/systems/GameSession.ts` → `src/session/GameSession.ts`，`src/systems/Manipulation.ts` → `src/entities/Manipulation.ts`，两个测试文件跟着挪到 `tests/session/` 和 `tests/entities/`。移动的四个文件只改了 import 路径（2–8 行）；引用它们的地方改了路径：`game.ts` 两行、`ui/Hud.ts` 一行、`tests/ui/Hud.test.ts` 一行。
+- **为什么这么放**：`GameSession` 是流程编排（调 `World.load`、暂停引擎、开关输入），不是纯模拟，放在 `systems` 之上，它对 `world/LevelData`、`PlayerVitals` 的依赖就成了正向的。`Manipulation` 是角色的积木操作能力（带悬停线框、相机射线、输入监听），和 `Player` 同层，对 `Player` 的依赖从向上变成同层——这是 `design.md` 原先自己提的解法。
+- **层间依赖的变化**（脚本解析 import，值依赖 / 类型依赖条数）：`systems` → `entities` 从 0 / 1 变成没有；`systems` → `world` 从 1 / 2 变成 0 / 1，只剩 `Searchlights` 认 `SearchlightSpec` 这一条类型依赖，也就是正文第一条里还没处理的那半。`src/` 内共 65 条值依赖、48 条类型依赖，没有环。
+- **验证**：typecheck、lint、format:check 全过，20 个测试文件、281 条测试全过（数量都不变——文件移动时丢了或漏了测试，这两个数会变）。没有做变异检查：撤回这次修改等于把文件挪回去，在加 ESLint 分层规则之前没有任何检查会因此变红。浏览器未实测：只有 import 路径变了，`createGame()` 的接线由 `tests/game.test.ts` 覆盖。
+- **没有做的**：R21 剩下的三项没动（`Searchlights` 对 `LevelData` 的类型依赖、`PlayerVitals` 的全局总线、`PhysicsWorld` 的单角色）；按目录限制 import 的 ESLint 规则没有加，所以现在没有任何东西拦着有人把依赖方向改回去。正文里的 `src/systems/GameSession.ts`、`src/systems/Manipulation.ts`、`tests/systems/GameSession.test.ts`、`tests/systems/Manipulation.test.ts` 现在分别指 `src/session/`、`src/entities/` 下的同名文件。
+- `design.md` 已同步：模块表（两行的路径，`GameSession` 一行挪到 `ui` 三行之后）、分层描述一段（`… → entities / world / ui → session → main`，写明两个模块为什么这么放，并记下 `systems/` 剩的那一处向上类型依赖）、测试矩阵两个路径。
+
+### 2026-12-13：R21 续——`SearchlightSpec` 归位，ESLint 分层规则
+
+- **`SearchlightSpec` 归位**：接口从 `src/world/LevelData.ts` 搬进 `src/systems/Searchlights.ts`，`LevelData.ts` 改成 `import type` 并原地再导出，所以两个关卡文件和两个测试文件的导入路径都没动。`position` 原来写的是 `Vec3`（定义在 `LevelData.ts`），搬过去后内联成同一个元组类型。`Searchlights.ts` 不再 import `world/`，方向变成"关卡格式引用模拟的类型"，和 `LevelTuning` 引用 config 类型一致。接口里的 `color`、`intensity` 只有渲染器读，这一点没变。
+- **ESLint 规则**：`eslint.config.ts` 里加了一张 `LAYERS` 表（`config`、`core`、`systems`、`entities` / `world`、`levels`、`ui`、`session`，自下而上），每层生成一条 `no-restricted-imports`，用正则 `^(\.\./)+(上层名…)(/|$)` 拦住向上的 import，`import type` 和 `export … from` 一并拦。用的是核心规则在 ESLint 10.15 里自带的 `regex` 选项，没有加依赖。
+- **和之前说的不一样的地方**：依赖梳理时我把 `levels` 和 `world` 归成同一层。那样写规则会放行 `World` 重新 import `levels/sandbox`，也就是 R13 的回归，所以改成 `levels` 单独一层，夹在 `entities` / `world` 和 `ui` 之间。另外第一版规则给 `src/game.ts` 也生成了一条，但它和 `main.ts` 都在 `src/` 根下，互相的 import 写成 `./main`，规则只认 `../` 开头的路径，那一条永远匹配不上；核对时删掉了，`game.ts` 和 `main.ts` 不设规则。
+- **验证规则**：往 `src/` 各层目录里临时放了 43 个探针文件（每条用例一个文件，内容是一两条 import），跑一次 ESLint 后删除。21 条该拦的全部报错，22 条该放行的全部没报错，43 条都符合预期。其中两条是原样复现的回归：`world` 里值导入 `levels/sandbox`（R13 原来的写法），`systems` 里值导入 `world/LevelData` 的 `isInsideGoal`（`GameSession` 搬走之前的写法）。用 `--print-config` 逐层核对过每层拿到的正则；`game.ts`、`main.ts` 和 `tests/` 下没有这条规则。探针脚本本身出过两次错（同一层的用例写了同一个文件名，后写的覆盖了先写的），所以前两轮的结果是"全都没拦"，规则实际没有问题。
+- **导入图**（脚本解析）：按新的分层表，`src/` 里没有任何向上的 import，没有环，共 65 条值依赖、48 条类型依赖。
+- **验证**：typecheck、lint、format:check 全过，20 个测试文件、281 条测试全过（数量不变）。`eslint.config.ts` 不在 `tsconfig.json` 的 `include` 里，`npm run typecheck` 不检查它，我另外单独跑了一次 `tsc --noEmit`，通过。浏览器未实测：没有运行时行为改动（接口搬家是纯类型，ESLint 规则只在 lint 时生效）。
+- **没有做的**：R21 剩下的两条没动（`PlayerVitals` 用全局总线、`PhysicsWorld` 单角色）。规则按 import 路径的字面匹配，以后如果各层目录下再建子目录，或者引入路径别名，需要重新核对正则。
+- `design.md` 已同步：模块表（`Searchlights`、`LevelData` 两行）、分层描述那一段（补上 `levels` 这一层，换成"关卡格式引用模拟的类型"），并新增一段说明 ESLint 规则。
+
+### 2026-12-14：`PlayerVitals`、`Searchlights` 挪出 `systems/`
+
+- **做了什么**：纯移动，零逻辑改动。`src/systems/PlayerVitals.ts` → `src/entities/PlayerVitals.ts`，`src/systems/Searchlights.ts` → `src/world/Searchlights.ts`，两个测试文件跟着挪到 `tests/entities/` 和 `tests/world/`。留在原地的文件改了 11 行 import 路径：`game.ts` 两行，`world/World.ts`、`world/LevelData.ts`（import 和再导出，两行）、`world/SearchlightRenderer.ts`、`ui/Hud.ts`、`session/GameSession.ts` 各一行，`tests/ui/Hud.test.ts`、`tests/session/GameSession.test.ts`、`tests/world/SearchlightRenderer.test.ts` 各一行。移动的四个文件里有三个各改 1 行 import（`PlayerVitals.ts` 只引用 config 和 core，一行没动）。有几行顺带挪到所在文件里同目录 import 的位置，所以 import 的先后顺序也变了。
+- **为什么这么放**：`systems` 原先按"纯模拟"划，积木几何、空间哈希、物理世界和两条玩法规则混在一层。两个模块都比引用方需要的层低：`PlayerVitals` 的引用方是 `game.ts`（值）、`ui/Hud` 和 `session/GameSession`（类型），`entities` / `world` 里没有模块引用它（`Manipulation` 走结构化的 `ManaPool`）；`Searchlights` 的引用方是 `world/World`（值）、`world/LevelData` 和 `world/SearchlightRenderer`（类型），再加 `game.ts`。改按归属放：角色的状态进 `entities/`，和 `Player`、`Manipulation` 一起；关卡内容连同它的模拟进 `world/`，和 `SearchlightRenderer` 并排，由 `World` 持有。`systems` 只剩 `Blocks`、`SpatialHash`、`Physics`。`LAYERS` 表没动，`entities` 和 `world` 本来就是同一层。
+- **层间依赖的变化**：`systems` → `world` 最后一条类型依赖（`LevelData` 引用 `Searchlights` 的 `SearchlightSpec`）没有了，现在是同层内 `world/LevelData` → `world/Searchlights`。脚本解析 `src/` 的 import：没有向上的 import，没有环（全部边、只算值边都是 0）；相对路径的大小写与实际文件名全部一致。R21 的三条里，这一条到此处理完，剩下 `PlayerVitals` 用全局总线、`PhysicsWorld` 单角色两条。
+- **验证**：改动前后各录一份确定性回放轨迹做对比。临时探针 `tests/zz-golden.test.ts` 用 `createGame()` 走公开接口：选中并搬运积木、走进光束扣血到死亡重开、摔伤、长摔致死、坠线、菜单暂停与恢复、切到未调参的关卡、扫掠灯扫过、走进终点过关、过关后重开；每步记录血蓝与上限、位置速度、每盏灯的朝向、受照状态、每块积木的位姿与状态、SpotLight 目标、相机。共 1119 条记录，改动前连跑两次一致，改动后与基准逐字节相同；探针用后已删除。typecheck、lint、format:check 全过，20 个测试文件、281 条测试全过（数量不变）。浏览器未实测：只有 import 路径变了。
+- **没有做的**：`SearchlightSpec` 仍由 `world/Searchlights.ts` 定义、`world/LevelData.ts` 再导出。两者现在同层，也可以把类型并进 `LevelData.ts`、去掉再导出，但那会改掉 12-13"模拟自己定义数据形状"的决定，留给用户定。正文和 R21 下面那条 12-13 的备注保持原样，里面的 `src/systems/Searchlights.ts`、`src/systems/PlayerVitals.ts`、`tests/systems/` 下的两个测试，现在分别指 `src/world/`、`src/entities/` 和对应的 `tests/` 目录下的同名文件。
+- `design.md` 已同步：模块表（两行的路径和位置：`PlayerVitals` 排在 `entities` 三行之后，`Searchlights` 排在 `SearchlightRenderer` 和 `World` 之间；`LevelData` 一行改成再导出 `world/Searchlights` 的定义）、分层描述一段（`systems`（通用机制），写明两个模块为什么这么放）、探照灯一节的模拟路径、测试矩阵两个路径。
+
+### 2026-12-14：`SearchlightSpec` 并入 `world/LevelData.ts`
+
+- **做了什么**：纯类型移动，零逻辑改动。`SearchlightSpec` 接口从 `src/world/Searchlights.ts` 搬回 `src/world/LevelData.ts`，排在 `LevelBlockSpec` 之后，`position` 和其它 spec 一样写成 `Vec3`（与原来内联的元组是同一个类型）；`LevelData.ts` 里的 `import type` 和再导出去掉，`Searchlights.ts` 改成从 `./LevelData` 以类型导入。两个关卡文件和测试本来就从 `LevelData` 导入，路径没动。这改掉了 12-13"模拟自己定义数据形状"的放法：数据形状跟着关卡格式走，读它的模块来引用。
+- **层间依赖**：同层内 `world/LevelData` → `world/Searchlights` 的那条类型依赖反过来，变成 `world/Searchlights` → `world/LevelData`；`LevelData` 现在只依赖 three 和 `config/level` 的类型。
+- **验证**（按"不要过度检查"从简）：typecheck、lint、format:check 全过，20 个测试文件、281 条测试全过（数量不变）。没有录回放轨迹，浏览器未实测：改动只有 `import type`、`export type` 和接口声明，编译后都会被擦掉（推断，没有对照产物）。
+- `design.md` 已同步：模块表 `LevelData`、`Searchlights` 两行的职责和依赖，分层描述一段的末句。

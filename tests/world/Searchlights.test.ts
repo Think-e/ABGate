@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import type { DamageSource } from '../../src/core/EventSystem'
 import { PhysicsWorld } from '../../src/systems/Physics'
-import { Searchlights } from '../../src/systems/Searchlights'
 import type { SearchlightSpec } from '../../src/world/LevelData'
+import { Searchlights } from '../../src/world/Searchlights'
 
 const FIXED_DT = 1 / 60
 

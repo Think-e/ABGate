@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { searchlightsConfig } from '../config/searchlights'
 import type { SearchlightsConfig } from '../config/searchlights'
 import type { DamageSource } from '../core/EventSystem'
-import type { SearchlightSpec } from '../world/LevelData'
-import type { PhysicsWorld } from './Physics'
+import type { PhysicsWorld } from '../systems/Physics'
+import type { SearchlightSpec } from './LevelData'
 
 // Raycasts stop this short of the sample point, so a block face flush with the
 // point (a plank resting on the head) counts as blocking instead of borderline.

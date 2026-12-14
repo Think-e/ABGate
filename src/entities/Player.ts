@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { playerConfig } from '../config/player'
-import { Engine } from '../core/Engine'
+import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import type { CharacterShape, PhysicsWorld } from '../systems/Physics'

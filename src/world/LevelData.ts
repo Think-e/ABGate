@@ -18,8 +18,12 @@ export interface LevelBlockSpec {
   readonly color?: number
 }
 
-/** Fixed-position, constant-speed rotating searchlight definition. */
+/**
+ * One searchlight as a level defines it: fixed position, constant-speed
+ * rotation. `color` and `intensity` are read by the beam renderer only.
+ */
 export interface SearchlightSpec {
+  /** Lamp origin. */
   readonly position: Vec3
   /** Cone half-angle in radians. */
   readonly halfAngle: number

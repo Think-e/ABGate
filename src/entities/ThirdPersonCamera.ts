@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { cameraConfig } from '../config/camera'
-import { Engine } from '../core/Engine'
+import type { Engine } from '../core/Engine'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 

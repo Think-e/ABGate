@@ -1,7 +1,51 @@
 import js from '@eslint/js'
+import type { Linter } from 'eslint'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import { defineConfig } from 'eslint/config'
+
+// The directory layers of src/, bottom first (design.md, 代码结构): a module
+// imports only from its own layer and the layers below it, `import type`
+// included. Names in one row share a layer and may import each other. Adding a
+// layer, or allowing an exception, is a change to this table.
+const LAYERS = [
+  ['config'],
+  ['core'],
+  ['systems'],
+  ['entities', 'world'],
+  ['levels'],
+  ['ui'],
+  ['session'],
+]
+
+// src/game.ts and src/main.ts sit above every layer, `game` below `main`. They
+// get no rule of their own: nothing above them is worth sealing.
+const TOP_FILES = ['game', 'main']
+
+/** The lint config of one layer: reject every import that would reach upward. */
+function sealLayer(index: number): Linter.Config {
+  const above = [...LAYERS.slice(index + 1).flat(), ...TOP_FILES]
+  return {
+    files: LAYERS[index].map((name) => `src/${name}/**/*.ts`),
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          // The import path is matched as written, so the layer directories
+          // must stay directly under src/: an upward import is one or more
+          // `../` followed by the name of a higher layer.
+          patterns: [
+            {
+              regex: String.raw`^(\.\./)+(${above.join('|')})(/|$)`,
+              message:
+                "Layering (design.md, 代码结构): import only from this module's own layer and the layers below it; type-only imports count too.",
+            },
+          ],
+        },
+      ],
+    },
+  }
+}
 
 export default defineConfig([
   {
@@ -28,4 +72,5 @@ export default defineConfig([
       ],
     },
   },
+  ...LAYERS.map((_, index) => sealLayer(index)),
 ])

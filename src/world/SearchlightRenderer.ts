@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { searchlightsConfig } from '../config/searchlights'
 import type { Engine } from '../core/Engine'
-import type { SearchlightState } from '../systems/Searchlights'
+import type { SearchlightState } from './Searchlights'
 
 // One full turn, for wrapping interpolated yaws onto the shortest arc.
 const TWO_PI = Math.PI * 2

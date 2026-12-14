@@ -2,10 +2,10 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { eventBus, type GameEvents } from '../../src/core/EventSystem'
 import { input } from '../../src/core/InputManager'
+import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
-import { GameSession } from '../../src/systems/GameSession'
-import type { GameWorldView, GamePlayerView } from '../../src/systems/GameSession'
-import { PlayerVitals } from '../../src/systems/PlayerVitals'
+import { GameSession } from '../../src/session/GameSession'
+import type { GameWorldView, GamePlayerView } from '../../src/session/GameSession'
 import type { GoalSpec, LevelData } from '../../src/world/LevelData'
 
 // A goal far enough from the spawn that standing at spawn does not clear.

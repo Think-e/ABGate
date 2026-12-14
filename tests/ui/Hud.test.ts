@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIONS, type ActionName } from '../../src/core/InputManager'
-import type { Manipulation } from '../../src/systems/Manipulation'
-import { PlayerVitals } from '../../src/systems/PlayerVitals'
+import type { Manipulation } from '../../src/entities/Manipulation'
+import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import { Hud } from '../../src/ui/Hud'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 

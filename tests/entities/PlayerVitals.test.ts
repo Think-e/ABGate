@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { eventBus } from '../../src/core/EventSystem'
 import type { DamageSource } from '../../src/core/EventSystem'
-import { PlayerVitals } from '../../src/systems/PlayerVitals'
+import { PlayerVitals } from '../../src/entities/PlayerVitals'
 
 // Slightly above the fixed step, so a single tick registers as elapsed time.
 const STEP = 1 / 60 + 1e-9

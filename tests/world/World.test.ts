@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { eventBus } from '../../src/core/EventSystem'
-import { LEVELS } from '../../src/levels'
+import { LEVELS, SANDBOX_LEVEL } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
 import type { LevelData } from '../../src/world/LevelData'
@@ -17,11 +17,12 @@ const EXPECTED_COLLIDERS = 31
 // it.
 const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
 
-function buildWorld(level?: LevelData) {
+/** Build a world over `level`, by default the sandbox the block counts above describe. */
+function buildWorld(level: LevelData = SANDBOX_LEVEL) {
   const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics, undefined, level)
+  const world = new World(host.asEngine(), scene, physics, level)
   return { host, scene, physics, world }
 }
 

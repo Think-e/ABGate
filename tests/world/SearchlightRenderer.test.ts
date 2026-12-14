@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { PhysicsWorld } from '../../src/systems/Physics'
-import { Searchlights } from '../../src/systems/Searchlights'
 import { SearchlightRenderer } from '../../src/world/SearchlightRenderer'
+import { Searchlights } from '../../src/world/Searchlights'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
 const FIXED_DT = 1 / 60

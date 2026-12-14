@@ -2,13 +2,12 @@ import * as THREE from 'three'
 import { worldConfig } from '../config/world'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
-import { SANDBOX_LEVEL } from '../levels/sandbox'
 import type { PhysicsWorld } from '../systems/Physics'
-import { Searchlights } from '../systems/Searchlights'
 import { BlockRenderer } from './BlockRenderer'
 import { buildBoundaryWalls, toVector3 } from './LevelData'
 import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
+import { Searchlights } from './Searchlights'
 
 // Level dressing and shadow parameters come from src/config/world.ts.
 const START_MARKER_DROP = worldConfig.startMarkerDrop
@@ -82,14 +81,15 @@ export class World {
   private isDisposed = false
 
   /**
-   * Create the world manager and immediately load `level` (defaulting to the
-   * built-in sandbox level).
+   * Create the world manager and immediately load `level`.
    * @param engine The engine providing the frame loop for the block renderer.
    * @param scene The scene to populate with level geometry and lighting.
    * @param physics The collision world receiving level blocks.
+   * @param level Initial level definition to load. Required: which level boots
+   *   is the composition root's choice (see `createGame`), so this loader
+   *   stays independent of the level registry.
    * @param blockRenderer Optional renderer for visible blocks; created on demand
    *   when omitted, and disposed together with the world.
-   * @param level Initial level definition to load.
    * @param searchlights Optional searchlight simulation; created without a
    *   damage sink when omitted (main injects one wired to the vitals).
    */
@@ -97,8 +97,8 @@ export class World {
     engine: Engine,
     scene: THREE.Scene,
     physics: PhysicsWorld,
+    level: LevelData,
     blockRenderer?: BlockRenderer,
-    level: LevelData = SANDBOX_LEVEL,
     searchlights?: Searchlights,
   ) {
     this.scene = scene

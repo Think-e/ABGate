@@ -4,10 +4,10 @@ import type { ManaCosts } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
-import { distanceToFootprint } from './Blocks'
-import type { Block, BlockShape } from './Blocks'
-import type { PhysicsWorld } from './Physics'
-import type { Player } from '../entities/Player'
+import { distanceToFootprint } from '../systems/Blocks'
+import type { Block, BlockShape } from '../systems/Blocks'
+import type { PhysicsWorld } from '../systems/Physics'
+import type { Player } from './Player'
 
 // Tuning constants come from src/config/manipulation.ts, grouped by the
 // concern they shape; the local names below keep the step logic unchanged.

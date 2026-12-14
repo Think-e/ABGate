@@ -7,15 +7,15 @@ import type { Engine } from './core/Engine'
 import { eventBus } from './core/EventSystem'
 import { DEFAULT_LEVEL } from './levels'
 import { PhysicsWorld } from './systems/Physics'
-import { Manipulation } from './systems/Manipulation'
-import { PlayerVitals } from './systems/PlayerVitals'
-import { Searchlights } from './systems/Searchlights'
-import { GameSession } from './systems/GameSession'
+import { GameSession } from './session/GameSession'
 import { BlockRenderer } from './world/BlockRenderer'
 import { toVector3 } from './world/LevelData'
 import type { LevelData } from './world/LevelData'
+import { Searchlights } from './world/Searchlights'
 import { World } from './world/World'
 import { Player } from './entities/Player'
+import { PlayerVitals } from './entities/PlayerVitals'
+import { Manipulation } from './entities/Manipulation'
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
@@ -78,8 +78,8 @@ export function createGame(engine: Engine, initialLevel: LevelData = DEFAULT_LEV
     engine,
     engine.getScene(),
     physics,
-    blockRenderer,
     initialLevel,
+    blockRenderer,
     searchlights,
   )
   const player = new Player(engine, physics)
