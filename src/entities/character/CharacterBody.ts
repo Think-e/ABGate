@@ -15,6 +15,12 @@ export interface CharacterFrameState {
   readonly facingYaw: number
   /** Whether the latest simulation step found ground under the character. */
   readonly grounded: boolean
+  /**
+   * Fall distance in meters of the latest landing, from the fall's highest
+   * feet height to the feet height at touchdown; 0 before the first one.
+   * Bodies read it on the frame `grounded` turns true.
+   */
+  readonly landingFallDistance: number
   /** Whether fixed-step simulation is currently paused (menu or cleared). */
   readonly paused: boolean
   /** Whether a block is currently held by the manipulation system. */

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
-import type { CharacterBody, CharacterFrameState } from '../../src/entities/CharacterBody'
+import type { CharacterBody, CharacterFrameState } from '../../src/entities/character/CharacterBody'
 import { Player } from '../../src/entities/Player'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -410,6 +410,7 @@ describe('Player', () => {
       velocity: THREE.Vector3
       facingYaw: number
       grounded: boolean
+      landingFallDistance: number
       paused: boolean
       rootPosition: THREE.Vector3 | null
       rootYaw: number | null
@@ -440,6 +441,7 @@ describe('Player', () => {
             velocity: state.velocity.clone(),
             facingYaw: state.facingYaw,
             grounded: state.grounded,
+            landingFallDistance: state.landingFallDistance,
             paused: state.paused,
             rootPosition: object.parent ? object.parent.position.clone() : null,
             rootYaw: object.parent ? object.parent.rotation.y : null,
@@ -554,6 +556,24 @@ describe('Player', () => {
       body.updates.length = 0
       host.render(0, 1 / 60)
       expect(body.updates[0].paused).toBe(true)
+    })
+
+    it('hands the landing fall distance to update() once the character is back on the ground', () => {
+      const body = makeFakeBody()
+      player.setBody(body)
+
+      // A plain jump lasts ~0.66 s; the frame after touchdown reports its arc
+      // height (~1.09 m) together with the grounded flag.
+      jump()
+      host.step(1)
+      body.updates.length = 0
+      host.render(1, 1 / 60)
+
+      expect(player.grounded).toBe(true)
+      const frame = body.updates.at(-1)!
+      expect(frame.grounded).toBe(true)
+      expect(frame.landingFallDistance).toBeGreaterThan(1.0)
+      expect(frame.landingFallDistance).toBeLessThan(1.2)
     })
 
     it('dispose() detaches and disposes the active body once, and rejects late setBody()', () => {

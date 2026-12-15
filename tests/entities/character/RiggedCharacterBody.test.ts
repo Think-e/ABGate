@@ -1,48 +1,21 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
-import { characterConfig } from '../../src/config/character'
-import type { CharacterStateName } from '../../src/config/character'
-import { eventBus } from '../../src/core/EventSystem'
-import { FbxCharacterBody } from '../../src/entities/loadCharacter'
-import type { FbxRoot } from '../../src/entities/loadCharacter'
-import type { CharacterFrameState } from '../../src/entities/CharacterBody'
+import { characterConfig } from '../../../src/config/character'
+import type { CharacterStateName } from '../../../src/config/character'
+import type { CharacterFrameState } from '../../../src/entities/character/CharacterBody'
+import { prepareMixamoRig } from '../../../src/entities/character/MixamoAssets'
+import type { FbxRoot } from '../../../src/entities/character/MixamoAssets'
+import { RiggedCharacterBody } from '../../../src/entities/character/RiggedCharacterBody'
+import { hipsLiftClip, makeModelRoot } from '../../helpers/characterRig'
 
 const STATE_NAMES = Object.keys(characterConfig.files) as CharacterStateName[]
-
-/** A stand-in "model" root: a 4 m tall box on the ground plus one named bone. */
-function makeModelRoot(clips: THREE.AnimationClip[]): FbxRoot {
-  const root = new THREE.Group() as FbxRoot
-  // Bounding box spans y ∈ [0, 4], feet on the ground plane.
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 4, 1))
-  mesh.position.y = 2
-  root.add(mesh)
-
-  const bone = new THREE.Bone()
-  bone.name = 'Hips'
-  root.add(bone)
-  root.animations = clips
-  return root
-}
-
-/** A skeleton-only stand-in, like the Without Skin downloads. */
-function makeClipRoot(name: string, tracks: THREE.KeyframeTrack[] = []): FbxRoot {
-  const root = new THREE.Group() as FbxRoot
-  root.animations = [new THREE.AnimationClip(name, 1, tracks)]
-  return root
-}
-
-/** A one-second clip that lifts the `Hips` bone by one meter. */
-function hipsLiftClip(): THREE.AnimationClip {
-  return new THREE.AnimationClip('mixamo.com', 1, [
-    new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 1, 0, 0, 2, 0]),
-  ])
-}
 
 function frameState(
   overrides: Partial<{
     velocity: THREE.Vector3
     facingYaw: number
     grounded: boolean
+    landingFallDistance: number
     paused: boolean
     heldBlock: boolean
     heldBlockCenter: THREE.Vector3
@@ -52,6 +25,7 @@ function frameState(
     velocity: overrides.velocity ?? new THREE.Vector3(),
     facingYaw: overrides.facingYaw ?? 0,
     grounded: overrides.grounded ?? true,
+    landingFallDistance: overrides.landingFallDistance ?? 0,
     paused: overrides.paused ?? false,
     heldBlock: overrides.heldBlock ?? false,
     heldBlockCenter: overrides.heldBlockCenter ?? new THREE.Vector3(),
@@ -62,7 +36,7 @@ function frameState(
 function makeBody(
   model: FbxRoot,
   overrides: Partial<Record<CharacterStateName, THREE.AnimationClip>> = {},
-): FbxCharacterBody {
+): RiggedCharacterBody {
   const roots = new Map<CharacterStateName, FbxRoot>()
   roots.set('idle', model)
   for (const state of STATE_NAMES) {
@@ -73,7 +47,7 @@ function makeBody(
       roots.set(state, root)
     }
   }
-  return new FbxCharacterBody(roots)
+  return new RiggedCharacterBody(prepareMixamoRig(roots))
 }
 
 /** The arm bones' config names, spelled out once. */
@@ -117,14 +91,14 @@ function makeArmModel(clips: THREE.AnimationClip[]): FbxRoot {
 }
 
 /** Fresh world matrices, then the unit direction the hanging arm points at. */
-function armPointing(body: FbxCharacterBody, forearm: THREE.Object3D): THREE.Vector3 {
+function armPointing(body: RiggedCharacterBody, forearm: THREE.Object3D): THREE.Vector3 {
   body.object.updateMatrixWorld(true)
   const shoulder = body.object.getObjectByName(ARM_BONE)!.getWorldPosition(new THREE.Vector3())
   return forearm.getWorldPosition(new THREE.Vector3()).sub(shoulder).normalize()
 }
 
 /** The elbow bend in degrees: angle between upper-arm and forearm directions. */
-function elbowAngle(body: FbxCharacterBody): number {
+function elbowAngle(body: RiggedCharacterBody): number {
   body.object.updateMatrixWorld(true)
   const shoulder = body.object.getObjectByName(ARM_BONE)!.getWorldPosition(new THREE.Vector3())
   const elbow = body.object.getObjectByName(FOREARM_BONE)!.getWorldPosition(new THREE.Vector3())
@@ -134,46 +108,7 @@ function elbowAngle(body: FbxCharacterBody): number {
   return (Math.acos(THREE.MathUtils.clamp(upper.dot(fore), -1, 1)) * 180) / Math.PI
 }
 
-describe('FbxCharacterBody', () => {
-  it('rejects a set without the idle root', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('forward', makeClipRoot('forward'))
-    expect(() => new FbxCharacterBody(roots)).toThrow('missing the idle root')
-  })
-
-  it('rejects an idle root without a skinned mesh', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('idle', makeClipRoot('idle'))
-    expect(() => new FbxCharacterBody(roots)).toThrow('carries no skinned mesh')
-  })
-
-  it('rejects a state root without a clip', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('idle', makeModelRoot([new THREE.AnimationClip('mixamo.com', 1, [])]))
-    const bare = new THREE.Group() as FbxRoot
-    bare.animations = []
-    roots.set('forward', bare)
-    expect(() => new FbxCharacterBody(roots)).toThrow('carries no clip')
-  })
-
-  it('rejects a clip targeting bones the idle skeleton does not have', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('idle', makeModelRoot([new THREE.AnimationClip('mixamo.com', 1, [])]))
-    roots.set(
-      'forward',
-      makeClipRoot('forward', [new THREE.VectorKeyframeTrack('Toe.position', [0, 1], [0, 0, 0])]),
-    )
-    expect(() => new FbxCharacterBody(roots)).toThrow(
-      'targets bones the idle skeleton does not have: Toe',
-    )
-  })
-
-  it('rejects a set missing one of the seven required state animations', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('idle', makeModelRoot([new THREE.AnimationClip('mixamo.com', 1, [])]))
-    expect(() => new FbxCharacterBody(roots)).toThrow('missing the forward animation')
-  })
-
+describe('RiggedCharacterBody', () => {
   it('applies idle frame 0 immediately on construction so a paused boot menu is not T-posed', () => {
     const body = makeBody(makeModelRoot([hipsLiftClip()]))
     const hips = body.object.getObjectByName('Hips')!
@@ -277,7 +212,7 @@ describe('FbxCharacterBody', () => {
     body.dispose()
   })
 
-  it('plays landing from its touchdown offset on player:landed and scales hold to drop height', () => {
+  it('plays landing from its touchdown offset when grounded turns true and scales hold to drop height', () => {
     // Landing clip maps time [0, 1] linearly onto Hips.y [0, 1] so clip start time is observable.
     const landClip = new THREE.AnimationClip('landing', 1, [
       new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 1, 0]),
@@ -285,14 +220,17 @@ describe('FbxCharacterBody', () => {
     const body = makeBody(makeModelRoot([hipsLiftClip()]), { landing: landClip })
     const hips = body.object.getObjectByName('Hips')!
 
+    // Every landing here is one airborne frame, then the grounded frame that
+    // reports the drop through the snapshot.
+
     // Tiny settle drop below landingMinFallDistance stays in idle.
-    eventBus.emit('player:landed', { fallDistance: 0.05 })
-    body.update(0.05, frameState())
+    body.update(0.05, frameState({ grounded: false }))
+    body.update(0.05, frameState({ landingFallDistance: 0.05 }))
     expect(body.state).toBe('idle')
 
     // Plain jump (~1.1 m): enters landing at clipStartSeconds.landing and holds for ~0.38 s.
-    eventBus.emit('player:landed', { fallDistance: 1.1 })
-    body.update(0.15, frameState()) // finishes the 0.1 s landing crossfade
+    body.update(0.05, frameState({ grounded: false }))
+    body.update(0.15, frameState({ landingFallDistance: 1.1 })) // finishes the 0.1 s landing crossfade
     expect(body.state).toBe('landing')
     expect(hips.position.y).toBeCloseTo((characterConfig.clipStartSeconds.landing ?? 0) + 0.15, 2)
 
@@ -304,8 +242,8 @@ describe('FbxCharacterBody', () => {
     expect(body.state).toBe('idle')
 
     // High drop (3.5 m, ~0.67 s hold): stays in landing well past the plain-jump duration.
-    eventBus.emit('player:landed', { fallDistance: 3.5 })
-    body.update(0.5, frameState())
+    body.update(0.05, frameState({ grounded: false }))
+    body.update(0.5, frameState({ landingFallDistance: 3.5 }))
     expect(body.state).toBe('landing')
 
     // Moving away cancels the hold so stopping immediately after goes to idle, not landing.
@@ -315,8 +253,8 @@ describe('FbxCharacterBody', () => {
     expect(body.state).toBe('idle')
 
     // Reset clears an active landing hold and returns to idle immediately.
-    eventBus.emit('player:landed', { fallDistance: 3.5 })
-    body.update(0.05, frameState())
+    body.update(0.05, frameState({ grounded: false }))
+    body.update(0.05, frameState({ landingFallDistance: 3.5 }))
     expect(body.state).toBe('landing')
     body.reset()
     expect(body.state).toBe('idle')
@@ -345,7 +283,7 @@ describe('FbxCharacterBody', () => {
     body.update(0.05, frameState({ grounded: false, velocity: new THREE.Vector3(0, -2, 0) }))
     expect(body.state).toBe('air')
 
-    // Touching down again without a landing event settles into idle.
+    // Touching down again without a fall to hold settles into idle.
     body.update(0.05, frameState())
     expect(body.state).toBe('idle')
     body.dispose()
@@ -395,19 +333,6 @@ describe('FbxCharacterBody', () => {
     body.dispose()
   })
 
-  it('rejects a set missing the required jump animation (no reduced 7-state mode)', () => {
-    const roots = new Map<CharacterStateName, FbxRoot>()
-    roots.set('idle', makeModelRoot([hipsLiftClip()]))
-    for (const state of STATE_NAMES) {
-      if (state !== 'idle' && state !== 'jump') {
-        const root = new THREE.Group() as FbxRoot
-        root.animations = [new THREE.AnimationClip(state, 1, [])]
-        roots.set(state, root)
-      }
-    }
-    expect(() => new FbxCharacterBody(roots)).toThrow('missing the jump animation')
-  })
-
   it('reset() cancels an active jump hold back to idle and disarms the takeoff', () => {
     const body = makeBody(makeModelRoot([hipsLiftClip()]))
 
@@ -429,7 +354,7 @@ describe('FbxCharacterBody', () => {
     body.dispose()
   })
 
-  it('dispose() releases every mesh and material once and unsubscribes from player:landed', () => {
+  it('dispose() releases every mesh and material once', () => {
     const model = makeModelRoot([hipsLiftClip()])
     const mesh = model.children.find((child): child is THREE.Mesh => child instanceof THREE.Mesh)!
     const geometryDispose = vi.spyOn(mesh.geometry, 'dispose')
@@ -442,9 +367,9 @@ describe('FbxCharacterBody', () => {
     expect(geometryDispose).toHaveBeenCalledTimes(1)
     expect(materialDispose).toHaveBeenCalledTimes(1)
 
-    // Late landing events after dispose do not revive or throw.
-    eventBus.emit('player:landed', { fallDistance: 2 })
-    body.update(0.05, frameState())
+    // Touching down after dispose does not revive or throw.
+    body.update(0.05, frameState({ grounded: false }))
+    body.update(0.05, frameState({ landingFallDistance: 2 }))
     expect(body.state).toBe('idle')
   })
 

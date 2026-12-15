@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { playerConfig } from '../config/player'
-import type { CharacterShape } from '../config/player'
+import { playerConfig } from '../../config/player'
+import type { CharacterShape } from '../../config/player'
 import type { CharacterBody, CharacterFrameState } from './CharacterBody'
 
 /**

@@ -11,8 +11,9 @@ import { describe, expect, it } from 'vitest'
 import { characterConfig } from '../../src/config/character'
 import { REQUIRED_STATE_NAMES } from '../../src/config/character'
 import type { CharacterStateName } from '../../src/config/character'
-import { FbxCharacterBody } from '../../src/entities/loadCharacter'
-import type { FbxRoot } from '../../src/entities/loadCharacter'
+import { prepareMixamoRig } from '../../src/entities/character/MixamoAssets'
+import type { FbxRoot } from '../../src/entities/character/MixamoAssets'
+import { RiggedCharacterBody } from '../../src/entities/character/RiggedCharacterBody'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 
 // Vitest runs from the repo root, where `public/` sits.
@@ -124,7 +125,7 @@ describe.skipIf(!assetsExist)('Mixamo character assets', () => {
   })
 
   it('the built body stands at the target height with the feet on the cylinder bottom', () => {
-    const body = new FbxCharacterBody(roots)
+    const body = new RiggedCharacterBody(prepareMixamoRig(roots))
     body.object.updateMatrixWorld(true)
 
     const box = new THREE.Box3().setFromObject(body.object)

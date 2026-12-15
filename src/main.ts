@@ -1,7 +1,7 @@
 import './style.css'
 import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
-import { loadCharacter } from './entities/loadCharacter'
+import { loadCharacter } from './entities/character/MixamoAssets'
 import { createGame } from './game'
 
 const engine = new Engine()

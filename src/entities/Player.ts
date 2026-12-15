@@ -4,8 +4,8 @@ import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import type { CharacterShape, PhysicsWorld } from '../systems/Physics'
-import { CapsuleBody } from './CapsuleBody'
-import type { CharacterBody } from './CharacterBody'
+import { CapsuleBody } from './character/CapsuleBody'
+import type { CharacterBody } from './character/CharacterBody'
 
 // Tuning constants come from src/config/player.ts, grouped by the concern
 // they shape; the local names below keep the step logic unchanged.
@@ -92,6 +92,9 @@ export class Player {
   // grounded step; landing compares it against the feet height to get the
   // fall distance (a jump arc counts, so jumps off ledges drop farther).
   private peakFeetY = SPAWN_POSITION.y - CHARACTER_SHAPE.halfHeight
+  // Fall distance of the latest landing, handed to the visible body through
+  // the frame snapshot (the landing hold scales with it).
+  private landingFallDistance = 0
 
   // Reusable vectors, so the simulation does not allocate per step.
   // Overwritten every step: unit vectors along the current facing.
@@ -109,6 +112,7 @@ export class Player {
     velocity: THREE.Vector3
     facingYaw: number
     grounded: boolean
+    landingFallDistance: number
     paused: boolean
     heldBlock: boolean
     heldBlockCenter: THREE.Vector3
@@ -116,6 +120,7 @@ export class Player {
     velocity: this.frameVelocity,
     facingYaw: 0,
     grounded: false,
+    landingFallDistance: 0,
     paused: false,
     heldBlock: false,
     heldBlockCenter: new THREE.Vector3(),
@@ -369,6 +374,7 @@ export class Player {
     if (contact.grounded) {
       if (!this.isGrounded) {
         const fallDistance = this.peakFeetY - feetY
+        this.landingFallDistance = fallDistance
         if (fallDistance > 1e-6) {
           eventBus.emit('player:landed', { fallDistance })
         }
@@ -392,6 +398,7 @@ export class Player {
     this.frameVelocity.copy(this.simVelocity)
     this.frameState.facingYaw = wrapAngle(renderedYaw)
     this.frameState.grounded = this.isGrounded
+    this.frameState.landingFallDistance = this.landingFallDistance
     this.frameState.paused = this.engine.isSimulationPaused
     const heldBlock = this.heldBlockSource?.() ?? null
     this.frameState.heldBlock = heldBlock !== null

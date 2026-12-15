@@ -1,5 +1,5 @@
-import * as THREE from 'three'
-import type { CharacterStateName } from '../config/character'
+import type * as THREE from 'three'
+import type { CharacterStateName } from '../../config/character'
 
 /**
  * Per-frame inputs of the animation state selection. The body keeps one
@@ -112,78 +112,4 @@ export function clipPlaybackRate(
   }
   const reference = referenceSpeeds[state]
   return reference > 0 ? speed / reference : 1
-}
-
-/** Seconds in `deltaTime` it takes the reach weight to move toward its target. */
-export interface ArmReachTiming {
-  readonly riseSeconds: number
-  readonly fallSeconds: number
-}
-
-/**
- * Advance the held-block reach weight one render frame: a linear ramp to 1
- * over `riseSeconds` while a block is held, back to 0 over `fallSeconds` once
- * released, clamped at both ends so it can neither overshoot nor restart.
- */
-export function advanceArmReachWeight(
-  current: number,
-  holding: boolean,
-  deltaTime: number,
-  timing: ArmReachTiming,
-): number {
-  const rate = holding ? 1 / timing.riseSeconds : -1 / timing.fallSeconds
-  return THREE.MathUtils.clamp(current + rate * deltaTime, 0, 1)
-}
-
-/**
- * Anatomy limits of the reach azimuth in radians, measured from the facing:
- * negative is to the character's left, positive to its right. The right arm
- * sweeps the whole front out to the side, but stops short of crossing the
- * chest on the left.
- */
-export interface ArmReachLimits {
-  readonly leftRadians: number
-  readonly rightRadians: number
-}
-
-/**
- * The unit world direction an arm reaches toward the block, from
- * `toBlock` (shoulder-to-block, unnormalized), never twisting backward and
- * never crossing over to the far left: the character-space azimuth is
- * clamped to `[leftRadians, rightRadians]` measured from the facing, so a
- * block behind or hard left reaches at most to the clamped side point while
- * the front-half is untouched. Elevation is left alone — reaching down at a
- * block on the ground or up at a raised one is wanted. Near-vertical
- * directions have no azimuth to clamp and pass through unchanged.
- */
-export function aimReachDirection(
-  out: THREE.Vector3,
-  toBlock: THREE.Vector3,
-  facingYaw: number,
-  limits: ArmReachLimits,
-): THREE.Vector3 {
-  const sin = Math.sin(facingYaw)
-  const cos = Math.cos(facingYaw)
-  // Character space, matching `characterSpaceSpeeds`: positive x is right,
-  // positive z is forward.
-  const right = toBlock.x * cos + toBlock.z * -sin
-  const forward = toBlock.x * -sin + toBlock.z * -cos
-  const horizontal = Math.hypot(right, forward)
-  if (horizontal < 1e-6) return out.copy(toBlock).normalize()
-
-  const azimuth = THREE.MathUtils.clamp(
-    Math.atan2(right, forward),
-    limits.leftRadians,
-    limits.rightRadians,
-  )
-  const clampedRight = horizontal * Math.sin(azimuth)
-  const clampedForward = horizontal * Math.cos(azimuth)
-  // Back to world: right = (cos, 0, -sin), forward = (-sin, 0, -cos).
-  return out
-    .set(
-      clampedRight * cos + clampedForward * -sin,
-      toBlock.y,
-      clampedRight * -sin + clampedForward * -cos,
-    )
-    .normalize()
 }
