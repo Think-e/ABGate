@@ -100,6 +100,10 @@ export function createGame(
   const player = new Player(engine, physics)
   const thirdPersonCamera = new ThirdPersonCamera(engine, camera, player, physics)
   const manipulation = new Manipulation(engine, physics, player, vitals)
+  // The reach pose: the player's body reads the held block per rendered frame
+  // to aim the right arm, so the wiring goes through a provider instead of
+  // giving the player a whole-system dependency.
+  player.setHeldBlockSource(() => manipulation.selectedBlock)
   const hud = new Hud(engine, vitals, manipulation)
   const debugPanel = new DebugPanel(engine, player, camera)
 

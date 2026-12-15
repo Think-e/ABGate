@@ -110,12 +110,20 @@ export class Player {
     facingYaw: number
     grounded: boolean
     paused: boolean
+    heldBlock: boolean
+    heldBlockCenter: THREE.Vector3
   } = {
     velocity: this.frameVelocity,
     facingYaw: 0,
     grounded: false,
     paused: false,
+    heldBlock: false,
+    heldBlockCenter: new THREE.Vector3(),
   }
+  // Where the held block's center comes from each render frame, wired by the
+  // composition root once the manipulation system exists. Null (the default,
+  // and in tests) means no block source, so bodies never see a held block.
+  private heldBlockSource: (() => { readonly position: THREE.Vector3 } | null) | null = null
 
   // Functions that remove this player's input and loop subscriptions.
   private readonly unsubscribeJump: () => void
@@ -185,6 +193,16 @@ export class Player {
     this.body = body
     this.root.add(body.object)
     previous.dispose()
+  }
+
+  /**
+   * Provide the per-frame source of the currently held block (or null when
+   * nothing is held, including when passing null to clear). The composition
+   * root wires it to the manipulation system's selection once both exist;
+   * bodies read it through their frame state.
+   */
+  setHeldBlockSource(source: (() => { readonly position: THREE.Vector3 } | null) | null): void {
+    this.heldBlockSource = source
   }
 
   /**
@@ -375,6 +393,13 @@ export class Player {
     this.frameState.facingYaw = wrapAngle(renderedYaw)
     this.frameState.grounded = this.isGrounded
     this.frameState.paused = this.engine.isSimulationPaused
+    const heldBlock = this.heldBlockSource?.() ?? null
+    this.frameState.heldBlock = heldBlock !== null
+    if (heldBlock) {
+      // Copy: the block's live position is simulation state a body must not
+      // retain (the interface doc forbids retaining frame-state references).
+      this.frameState.heldBlockCenter.copy(heldBlock.position)
+    }
     this.body.update(deltaTime, this.frameState)
   }
 }

@@ -17,6 +17,13 @@ export interface CharacterFrameState {
   readonly grounded: boolean
   /** Whether fixed-step simulation is currently paused (menu or cleared). */
   readonly paused: boolean
+  /** Whether a block is currently held by the manipulation system. */
+  readonly heldBlock: boolean
+  /**
+   * Center of the held block in world space, for aiming the reach pose; only
+   * meaningful while `heldBlock` is true (kept from the last held frame then).
+   */
+  readonly heldBlockCenter: THREE.Vector3
 }
 
 /**
