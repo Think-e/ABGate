@@ -4,11 +4,12 @@ import { characterConfig } from '../../../src/config/character'
 import type { CharacterStateName } from '../../../src/config/character'
 import type { CharacterFrameState } from '../../../src/entities/character/CharacterBody'
 import { prepareMixamoRig } from '../../../src/entities/character/MixamoAssets'
-import type { FbxRoot } from '../../../src/entities/character/MixamoAssets'
+import type { CharacterAssetFile } from '../../../src/entities/character/MixamoAssets'
 import { RiggedCharacterBody } from '../../../src/entities/character/RiggedCharacterBody'
-import { hipsLiftClip, makeModelRoot } from '../../helpers/characterRig'
+import { hipsLiftClip, makeModelAsset } from '../../helpers/characterRig'
+import { REQUIRED_STATE_NAMES } from '../../../src/config/character'
 
-const STATE_NAMES = Object.keys(characterConfig.files) as CharacterStateName[]
+const STATE_NAMES = REQUIRED_STATE_NAMES
 
 function frameState(
   overrides: Partial<{
@@ -32,22 +33,23 @@ function frameState(
   }
 }
 
-/** Build a valid body around one model root, optionally giving clips per state. */
+/** Build a valid body around one model asset, optionally giving clips per state. */
 function makeBody(
-  model: FbxRoot,
+  model: CharacterAssetFile,
   overrides: Partial<Record<CharacterStateName, THREE.AnimationClip>> = {},
 ): RiggedCharacterBody {
-  const roots = new Map<CharacterStateName, FbxRoot>()
-  roots.set('idle', model)
-  for (const state of STATE_NAMES) {
-    if (state !== 'idle') {
-      const clip = overrides[state]
-      const root = new THREE.Group() as FbxRoot
-      root.animations = [clip ?? new THREE.AnimationClip(state, 1, [])]
-      roots.set(state, root)
-    }
+  // The model's first clip is its idle motion; overrides win per state; the
+  // remaining states get silent stand-in clips. Every clip is renamed to its
+  // state, so the fixtures' own clip names never matter.
+  const animations = STATE_NAMES.map((state) =>
+    state === 'idle'
+      ? (model.animations[0] ?? new THREE.AnimationClip(state, 1, []))
+      : (overrides[state] ?? new THREE.AnimationClip(state, 1, [])),
+  )
+  for (const [index, clip] of animations.entries()) {
+    clip.name = STATE_NAMES[index]
   }
-  return new RiggedCharacterBody(prepareMixamoRig(roots))
+  return new RiggedCharacterBody(prepareMixamoRig({ object: model.object, animations }))
 }
 
 /** The arm bones' config names, spelled out once. */
@@ -73,8 +75,8 @@ function armIdleClip(): THREE.AnimationClip {
 }
 
 /** The idle model plus a hanging right-arm chain: elbow 1 m down, hand below it. */
-function makeArmModel(clips: THREE.AnimationClip[]): FbxRoot {
-  const root = makeModelRoot(clips)
+function makeArmModel(clips: THREE.AnimationClip[]): CharacterAssetFile {
+  const asset = makeModelAsset(clips)
   const arm = new THREE.Bone()
   arm.name = ARM_BONE
   arm.position.set(0, 2, 0)
@@ -86,8 +88,8 @@ function makeArmModel(clips: THREE.AnimationClip[]): FbxRoot {
   hand.position.set(0, -0.5, 0)
   arm.add(forearm)
   forearm.add(hand)
-  root.add(arm)
-  return root
+  asset.object.add(arm)
+  return asset
 }
 
 /** Fresh world matrices, then the unit direction the hanging arm points at. */
@@ -110,7 +112,7 @@ function elbowAngle(body: RiggedCharacterBody): number {
 
 describe('RiggedCharacterBody', () => {
   it('applies idle frame 0 immediately on construction so a paused boot menu is not T-posed', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
     const hips = body.object.getObjectByName('Hips')!
 
     expect(body.state).toBe('idle')
@@ -119,7 +121,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('scales the model to the target height with the feet on the cylinder bottom', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
     body.object.updateMatrixWorld(true)
 
     expect(body.object.rotation.y).toBeCloseTo(characterConfig.facingYawOffset, 5)
@@ -143,7 +145,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('update() advances the idle clip and reset() rewinds it to the start pose', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
     const hips = body.object.getObjectByName('Hips')!
 
     body.update(0.3, frameState())
@@ -159,7 +161,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('update() freezes the clip while the simulation is paused', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
     const hips = body.object.getObjectByName('Hips')!
 
     body.update(0.3, frameState())
@@ -180,7 +182,7 @@ describe('RiggedCharacterBody', () => {
     const forwardClip = new THREE.AnimationClip('forward', 1, [
       new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 10, 0]),
     ])
-    const body = makeBody(makeModelRoot([hipsLiftClip()]), { forward: forwardClip })
+    const body = makeBody(makeModelAsset([hipsLiftClip()]), { forward: forwardClip })
     const hips = body.object.getObjectByName('Hips')!
 
     // Move at half the forward reference speed: finish the crossfade first, then step 0.2 s
@@ -217,7 +219,7 @@ describe('RiggedCharacterBody', () => {
     const landClip = new THREE.AnimationClip('landing', 1, [
       new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 1, 0]),
     ])
-    const body = makeBody(makeModelRoot([hipsLiftClip()]), { landing: landClip })
+    const body = makeBody(makeModelAsset([hipsLiftClip()]), { landing: landClip })
     const hips = body.object.getObjectByName('Hips')!
 
     // Every landing here is one airborne frame, then the grounded frame that
@@ -265,7 +267,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('plays jump on an upward takeoff, falls through to air, and lands back to idle', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()])) // default 1 s jump clip (0.67 s playable -> 0.70 s min hold)
+    const body = makeBody(makeModelAsset([hipsLiftClip()])) // default 1 s jump clip (0.67 s playable -> 0.70 s min hold)
 
     // Takeoff: airborne with upward velocity arms the jump hold for at least jumpHoldMinSeconds.
     const rising = new THREE.Vector3(0, 6.6, 0)
@@ -298,7 +300,7 @@ describe('RiggedCharacterBody', () => {
         [0, 1.0, 0, 0, 0.6, 0, 0, 1.0, 0, 0, 1.8, 0],
       ),
     ])
-    const body = makeBody(makeModelRoot([hipsLiftClip()]), { jump: jumpClip })
+    const body = makeBody(makeModelAsset([hipsLiftClip()]), { jump: jumpClip })
     const hips = body.object.getObjectByName('Hips')!
 
     // Construction capped the takeoff spike to frame 0's standing height and
@@ -321,7 +323,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('walks off a ledge straight into air without arming the jump hold', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
 
     // First airborne frame already falls (gravity applied during the step).
     body.update(0.05, frameState({ grounded: false, velocity: new THREE.Vector3(0, -0.33, 5) }))
@@ -334,7 +336,7 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('reset() cancels an active jump hold back to idle and disarms the takeoff', () => {
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
 
     body.update(0.05, frameState({ grounded: false, velocity: new THREE.Vector3(0, 6.6, 0) }))
     expect(body.state).toBe('jump')
@@ -355,8 +357,10 @@ describe('RiggedCharacterBody', () => {
   })
 
   it('dispose() releases every mesh and material once', () => {
-    const model = makeModelRoot([hipsLiftClip()])
-    const mesh = model.children.find((child): child is THREE.Mesh => child instanceof THREE.Mesh)!
+    const model = makeModelAsset([hipsLiftClip()])
+    const mesh = model.object.children.find(
+      (child): child is THREE.Mesh => child instanceof THREE.Mesh,
+    )!
     const geometryDispose = vi.spyOn(mesh.geometry, 'dispose')
     const materialDispose = vi.spyOn(mesh.material as THREE.MeshStandardMaterial, 'dispose')
 
@@ -376,7 +380,7 @@ describe('RiggedCharacterBody', () => {
   it('runs the state machine without the arm bones, reach silently off', () => {
     // A skeleton without the reach bones (unlike any Mixamo character) still
     // plays every state; holding a block neither throws nor disturbs it.
-    const body = makeBody(makeModelRoot([hipsLiftClip()]))
+    const body = makeBody(makeModelAsset([hipsLiftClip()]))
     const hips = body.object.getObjectByName('Hips')!
 
     body.update(0.1, frameState({ heldBlock: true, heldBlockCenter: new THREE.Vector3(0, 0, -5) }))

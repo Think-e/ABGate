@@ -8,7 +8,7 @@ const engine = new Engine()
 input.init(engine.getRenderer().domElement)
 
 // Every system, wired together in createGame; the game opens in the level menu.
-// The rigged character replaces the capsule once the FBX files are loaded; until
+// The rigged character replaces the capsule once the GLB is loaded; until
 // then (or when loading fails) the green capsule stays on screen.
 const game = createGame(engine, undefined, { character: () => loadCharacter() })
 engine.start()

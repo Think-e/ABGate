@@ -1,14 +1,14 @@
 import * as THREE from 'three'
-import type { FbxRoot } from '../../src/entities/character/MixamoAssets'
+import type { CharacterAssetFile } from '../../src/entities/character/MixamoAssets'
 
 /**
- * Stand-ins for the parsed Mixamo downloads, so the rig and body tests run
+ * Stand-in for the loaded character GLB, so the rig and body tests run
  * without real files.
  */
 
-/** A stand-in "model" root: a 4 m tall box on the ground plus one named bone. */
-export function makeModelRoot(clips: THREE.AnimationClip[]): FbxRoot {
-  const root = new THREE.Group() as FbxRoot
+/** A stand-in asset: a 4 m tall box on the ground plus one named bone. */
+export function makeModelAsset(clips: THREE.AnimationClip[]): CharacterAssetFile {
+  const root = new THREE.Group()
   // Bounding box spans y ∈ [0, 4], feet on the ground plane.
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 4, 1))
   mesh.position.y = 2
@@ -17,15 +17,7 @@ export function makeModelRoot(clips: THREE.AnimationClip[]): FbxRoot {
   const bone = new THREE.Bone()
   bone.name = 'Hips'
   root.add(bone)
-  root.animations = clips
-  return root
-}
-
-/** A skeleton-only stand-in, like the Without Skin downloads. */
-export function makeClipRoot(name: string, tracks: THREE.KeyframeTrack[] = []): FbxRoot {
-  const root = new THREE.Group() as FbxRoot
-  root.animations = [new THREE.AnimationClip(name, 1, tracks)]
-  return root
+  return { object: root, animations: clips }
 }
 
 /** A one-second clip that lifts the `Hips` bone by one meter. */

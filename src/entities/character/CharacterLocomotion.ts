@@ -23,7 +23,7 @@ export interface CharacterAnimationInput {
 
 /**
  * Resolve the animation state for one render frame. Pure and asset-free, so
- * the rules are unit-testable without any FBX. Priority order:
+ * the rules are unit-testable without any asset files. Priority order:
  *
  * 1. airborne plays the takeoff clip while its hold lasts (`jump`) and the
  *    fall pose afterwards (`air`) — walking off a ledge goes straight to

@@ -14,7 +14,7 @@ import type { CharacterAnimationInput } from './CharacterLocomotion'
 /**
  * A rigged character ready to animate: one visible skeleton and one clip per
  * state, all sharing that skeleton. Carries nothing specific to an asset
- * format — `MixamoAssets` prepares one from the FBX downloads.
+ * format — `MixamoAssets` prepares one from the merged GLB.
  */
 export interface CharacterRig {
   /**

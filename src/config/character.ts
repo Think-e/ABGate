@@ -21,10 +21,14 @@ export const REQUIRED_STATE_NAMES: CharacterStateName[] = [
 
 /** Visible character model and its Mixamo animation clips. */
 export interface CharacterConfig {
-  /** Directory under `public/` the FBX files live in, with trailing slash. */
+  /** Directory under `public/` the merged character GLB lives in, with trailing slash. */
   readonly baseUrl: string
-  /** Animation file per state name; `idle.fbx` carries the skin, the rest are skeleton-only. */
-  readonly files: Readonly<Record<CharacterStateName, string>>
+  /**
+   * The merged GLB: one skinned model plus one clip named after each state.
+   * Built from the eight FBX downloads in `assets/models/character/` by
+   * `tools/export_character_glb.py` (Blender headless).
+   */
+  readonly glbFile: string
   /** Height the loaded model is scaled to, matching the collision cylinder. */
   readonly targetHeight: number
   /**
@@ -116,16 +120,7 @@ export interface CharacterConfig {
 
 export const characterConfig: CharacterConfig = {
   baseUrl: 'models/character/',
-  files: {
-    idle: 'idle.fbx',
-    forward: 'run-forward.fbx',
-    backward: 'walk-backward.fbx',
-    left: 'strafe-left.fbx',
-    right: 'strafe-right.fbx',
-    jump: 'jump.fbx',
-    air: 'fall.fbx',
-    landing: 'land.fbx',
-  },
+  glbFile: 'character.glb',
   // The visible model matches the collision cylinder's total height, and its
   // feet rest on the cylinder's bottom (halfHeight below the root's center).
   targetHeight: playerConfig.characterShape.halfHeight * 2,
@@ -173,8 +168,9 @@ export const characterConfig: CharacterConfig = {
   // the weight rises while holding and settles back after release. The right
   // side sweeps to the pure side, the left stops 45° short of the chest;
   // the forearm straightens with the aim so walk/jump elbow bends do not
-  // leave the hand pointing elsewhere. Mixamo FBXLoader strips the
-  // `mixamorig:` prefix, hence the bare names.
+  // leave the hand pointing elsewhere. three's loaders sanitize
+  // `mixamorig:RightArm` to `mixamorigRightArm` when they name nodes and
+  // tracks, hence the bare names.
   armReach: {
     armBoneName: 'mixamorigRightArm',
     forearmBoneName: 'mixamorigRightForeArm',

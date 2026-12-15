@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { characterConfig } from '../../config/character'
 import { REQUIRED_STATE_NAMES } from '../../config/character'
 import type { CharacterStateName } from '../../config/character'
@@ -8,32 +8,32 @@ import type { CharacterBody } from './CharacterBody'
 import type { CharacterRig } from './RiggedCharacterBody'
 
 /**
- * FBXLoader's result: a group with the parsed animation clips attached. The
- * field exists at runtime but is not part of the `Group` type.
+ * One loaded character asset: a model hierarchy plus the named clips that
+ * drive it. The merged GLB (built from the Mixamo FBX downloads by
+ * `tools/export_character_glb.py`) carries one skinned model and one clip per
+ * state name; this is also the shape the tests fake.
  */
-export interface FbxRoot extends THREE.Group {
-  animations: THREE.AnimationClip[]
+export interface CharacterAssetFile {
+  readonly object: THREE.Group
+  readonly animations: THREE.AnimationClip[]
 }
 
 /**
- * Turn one parsed FBX root per state — the skinned model of `idle.fbx` plus
- * seven skeleton-only files, all downloaded from one Mixamo character — into
- * a rig. Throws with a precise reason when the set cannot drive one model, so
- * the caller keeps the capsule fallback instead of a broken character.
+ * Turn one loaded GLB — the skinned model plus the eight state clips merged
+ * from the Mixamo downloads — into a rig. Throws with a precise reason when
+ * the asset cannot drive one model, so the caller keeps the capsule fallback
+ * instead of a broken character.
  *
- * Everything that knows the character comes from Mixamo as FBX lives here:
- * the body that plays the rig (`RiggedCharacterBody`) only sees a
+ * Everything that knows where the character asset comes from lives here: the
+ * body that plays the rig (`RiggedCharacterBody`) only sees a
  * `CharacterRig`.
  */
-export function prepareMixamoRig(roots: ReadonlyMap<CharacterStateName, FbxRoot>): CharacterRig {
-  const idleRoot = roots.get('idle')
-  if (!idleRoot) {
-    throw new Error('character assets are missing the idle root')
-  }
+export function prepareMixamoRig(asset: CharacterAssetFile): CharacterRig {
+  const root = asset.object
 
   let hasSkin = false
   const boneNames = new Set<string>()
-  idleRoot.traverse((node) => {
+  root.traverse((node) => {
     if (node instanceof THREE.Mesh) {
       hasSkin = true
     } else if (node instanceof THREE.Bone) {
@@ -41,14 +41,19 @@ export function prepareMixamoRig(roots: ReadonlyMap<CharacterStateName, FbxRoot>
     }
   })
   if (!hasSkin) {
-    throw new Error('idle.fbx carries no skinned mesh; re-download it with With Skin')
+    throw new Error(
+      'character asset carries no skinned mesh; rebuild the GLB from an idle.fbx downloaded with With Skin',
+    )
   }
 
   const clips = new Map<CharacterStateName, THREE.AnimationClip>()
-  for (const [state, root] of roots) {
-    const clip = root.animations[0]
+  const byName = new Map(asset.animations.map((clip) => [clip.name, clip]))
+  for (const state of REQUIRED_STATE_NAMES) {
+    const clip = byName.get(state)
     if (!clip) {
-      throw new Error(`the ${state} animation carries no clip`)
+      throw new Error(
+        `character asset is missing the ${state} animation; rebuild the GLB with all eight downloads`,
+      )
     }
     // One shared clip per state; renaming keeps mixer lookups readable.
     clip.name = state
@@ -57,15 +62,9 @@ export function prepareMixamoRig(roots: ReadonlyMap<CharacterStateName, FbxRoot>
     const missing = unreachableTrackNodes(clip, boneNames)
     if (missing.length > 0) {
       throw new Error(
-        `the ${state} animation targets bones the idle skeleton does not have: ` +
-          `${missing.join(', ')}; all files must come from the same Mixamo character`,
+        `the ${state} animation targets bones the skeleton does not have: ` +
+          `${missing.join(', ')}; the GLB must come from one Mixamo character`,
       )
-    }
-  }
-
-  for (const state of REQUIRED_STATE_NAMES) {
-    if (!clips.has(state)) {
-      throw new Error(`character assets are missing the ${state} animation`)
     }
   }
 
@@ -75,7 +74,7 @@ export function prepareMixamoRig(roots: ReadonlyMap<CharacterStateName, FbxRoot>
   // and transitions into `air` / `landing` do not pop vertically.
   clampUpwardRootLift(clips.get('jump')!)
 
-  return { object: normalize(idleRoot), clips }
+  return { object: normalize(root), clips }
 }
 
 /**
@@ -138,17 +137,14 @@ function clampUpwardRootLift(clip: THREE.AnimationClip): void {
 }
 
 /**
- * Load the eight character FBX files concurrently and build the body. Rejects
- * when any file is missing or inconsistent (including `jump.fbx`), leaving
- * the caller's capsule fallback in place.
+ * Load the merged character GLB and build the body. Rejects when the file is
+ * missing or inconsistent, leaving the caller's capsule fallback in place.
+ * The GLB is merged from the eight FBX downloads in `assets/models/character/`
+ * by `tools/export_character_glb.py` (Blender headless).
  */
 export async function loadCharacter(baseUrl = characterConfig.baseUrl): Promise<CharacterBody> {
-  const loader = new FBXLoader()
-  const entries = await Promise.all(
-    REQUIRED_STATE_NAMES.map(async (state) => {
-      const root = (await loader.loadAsync(baseUrl + characterConfig.files[state])) as FbxRoot
-      return [state, root] as const
-    }),
+  const gltf = await new GLTFLoader().loadAsync(baseUrl + characterConfig.glbFile)
+  return new RiggedCharacterBody(
+    prepareMixamoRig({ object: gltf.scene, animations: gltf.animations }),
   )
-  return new RiggedCharacterBody(prepareMixamoRig(new Map(entries)))
 }
