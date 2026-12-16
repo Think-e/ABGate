@@ -6,7 +6,7 @@
 export { engineConfig } from './engine'
 export type { EngineConfig } from './engine'
 export { cameraConfig } from './camera'
-export type { CameraConfig } from './camera'
+export type { CameraConfig, ViewMode } from './camera'
 export { playerConfig } from './player'
 export type { PlayerConfig } from './player'
 export { vitalsConfig } from './vitals'

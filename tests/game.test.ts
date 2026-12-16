@@ -109,6 +109,13 @@ function crateOf(): Block {
   return found!
 }
 
+/** The camera's position, asserted component-wise. */
+function expectCameraAt(x: number, y: number, z: number): void {
+  expect(game.camera.position.x).toBeCloseTo(x, 3)
+  expect(game.camera.position.y).toBeCloseTo(y, 3)
+  expect(game.camera.position.z).toBeCloseTo(z, 3)
+}
+
 /** Where a world point currently sits on screen, in client pixels. */
 function onScreen(point: THREE.Vector3): { clientX: number; clientY: number } {
   game.camera.updateMatrixWorld()
@@ -229,6 +236,32 @@ describe('createGame', () => {
       expect(game.searchlights.isPlayerLit).toBe(false)
       // Reloading reuses the systems; nothing re-registered behind the loop.
       expect(host.subscriberCount).toBe(subscribers)
+    })
+  })
+
+  describe('camera poses', () => {
+    it('switches the pose the frame after the view mode changes', () => {
+      host.render()
+      expectCameraAt(0, 4.15, 6)
+
+      press('F5') // first person: the eye over the character
+      host.render()
+      expectCameraAt(0, 2.05, 0)
+
+      press('F5') // back on the orbit
+      host.render()
+      expectCameraAt(0, 4.15, 6)
+    })
+
+    it('stops following once the game is disposed', () => {
+      host.render()
+      const drawn = game.camera.position.clone()
+
+      game.dispose()
+      game.player.position.set(10, 0, 0)
+      host.render()
+
+      expect(game.camera.position).toEqual(drawn)
     })
   })
 

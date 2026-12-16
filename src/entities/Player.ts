@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { ViewMode } from '../config/camera'
 import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
@@ -14,12 +15,30 @@ import type { CharacterBody } from './character/CharacterBody'
 const MOVE_SPEED = playerConfig.moveSpeed
 const MOVEMENT_SMOOTHING = playerConfig.movementSmoothing
 
-// View angles, driven by the mouse and followed by the third person camera.
+// View angles, driven by the mouse and followed by the camera. Each mode
+// brings its own pitch limits and spawn pitch: third person looks down its
+// orbit, first person sweeps the full range around the eye.
 const MOUSE_SENSITIVITY = playerConfig.mouseSensitivity
 const VIEW_SMOOTHING = playerConfig.viewSmoothing
-const INITIAL_PITCH = playerConfig.initialPitch
-const MIN_PITCH = THREE.MathUtils.degToRad(playerConfig.minPitchDegrees)
-const MAX_PITCH = THREE.MathUtils.degToRad(playerConfig.maxPitchDegrees)
+
+/** The pitch limits and spawn pitch of one view mode, in radians. */
+interface ViewSpec {
+  readonly initialPitch: number
+  readonly minPitch: number
+  readonly maxPitch: number
+}
+
+const THIRD_PERSON_VIEW: ViewSpec = {
+  initialPitch: playerConfig.thirdPersonInitialPitch,
+  minPitch: THREE.MathUtils.degToRad(playerConfig.thirdPersonMinPitchDegrees),
+  maxPitch: THREE.MathUtils.degToRad(playerConfig.thirdPersonMaxPitchDegrees),
+}
+
+const FIRST_PERSON_VIEW: ViewSpec = {
+  initialPitch: playerConfig.firstPersonInitialPitch,
+  minPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMinPitchDegrees),
+  maxPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMaxPitchDegrees),
+}
 // One full turn, for wrapping the yaw.
 const TWO_PI = Math.PI * 2
 
@@ -43,8 +62,9 @@ function wrapAngle(angle: number): number {
 /**
  * Player character with smoothed movement, gravity, and jumping, simulated at
  * the engine's fixed step against the block collision world. Owns the view
- * angles (facing yaw and view pitch) that the third person camera follows, and
- * mounts a swappable `CharacterBody` under a render-interpolated transform root.
+ * mode (third person orbit or first person eye, F5 toggles) and the view
+ * angles (facing yaw and view pitch) that the camera follows, and mounts a
+ * swappable `CharacterBody` under a render-interpolated transform root.
  */
 export class Player {
   // The engine loops and collision world the player runs against, plus the
@@ -72,11 +92,14 @@ export class Player {
   private previousYaw = 0
   // The facing requested through mouse input; currentYaw damps toward it.
   private targetYaw = 0
-  private currentPitch = INITIAL_PITCH
+  private currentPitch = THIRD_PERSON_VIEW.initialPitch
   // currentPitch before the latest fixed step, saved for blending.
-  private previousPitch = INITIAL_PITCH
+  private previousPitch = THIRD_PERSON_VIEW.initialPitch
   // The pitch requested through mouse input; currentPitch damps toward it.
-  private targetPitch = INITIAL_PITCH
+  private targetPitch = THIRD_PERSON_VIEW.initialPitch
+  // The view mode: the camera reads it each frame; the view spec (pitch
+  // limits and spawn pitch) and the visible body's visibility follow it.
+  private viewModeValue: ViewMode = 'thirdPerson'
 
   // Simulation state: ground contact and jump timing, timed in seconds.
   // Whether the latest fixed step found ground under the character.
@@ -131,7 +154,7 @@ export class Player {
   private heldBlockSource: (() => { readonly position: THREE.Vector3 } | null) | null = null
 
   // Functions that remove this player's input and loop subscriptions.
-  private readonly unsubscribeJump: () => void
+  private readonly unsubscribeKeyDown: () => void
   private readonly unsubscribeMouseMove: () => void
   private readonly unsubscribeUpdate: () => void
 
@@ -166,14 +189,16 @@ export class Player {
       this.targetYaw -= deltaX * MOUSE_SENSITIVITY
       this.targetPitch = THREE.MathUtils.clamp(
         this.targetPitch + deltaY * MOUSE_SENSITIVITY,
-        MIN_PITCH,
-        MAX_PITCH,
+        this.viewSpec.minPitch,
+        this.viewSpec.maxPitch,
       )
     })
 
-    this.unsubscribeJump = eventBus.on('input:keyDown', ({ code }) => {
+    this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
       if (isActionKey(code, 'jump')) {
         this.jumpBufferTimer = JUMP_BUFFER_TIME
+      } else if (isActionKey(code, 'toggleViewMode')) {
+        this.setViewMode(this.viewModeValue === 'firstPerson' ? 'thirdPerson' : 'firstPerson')
       }
     })
 
@@ -198,6 +223,8 @@ export class Player {
     this.body = body
     this.root.add(body.object)
     previous.dispose()
+    // The view mode hides the body in first person; a replacement follows it.
+    body.object.visible = this.viewModeValue === 'thirdPerson'
   }
 
   /**
@@ -211,9 +238,27 @@ export class Player {
   }
 
   /**
+   * Switch the view mode. The view pitch clamps into the new mode's range —
+   * entering first person never moves it, leaving it can, because first
+   * person looks further up than the third person orbit — and the visible
+   * body hides while in first person. The mode survives spawn(), so the
+   * choice carries across deaths and level loads.
+   */
+  setViewMode(mode: ViewMode): void {
+    if (this.isDisposed || this.viewModeValue === mode) return
+
+    this.viewModeValue = mode
+    const spec = this.viewSpec
+    this.targetPitch = THREE.MathUtils.clamp(this.targetPitch, spec.minPitch, spec.maxPitch)
+    this.currentPitch = THREE.MathUtils.clamp(this.currentPitch, spec.minPitch, spec.maxPitch)
+    this.body.object.visible = mode === 'thirdPerson'
+  }
+
+  /**
    * Place the player at `position` (defaulting to the fallback spawn point),
-   * reset its view to `yaw` (default 0) and the default pitch, zero velocity,
-   * reset the visible body, and announce the new position through `player:spawn`.
+   * reset its view to `yaw` (default 0) and the current view mode's default
+   * pitch, zero velocity, reset the visible body, and announce the new
+   * position through `player:spawn`.
    */
   spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
@@ -232,9 +277,10 @@ export class Player {
     this.currentYaw = wrapped
     this.previousYaw = wrapped
     this.targetYaw = wrapped
-    this.currentPitch = INITIAL_PITCH
-    this.previousPitch = INITIAL_PITCH
-    this.targetPitch = INITIAL_PITCH
+    const initialPitch = this.viewSpec.initialPitch
+    this.currentPitch = initialPitch
+    this.previousPitch = initialPitch
+    this.targetPitch = initialPitch
     this.root.rotation.y = wrapped
     this.body.reset()
     eventBus.emit('player:spawn', { position: this.root.position.clone() })
@@ -245,7 +291,7 @@ export class Player {
     if (this.isDisposed) return
 
     this.isDisposed = true
-    this.unsubscribeJump()
+    this.unsubscribeKeyDown()
     this.unsubscribeMouseMove()
     this.unsubscribeUpdate()
     this.body.object.removeFromParent()
@@ -268,6 +314,16 @@ export class Player {
   /** Vertical view angle blended for the current render frame, in radians. */
   get viewPitch(): number {
     return THREE.MathUtils.lerp(this.previousPitch, this.currentPitch, this.engine.fixedAlpha)
+  }
+
+  /** The current view mode; the camera reads it every frame. */
+  get viewMode(): ViewMode {
+    return this.viewModeValue
+  }
+
+  /** The current mode's view spec: pitch limits and spawn pitch. */
+  private get viewSpec(): ViewSpec {
+    return this.viewModeValue === 'firstPerson' ? FIRST_PERSON_VIEW : THIRD_PERSON_VIEW
   }
 
   /** The authoritative simulation position; fixed-step logic reads this, not `position`. */

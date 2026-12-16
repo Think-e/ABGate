@@ -114,6 +114,7 @@ describe('Hud', () => {
         ' 移动',
     )
     expect(hints).toContain(`${ACTIONS.jump[0]} 跳跃`)
+    expect(hints).toContain(`${ACTIONS.toggleViewMode[0]} 切换人称`)
     // The arrow glyphs are display-only labels, asserted as-is.
     expect(hints).toContain('↑↓←→ 移动')
   })

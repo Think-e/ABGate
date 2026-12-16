@@ -46,7 +46,7 @@ const KEY_HINTS = [
     `${keysOfAll('moveBlockForward', 'moveBlockBackward', 'moveBlockLeft', 'moveBlockRight')} 移动 · ` +
     `${keysOf('raiseBlock')} / ${keysOf('lowerBlock')} 升降`,
   `${keysOfAll('moveForward', 'moveLeft', 'moveBackward', 'moveRight')} 移动 · ` +
-    `${keysOf('jump')} 跳跃 · 右键拖拽 视角`,
+    `${keysOf('jump')} 跳跃 · 右键拖拽 视角 · ${keysOf('toggleViewMode')} 切换人称`,
 ].join('\n')
 
 /** Update a DOM text node only when its string has changed. */

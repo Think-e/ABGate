@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { cameraConfig } from '../config/camera'
-import type { Engine } from '../core/Engine'
-import type { PhysicsWorld } from '../systems/Physics'
-import type { Player } from './Player'
+import { cameraConfig } from '../../config/camera'
+import type { PhysicsWorld } from '../../systems/Physics'
+import type { Player } from '../Player'
+import { PlayerCamera } from './PlayerCamera'
 
 // Orbit and occlusion numbers come from src/config/camera.ts. The occlusion
 // ray also searches 1/margin past the desired eye, so a surface just beyond
@@ -15,49 +15,30 @@ const MIN_EYE_DISTANCE = cameraConfig.minEyeDistance
 const LOOK_AT_HEIGHT_OFFSET = cameraConfig.lookAtHeightOffset
 
 /**
- * Smooth orbit camera that follows a target from behind and above, orbiting
- * with the target's facing yaw and view pitch.
+ * Third person orbit pose: behind and above the target, orbiting with the
+ * target's facing yaw and view pitch, pulled in front of solid geometry so
+ * the eye never clips through blocks.
  */
-export class ThirdPersonCamera {
-  private readonly camera: THREE.Camera
-  private readonly target: Player
+export class ThirdPersonCamera extends PlayerCamera {
   private readonly physics: PhysicsWorld
   // Orbit radius from the target; the default view pitch in Player looks down
   // this orbit from `orbitUp` up over `orbitBack` back.
   private readonly distance = Math.hypot(cameraConfig.orbitUp, cameraConfig.orbitBack)
   private readonly offset = new THREE.Vector3()
-  private readonly lookAtPosition = new THREE.Vector3()
   private readonly toEye = new THREE.Vector3()
-  private isDisposed = false
-
-  private readonly unsubscribeUpdate: () => void
 
   /**
-   * Register camera following with the engine update loop.
-   * @param engine The engine providing the update loop.
    * @param camera The camera to position and orient.
    * @param target The player whose facing yaw and view pitch drive the orbit.
    * @param physics The collision world used to keep the eye outside solid geometry.
    */
-  constructor(engine: Engine, camera: THREE.Camera, target: Player, physics: PhysicsWorld) {
-    this.camera = camera
-    this.target = target
+  constructor(camera: THREE.Camera, target: Player, physics: PhysicsWorld) {
+    super(camera, target)
     this.physics = physics
-
-    this.unsubscribeUpdate = engine.onUpdate(() => this.update())
   }
 
-  /** Stop future updates. */
-  dispose(): void {
-    if (this.isDisposed) return
-
-    this.unsubscribeUpdate()
-    this.isDisposed = true
-  }
-
-  private update(): void {
-    if (this.isDisposed) return
-
+  /** Position and orient the camera on the orbit for the current frame. */
+  apply(): void {
     this.offset.set(
       Math.sin(this.target.facingYaw) * Math.cos(this.target.viewPitch) * this.distance,
       Math.sin(this.target.viewPitch) * this.distance,

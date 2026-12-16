@@ -21,6 +21,8 @@ export const ACTIONS = {
   lowerBlock: ['KeyC'],
   // Toggle the debug panel's visibility.
   toggleDebugPanel: ['F3'],
+  // Toggle between first and third person view.
+  toggleViewMode: ['F5'],
   // Toggle the level menu (Esc pauses into the menu and back).
   toggleLevelMenu: ['Escape'],
 } as const

@@ -404,6 +404,73 @@ describe('Player', () => {
     })
   })
 
+  describe('view modes', () => {
+    it('toggles between third and first person on F5', () => {
+      expect(player.viewMode).toBe('thirdPerson')
+
+      press('F5')
+      expect(player.viewMode).toBe('firstPerson')
+
+      press('F5')
+      expect(player.viewMode).toBe('thirdPerson')
+    })
+
+    it('tilts the full first-person range, wider than the third-person one', () => {
+      press('F5')
+      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousemove', { clientY: -1000 }) // past the third-person limit
+      host.step(2)
+      expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-85), 3)
+
+      mouse('mousemove', { clientY: 3000 })
+      host.step(2)
+      expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(85), 3)
+    })
+
+    it('clamps the pitch back into the third-person range when leaving first person', () => {
+      press('F5')
+      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousemove', { clientY: -1000 })
+      host.step(2)
+      expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-85), 3)
+
+      press('F5')
+      host.step(2)
+      expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-30), 3)
+    })
+
+    it('spawns with a level view in first person and keeps the mode', () => {
+      press('F5')
+      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousemove', { clientY: -1000 })
+      host.step(2)
+      mouse('mouseup', { button: MouseButton.Right, clientY: -1000 })
+
+      player.spawn()
+
+      expect(player.viewMode).toBe('firstPerson')
+      expect(player.viewPitch).toBeCloseTo(0, 3)
+    })
+
+    it('hides the visible body in first person, including one set while hidden', () => {
+      const root = host.getScene().children[0]
+      const capsule = root.children[0] as THREE.Mesh
+      expect(capsule.visible).toBe(true)
+
+      press('F5')
+      expect(capsule.visible).toBe(false)
+
+      // The rigged model loads asynchronously; a body mounted in first person
+      // follows the mode instead of popping in visible.
+      const replacement = { object: new THREE.Group(), update() {}, reset() {}, dispose() {} }
+      player.setBody(replacement as unknown as CharacterBody)
+      expect(replacement.object.visible).toBe(false)
+
+      press('F5')
+      expect(replacement.object.visible).toBe(true)
+    })
+  })
+
   describe('character body', () => {
     interface UpdateRecord {
       deltaTime: number

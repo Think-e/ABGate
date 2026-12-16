@@ -1,4 +1,5 @@
 import type { PerspectiveCamera } from 'three'
+import type { ViewMode } from './config/camera'
 import { damageConfig } from './config/damage'
 import type { DamageConfig } from './config/damage'
 import { resolveLevelTuning } from './config/level'
@@ -17,7 +18,9 @@ import type { CharacterBody } from './entities/character/CharacterBody'
 import { Player } from './entities/Player'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { Manipulation } from './entities/Manipulation'
-import { ThirdPersonCamera } from './entities/ThirdPersonCamera'
+import { FirstPersonCamera } from './entities/camera/FirstPersonCamera'
+import { PlayerCamera } from './entities/camera/PlayerCamera'
+import { ThirdPersonCamera } from './entities/camera/ThirdPersonCamera'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
 import { DebugPanel } from './ui/DebugPanel'
@@ -98,7 +101,15 @@ export function createGame(
     searchlights,
   )
   const player = new Player(engine, physics)
-  const thirdPersonCamera = new ThirdPersonCamera(engine, camera, player, physics)
+  // One pose writer per view mode; the single subscription below is the only
+  // per-frame camera writer, so the two poses cannot fight over the camera.
+  // Its slot in the per-frame order is this construction position: after
+  // Player.syncRender, before Manipulation's pointer pick.
+  const cameraPoses: Readonly<Record<ViewMode, PlayerCamera>> = {
+    firstPerson: new FirstPersonCamera(camera, player),
+    thirdPerson: new ThirdPersonCamera(camera, player, physics),
+  }
+  const unsubscribeCameraPose = engine.onUpdate(() => cameraPoses[player.viewMode].apply())
   const manipulation = new Manipulation(engine, physics, player, vitals)
   // The reach pose: the player's body reads the held block per rendered frame
   // to aim the right arm, so the wiring goes through a provider instead of
@@ -238,7 +249,7 @@ export function createGame(
       debugPanel.dispose()
       hud.dispose()
       manipulation.dispose()
-      thirdPersonCamera.dispose()
+      unsubscribeCameraPose()
       player.dispose()
       world.dispose()
     },

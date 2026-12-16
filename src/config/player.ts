@@ -20,11 +20,18 @@ export interface PlayerConfig {
   readonly mouseSensitivity: number
   /** How fast yaw and pitch damp toward the mouse-driven targets. */
   readonly viewSmoothing: number
-  /** Initial view pitch in radians: looking down along the camera's default orbit. */
-  readonly initialPitch: number
-  /** How far the view can tilt, in degrees: negative looks up, positive looks down. */
-  readonly minPitchDegrees: number
-  readonly maxPitchDegrees: number
+  /**
+   * View pitch per mode, same sign convention (negative looks up, positive
+   * looks down). Third person looks down its orbit, so it starts tilted and
+   * may not look far up; the first person eye looks around itself, so it
+   * starts level and sweeps the full range.
+   */
+  readonly thirdPersonInitialPitch: number
+  readonly thirdPersonMinPitchDegrees: number
+  readonly thirdPersonMaxPitchDegrees: number
+  readonly firstPersonInitialPitch: number
+  readonly firstPersonMinPitchDegrees: number
+  readonly firstPersonMaxPitchDegrees: number
   /** Downward acceleration, in world units per second squared. */
   readonly gravity: number
   /** Fall speed cap, in world units per second. */
@@ -49,9 +56,12 @@ export const playerConfig: PlayerConfig = {
   movementSmoothing: 8,
   mouseSensitivity: 0.005,
   viewSmoothing: 8,
-  initialPitch: Math.atan2(cameraConfig.orbitUp, cameraConfig.orbitBack),
-  minPitchDegrees: -30,
-  maxPitchDegrees: 60,
+  thirdPersonInitialPitch: Math.atan2(cameraConfig.orbitUp, cameraConfig.orbitBack),
+  thirdPersonMinPitchDegrees: -30,
+  thirdPersonMaxPitchDegrees: 60,
+  firstPersonInitialPitch: 0,
+  firstPersonMinPitchDegrees: -85,
+  firstPersonMaxPitchDegrees: 85,
   gravity: 20,
   terminalFallSpeed: 30,
   jumpSpeed: 6.6,

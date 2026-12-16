@@ -55,7 +55,7 @@ export class DebugPanel {
 
   /**
    * Create the debug panel, mount it into `container`, and subscribe to frame updates.
-   * Register after `Player` and `ThirdPersonCamera` so each readout reflects the current frame.
+   * Register after `Player` and `PlayerCamera` so each readout reflects the current frame.
    * @param engine The engine providing the per-frame update loop.
    * @param player The player whose position and view angles are displayed.
    * @param camera The camera whose position is displayed.
