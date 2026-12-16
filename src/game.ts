@@ -189,6 +189,9 @@ export function createGame(
 
   let isDisposed = false
   if (options?.character) {
+    const warnFailure = (error: unknown): void => {
+      console.warn('Failed to load character body; keeping default capsule:', error)
+    }
     try {
       options.character().then(
         (body) => {
@@ -201,12 +204,12 @@ export function createGame(
         },
         (error) => {
           if (!isDisposed) {
-            console.warn('Failed to load character body; keeping default capsule:', error)
+            warnFailure(error)
           }
         },
       )
     } catch (error) {
-      console.warn('Failed to load character body; keeping default capsule:', error)
+      warnFailure(error)
     }
   }
 

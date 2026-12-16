@@ -1,13 +1,13 @@
 import { playerConfig } from './player'
 
 /**
- * The states the character animator switches among. All eight downloads are
- * required: a missing file falls back to the capsule for the whole set.
+ * The states the character animator switches among. All eight clips are
+ * required: a missing clip falls back to the capsule for the whole set.
  */
 export type CharacterStateName =
   'idle' | 'forward' | 'backward' | 'left' | 'right' | 'jump' | 'air' | 'landing'
 
-/** The states every character download must provide; there is no reduced set. */
+/** The states every character asset must provide; there is no reduced set. */
 export const REQUIRED_STATE_NAMES: CharacterStateName[] = [
   'idle',
   'forward',
@@ -48,7 +48,7 @@ export interface CharacterConfig {
   /**
    * Ground speed each movement clip was authored for, in m/s: the clip plays
    * at actualSpeed / referenceSpeed so the feet track the ground. Values are
-   * first estimates pending visual calibration in the browser; switch the
+   * measured from the clips' foot swing (see the literal below); switch the
    * Mixamo clip when the rate needed to match 5 m/s looks absurd.
    */
   readonly referenceSpeeds: Readonly<Record<CharacterStateName, number>>
@@ -77,7 +77,7 @@ export interface CharacterConfig {
   /** Crossfade duration into a state, in seconds; falls back to the default. */
   readonly crossFadeSeconds: number
   readonly crossFadeByState: Readonly<Partial<Record<CharacterStateName, number>>>
-  /** Right-arm reach layered over every state while a block is held (phase 4). */
+  /** Right-arm reach layered over every state while a block is held. */
   readonly armReach: {
     /**
      * The upper-arm bone, rotated about its shoulder pivot so the whole arm
@@ -151,14 +151,16 @@ export const characterConfig: CharacterConfig = {
   landingHoldPerMeter: 0.12,
   landingHoldMaxSeconds: 0.8,
   // Flat-ground jumps stay airborne ~0.66 s; 0.70 s holds the clamped end pose
-  // of jump.fbx (0.50 s playable after the 0.33 s crouch skip) until touchdown,
+  // of jump.fbx (≈0.43 s playable after the 0.44 s crouch skip) until touchdown,
   // so `air` only appears on genuine drops off platforms or ledges.
   jumpHoldMinSeconds: 0.7,
   // Mixamo's land.fbx spends 0.00–0.26 s descending in mid-air; feet plant
   // at 0.27 s, knee-bend bottoms out at 0.47 s, recovery finishes at 0.87 s.
   // jump.fbx crouches 0.00–0.44 s before the explosive extension; entering
   // `jump` at the crouch bottom makes the takeoff snap instead of squatting
-  // mid-flight.
+  // mid-flight. Both were measured on the FBX downloads; the merged GLB's
+  // clips start one frame later, which leaves each offset one frame early
+  // (accepted as is).
   clipStartSeconds: { jump: 0.44, landing: 0.27 },
   // Locomotion fades blend smoothly; jump, air, and landing snap so the
   // takeoff and the touchdown read immediately.

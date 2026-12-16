@@ -245,9 +245,10 @@ export class ArmReachOverlay {
   }
 
   /**
-   * Drop the reach at once. Undoes a leftover aimed value too, so a mixer
-   * rebind right after (`stopAllAction`) saves the animated pose as its
-   * original instead of the reach pose.
+   * Drop the reach at once, and put the animated pose back on every bone the
+   * overlay still holds. Bones a clip binds get overwritten by the mixer
+   * itself when its actions stop; the restore is for bones no clip drives,
+   * which the mixer never touches and which would keep the aimed value.
    */
   reset(): void {
     this.weight = 0

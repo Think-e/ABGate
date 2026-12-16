@@ -55,7 +55,8 @@ export function prepareMixamoRig(asset: CharacterAssetFile): CharacterRig {
         `character asset is missing the ${state} animation; rebuild the GLB with all eight downloads`,
       )
     }
-    // One shared clip per state; renaming keeps mixer lookups readable.
+    // One shared clip per state; renaming puts the state name into errors and
+    // debugging (the mixer binds by node name, not clip name).
     clip.name = state
     clips.set(state, clip)
     // The clip must target this skeleton, or the model would stand frozen.
@@ -68,10 +69,12 @@ export function prepareMixamoRig(asset: CharacterAssetFile): CharacterRig {
     }
   }
 
-  // Mixamo's In Place zeroes X/Z root motion only, leaving a baked vertical
-  // jump lift on the hips track. Clamp upward lift to frame 0's standing height
-  // (keeping the downward push-off crouch) so physics alone drives jump height
-  // and transitions into `air` / `landing` do not pop vertically.
+  // Mixamo's In Place zeroes X/Z root motion only, so a clip may still carry a
+  // baked vertical lift on the hips track. Clamp upward lift to frame 0's
+  // standing height (keeping the downward push-off crouch) so physics alone
+  // drives jump height and transitions into `air` / `landing` do not pop
+  // vertically. The current GLB's jump clip has none (its hips never rise above
+  // frame 0), so nothing is clamped; the guard stays for other clips.
   clampUpwardRootLift(clips.get('jump')!)
 
   return { object: normalize(root), clips }
@@ -122,7 +125,8 @@ function unreachableTrackNodes(clip: THREE.AnimationClip, boneNames: Set<string>
 
 /**
  * Cap any upward Y lift on the root `.position` track to frame 0's height
- * while leaving downward crouch motion untouched.
+ * while leaving downward crouch motion untouched. The root track is the first
+ * `.position` track, which is the hips in Mixamo exports.
  */
 function clampUpwardRootLift(clip: THREE.AnimationClip): void {
   const posTrack = clip.tracks.find((track) => track.name.endsWith('.position'))
