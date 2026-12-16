@@ -404,6 +404,45 @@ describe('Player', () => {
     })
   })
 
+  describe('wall impact reporting', () => {
+    // A wall 3.5 m ahead of the spawn (the player faces -Z), tall enough to
+    // block the whole body and wide enough that sliding stays on it. Far
+    // enough that walking speed has finished its ramp before the impact.
+    const WALL = { center: new THREE.Vector3(0, 0.5, -4), size: new THREE.Vector3(6, 3, 1) }
+
+    it('fires player:hitWall once on the impact, not while pushing along it', () => {
+      spawnOn(GROUND, WALL)
+      const speeds: number[] = []
+      const unsubscribe = eventBus.on('player:hitWall', ({ speed }) => speeds.push(speed))
+
+      press('KeyW')
+      host.step(2) // the impact, then a second and a half of pushing against it
+      release('KeyW')
+      unsubscribe()
+
+      expect(speeds).toHaveLength(1)
+      expect(speeds[0]).toBeGreaterThan(4.8) // near full walking speed
+    })
+
+    it('stays silent while sliding along a wall it is already touching', () => {
+      spawnOn(GROUND, WALL)
+      const speeds: number[] = []
+      const unsubscribe = eventBus.on('player:hitWall', ({ speed }) => speeds.push(speed))
+
+      press('KeyW')
+      host.step(1) // reach the wall; that impact is the other test's subject
+      release('KeyW')
+      speeds.length = 0
+
+      press('KeyD') // slide along the face, half into and half off of it
+      host.step(1.5)
+      release('KeyD')
+      unsubscribe()
+
+      expect(speeds).toEqual([])
+    })
+  })
+
   describe('view modes', () => {
     it('toggles between third and first person on F5', () => {
       expect(player.viewMode).toBe('thirdPerson')

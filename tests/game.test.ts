@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LevelTuning } from '../src/config/level'
+import { cameraConfig } from '../src/config/camera'
 import { input, MouseButton } from '../src/core/InputManager'
 import { eventBus } from '../src/core/EventSystem'
 import type { CharacterBody } from '../src/entities/character/CharacterBody'
@@ -260,6 +261,89 @@ describe('createGame', () => {
       game.dispose()
       game.player.position.set(10, 0, 0)
       host.render()
+
+      expect(game.camera.position).toEqual(drawn)
+    })
+  })
+
+  describe('camera shake', () => {
+    // The clock position where the sway sits at its quarter period, so the
+    // expected offsets are plain amplitude multiples.
+    const QUARTER_PERIOD = 1 / (4 * cameraConfig.shake.frequencyHz.right)
+    const SWAY = cameraConfig.shake.thirdPerson.positionAmplitude
+
+    it('leaves a still camera exactly on its pose, however long the frames run', () => {
+      host.render(0, 1) // a long frame with no movement and no landing
+
+      expectCameraAt(0, 4.15, 6)
+    })
+
+    it('kicks on a landing, swings up from zero, and settles back exactly', () => {
+      eventBus.emit('player:landed', { fallDistance: 2 }) // trauma capped at 1
+      host.render() // the event frame: every channel starts from zero phase
+      expectCameraAt(0, 4.15, 6)
+
+      // A quarter period later the sway is at full swing, but the same span
+      // also decayed the trauma by 2/9 (1.6 per second over 1/(4·1.8) s),
+      // leaving 7/9 of it.
+      host.render(0, QUARTER_PERIOD)
+      expectCameraAt(SWAY * (7 / 9) ** 2, 4.15, 6)
+
+      for (let time = 0; time < 1; time += 0.2) host.render(0, 0.2) // decay past 1/1.6
+      expectCameraAt(0, 4.15, 6)
+    })
+
+    it('kicks on a wall impact with the speed beyond the threshold', () => {
+      eventBus.emit('player:hitWall', { speed: 5 }) // trauma 0.25 × (5 − 2) = 0.75
+      host.render() // the event frame: zero phase, no offset
+      expectCameraAt(0, 4.15, 6)
+
+      // The quarter period decays the trauma by 2/9, leaving 19/36 of it.
+      host.render(0, QUARTER_PERIOD)
+      expectCameraAt(SWAY * (19 / 36) ** 2, 4.15, 6)
+
+      for (let time = 0; time < 1; time += 0.2) host.render(0, 0.2) // decay to zero
+      expectCameraAt(0, 4.15, 6)
+    })
+
+    it('shakes while walking and drains away after the step stops', () => {
+      key('keydown', 'KeyD') // sideways, clear of the crate
+      host.step(1) // up to speed; the frames' zero delta keeps the clock at 0
+      const settled = game.camera.position.clone()
+
+      host.render(0, QUARTER_PERIOD) // the movement floor at full speed: trauma ≈ 0.5
+      expect(game.camera.position.x).toBeCloseTo(settled.x + 0.25 * SWAY, 3)
+      expect(game.camera.position.y).toBeCloseTo(settled.y, 5)
+      expect(game.camera.position.z).toBeCloseTo(settled.z, 5)
+
+      key('keyup', 'KeyD')
+      host.step(1) // the player coasts to a stop; the frames' zero delta also freeze the trauma
+      host.render(0, 1) // real time: the decay drains it to the damped velocity's tiny floor
+      // The orbit itself adds nothing along world x at this facing, so the
+      // difference from the player is the shake — gone below a micrometer.
+      expect(game.camera.position.x - game.player.position.x).toBeCloseTo(0, 6)
+    })
+
+    it('freezes the offset while paused', () => {
+      eventBus.emit('player:landed', { fallDistance: 2 })
+      host.render(0, QUARTER_PERIOD)
+      const shaken = game.camera.position.clone()
+      expect(shaken).not.toEqual(new THREE.Vector3(0, 4.15, 6))
+
+      press('Escape') // playing → menu, the engine pauses
+      host.step(1) // menu frames must not advance the clock or the decay
+      host.render(0, 1)
+
+      expect(game.camera.position).toEqual(shaken)
+    })
+
+    it('ignores landings once disposed', () => {
+      host.render()
+      const drawn = game.camera.position.clone()
+
+      game.dispose()
+      eventBus.emit('player:landed', { fallDistance: 2 })
+      host.render(0, 1)
 
       expect(game.camera.position).toEqual(drawn)
     })

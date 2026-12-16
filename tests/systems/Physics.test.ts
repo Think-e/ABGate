@@ -254,8 +254,52 @@ describe('PhysicsWorld', () => {
       addBlock(physics, 0, -5, 0, 50, 10, 50)
       const position = vec(0, 5, 0)
 
-      expect(move(position, vec(0, 0, 0))).toEqual({ grounded: false, hitCeiling: false })
+      expect(move(position, vec(0, 0, 0))).toEqual({
+        grounded: false,
+        hitCeiling: false,
+        wallSpeed: 0,
+      })
       expect(position).toEqual(vec(0, 5, 0))
+    })
+
+    it('reports the speed a wall removed on the first step into it', () => {
+      const { physics, move } = createWorld()
+      // A wall occupying x from 2 to 3; the character starts inside one step
+      // of it at 10 m/s with 4 m/s of sideways slide.
+      addBlock(physics, 2.5, 0, 0, 1, 2, 4)
+      const position = vec(1.49, 0, 0)
+      const velocity = vec(10, 0, 4)
+
+      const result = move(position, velocity)
+
+      expect(result.wallSpeed).toBeCloseTo(10, 3)
+      expect(velocity.x).toBe(0) // the into-wall component is gone
+      expect(velocity.z).toBe(4) // the slide survives
+    })
+
+    it('reports only damped residues once a held press keeps pushing', () => {
+      // As a held key would: the velocity damps back toward full speed, but
+      // the contact skin means a re-contact only comes every other step, and
+      // the removed speed is the small amount re-accumulated in between —
+      // every report after the impact is a fraction of the first.
+      const { physics, move } = createWorld()
+      addBlock(physics, 2.5, 0, 0, 1, 2, 4)
+      const position = vec(1.49, 0, 0)
+      const velocity = vec(10, 0, 0)
+      const SMOOTHING = 8
+
+      const wallSpeeds: number[] = []
+      for (let step = 0; step < 10; step++) {
+        velocity.x = THREE.MathUtils.damp(velocity.x, 10, SMOOTHING, DT)
+        const { wallSpeed } = move(position, velocity)
+        if (wallSpeed > 0) wallSpeeds.push(wallSpeed)
+      }
+
+      expect(wallSpeeds[0]).toBeCloseTo(10, 3)
+      expect(wallSpeeds.length).toBeGreaterThan(2) // re-contacts keep coming
+      for (const residue of wallSpeeds.slice(1)) {
+        expect(residue).toBeLessThan(wallSpeeds[0] / 4)
+      }
     })
 
     it('stops a 30 m/s character against a 0.5 m wall', () => {

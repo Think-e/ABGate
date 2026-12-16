@@ -16,6 +16,12 @@ export interface GameEvents {
   'player:spawn': { position: THREE.Vector3 }
   /** The character transitioned from airborne to grounded; fall damage is derived from `fallDistance`. */
   'player:landed': { fallDistance: number }
+  /**
+   * A wall removed more than the impact threshold of speed this step; raised
+   * once per impact — a held key pressing into the wall keeps removing only a
+   * damped residue, below the threshold, so it does not re-raise this.
+   */
+  'player:hitWall': { speed: number }
   /** Health was deducted; `health` is the remaining value after the deduction. */
   'player:damaged': { amount: number; health: number; source: DamageSource }
   /** Health reached zero; raised once per death. */

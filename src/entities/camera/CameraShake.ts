@@ -1,0 +1,73 @@
+import * as THREE from 'three'
+import type { ShakeAmplitudes } from '../../config/camera'
+import { cameraConfig } from '../../config/camera'
+
+// Shake numbers come from src/config/camera.ts. Trauma in [0, 1] is the only
+// intensity state; offsets scale with its square so small falls stay almost
+// still while hard ones read clearly.
+const SHAKE = cameraConfig.shake
+const DECAY_PER_SECOND = SHAKE.decayPerSecond
+const MOVE_TRAUMA = SHAKE.moveTrauma
+const FREQUENCY_HZ = SHAKE.frequencyHz
+const TWO_PI = Math.PI * 2
+
+/**
+ * Camera shake as a single trauma value with a sine oscillator per channel.
+ * Events (`add`) push trauma up and rewind the clock so every channel starts
+ * its swing from zero — a landing jumps straight to full intensity instead of
+ * teleporting the eye to a random phase. `update` decays trauma linearly and
+ * holds it above a movement floor (grounded speed; the caller passes 0 while
+ * airborne), and `apply` layers the offset onto the finished pose along the
+ * camera's own axes — right, up, then roll about the view axis. It knows
+ * neither the player nor the view mode: amplitudes arrive per call.
+ */
+export class CameraShake {
+  // The whole state: intensity in [0, 1] and the oscillator clock in seconds.
+  private trauma = 0
+  private clock = 0
+
+  /**
+   * Push the trauma up by `strength` (capped at 1) and rewind the clock, so
+   * the new intensity starts all channels from zero phase.
+   */
+  add(strength: number): void {
+    this.trauma = Math.min(1, this.trauma + strength)
+    this.clock = 0
+  }
+
+  /**
+   * Advance one frame: the clock runs, trauma decays linearly, and the
+   * movement floor (`moveRatio` is horizontal speed over full walk speed,
+   * 0 while airborne) holds the trauma up while grounded — so start and stop
+   * ride the damped velocity instead of stepping.
+   */
+  update(deltaTime: number, moveRatio: number): void {
+    this.clock += deltaTime
+    this.trauma = Math.max(0, this.trauma - DECAY_PER_SECOND * deltaTime)
+    const floor = MOVE_TRAUMA * moveRatio
+    if (floor > this.trauma) this.trauma = floor
+  }
+
+  /**
+   * Layer the offset onto the finished pose: a sway right, a bounce up, and a
+   * roll about the view axis (opposite phase, so the roll reads as a tilt
+   * under the bounce, not a spin). Zero trauma touches nothing, so a still
+   * camera pose stays bit-identical to the unshaken one.
+   */
+  apply(camera: THREE.Camera, amplitudes: ShakeAmplitudes): void {
+    const scale = this.trauma * this.trauma
+    if (scale === 0) return
+
+    camera.translateX(
+      amplitudes.positionAmplitude * scale * Math.sin(TWO_PI * FREQUENCY_HZ.right * this.clock),
+    )
+    camera.translateY(
+      amplitudes.positionAmplitude * scale * Math.sin(TWO_PI * FREQUENCY_HZ.up * this.clock),
+    )
+    const roll =
+      THREE.MathUtils.degToRad(amplitudes.rollDegrees) *
+      scale *
+      Math.sin(TWO_PI * FREQUENCY_HZ.roll * this.clock + Math.PI)
+    camera.rotateZ(roll)
+  }
+}

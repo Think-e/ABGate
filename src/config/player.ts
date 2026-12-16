@@ -42,6 +42,13 @@ export interface PlayerConfig {
   readonly jumpBufferTime: number
   /** Window after leaving ground, in seconds, in which a jump is still allowed. */
   readonly coyoteTime: number
+  /**
+   * A wall collision that removes more than this much speed, in world units
+   * per second, counts as an impact and fires `player:hitWall` once — the
+   * residue a held key re-applies against the wall every later step stays
+   * far below it.
+   */
+  readonly wallHitMinSpeed: number
   /** World position the player falls back to when no spawn point is given, as [x, y, z]. */
   readonly spawnPosition: readonly [number, number, number]
   /**
@@ -67,6 +74,7 @@ export const playerConfig: PlayerConfig = {
   jumpSpeed: 6.6,
   jumpBufferTime: 0.12,
   coyoteTime: 0.1,
+  wallHitMinSpeed: 2,
   spawnPosition: [0, 1.15, 0],
   characterShape: { radius: 0.5, halfHeight: 1.1 },
 }

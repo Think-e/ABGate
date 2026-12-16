@@ -42,6 +42,12 @@ export type { CharacterShape }
 export interface CharacterMoveResult {
   grounded: boolean
   hitCeiling: boolean
+  /**
+   * Speed in world units per second that wall surfaces removed from the
+   * velocity this step (the component pointing into the wall), 0 when no wall
+   * was touched. Landing on floors is not a wall.
+   */
+  wallSpeed: number
 }
 
 /** The closest hit of a ray against the block world. */
@@ -246,7 +252,7 @@ export class PhysicsWorld {
     deltaTime: number,
     shape: CharacterShape,
   ): CharacterMoveResult {
-    const result: CharacterMoveResult = { grounded: false, hitCeiling: false }
+    const result: CharacterMoveResult = { grounded: false, hitCeiling: false, wallSpeed: 0 }
 
     // Remember the character for hover checks in step().
     this.characterPosition = position
@@ -266,7 +272,7 @@ export class PhysicsWorld {
 
     position.x += velocity.x * deltaTime
     position.z += velocity.z * deltaTime
-    this.resolveHorizontal(position, velocity, shape)
+    this.resolveHorizontal(position, velocity, shape, result)
 
     return result
   }
@@ -386,6 +392,7 @@ export class PhysicsWorld {
     position: THREE.Vector3,
     velocity: THREE.Vector3,
     shape: CharacterShape,
+    result: CharacterMoveResult,
   ): void {
     for (let iteration = 0; iteration < MAX_PUSHOUT_ITERATIONS; iteration++) {
       const feet = position.y - shape.halfHeight
@@ -420,7 +427,7 @@ export class PhysicsWorld {
       if (nearest.block === null) {
         return
       }
-      this.pushOutOfBlock(position, velocity, shape, nearest.block)
+      this.pushOutOfBlock(position, velocity, shape, nearest.block, result)
     }
   }
 
@@ -436,6 +443,7 @@ export class PhysicsWorld {
     velocity: THREE.Vector3,
     shape: CharacterShape,
     block: Block,
+    result: CharacterMoveResult,
   ): void {
     closestFootprintPoint(block, position.x, position.z, scratchClosest)
     let normalX = position.x - scratchClosest.x
@@ -484,6 +492,12 @@ export class PhysicsWorld {
     if (intoSurface < 0) {
       velocity.x -= normalX * intoSurface
       velocity.z -= normalZ * intoSurface
+      // Report the removed magnitude; a step may push out of several walls
+      // (corner iterations), and the hardest impact is the one that counts.
+      const removed = -intoSurface
+      if (removed > result.wallSpeed) {
+        result.wallSpeed = removed
+      }
     }
   }
 

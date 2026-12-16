@@ -48,6 +48,8 @@ const TERMINAL_FALL_SPEED = playerConfig.terminalFallSpeed
 const JUMP_SPEED = playerConfig.jumpSpeed
 const JUMP_BUFFER_TIME = playerConfig.jumpBufferTime
 const COYOTE_TIME = playerConfig.coyoteTime
+// A wall removing more than this much speed is one impact.
+const WALL_HIT_MIN_SPEED = playerConfig.wallHitMinSpeed
 
 // Spawn point and collision shape.
 const SPAWN_POSITION = new THREE.Vector3(...playerConfig.spawnPosition)
@@ -422,6 +424,12 @@ export class Player {
     )
     if (contact.grounded) {
       this.timeSinceGrounded = 0
+    }
+    // One impact per wall hit: only the first step into a wall removes near
+    // full speed — afterwards the damped key re-applies a small residue the
+    // threshold ignores, so pushing along the wall stays silent.
+    if (contact.wallSpeed > WALL_HIT_MIN_SPEED) {
+      eventBus.emit('player:hitWall', { speed: contact.wallSpeed })
     }
 
     // Track the fall for damage: the peak covers the whole airborne phase, so

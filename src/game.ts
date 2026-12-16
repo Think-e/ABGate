@@ -1,5 +1,6 @@
 import type { PerspectiveCamera } from 'three'
-import type { ViewMode } from './config/camera'
+import { cameraConfig } from './config/camera'
+import type { ShakeAmplitudes, ViewMode } from './config/camera'
 import { damageConfig } from './config/damage'
 import type { DamageConfig } from './config/damage'
 import { resolveLevelTuning } from './config/level'
@@ -18,6 +19,7 @@ import type { CharacterBody } from './entities/character/CharacterBody'
 import { Player } from './entities/Player'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { Manipulation } from './entities/Manipulation'
+import { CameraShake } from './entities/camera/CameraShake'
 import { FirstPersonCamera } from './entities/camera/FirstPersonCamera'
 import { PlayerCamera } from './entities/camera/PlayerCamera'
 import { ThirdPersonCamera } from './entities/camera/ThirdPersonCamera'
@@ -109,7 +111,37 @@ export function createGame(
     firstPerson: new FirstPersonCamera(camera, player),
     thirdPerson: new ThirdPersonCamera(camera, player, physics),
   }
-  const unsubscribeCameraPose = engine.onUpdate(() => cameraPoses[player.viewMode].apply())
+  // The shake rides on the finished pose inside the same subscription, so the
+  // poses and the shake still cannot fight over the camera: base pose first,
+  // then the offset along the camera's own axes. Paused, the shake's clock and
+  // decay freeze and the offset stays as drawn behind the menu.
+  const shakeAmplitudes: Readonly<Record<ViewMode, ShakeAmplitudes>> = {
+    firstPerson: cameraConfig.shake.firstPerson,
+    thirdPerson: cameraConfig.shake.thirdPerson,
+  }
+  const cameraShake = new CameraShake()
+  const unsubscribeShakeLanded = eventBus.on('player:landed', ({ fallDistance }) => {
+    cameraShake.add(cameraConfig.shake.landingTraumaPerMeter * fallDistance)
+  })
+  // Wall impact: the speed beyond the threshold sets the intensity, so a
+  // barely-too-fast graze shakes less than a full-speed crash.
+  const unsubscribeShakeWallHit = eventBus.on('player:hitWall', ({ speed }) => {
+    cameraShake.add(cameraConfig.shake.wallTraumaPerSpeed * (speed - playerConfig.wallHitMinSpeed))
+  })
+  const unsubscribeCameraPose = engine.onUpdate((deltaTime) => {
+    cameraPoses[player.viewMode].apply()
+    // The movement floor reads the simulation truth: grounded horizontal speed
+    // over full walk speed, no floor while airborne. Its damped velocity is
+    // what makes the shake's start and stop smooth.
+    if (!engine.isSimulationPaused) {
+      const velocity = player.velocity
+      const moveRatio = player.grounded
+        ? Math.hypot(velocity.x, velocity.z) / playerConfig.moveSpeed
+        : 0
+      cameraShake.update(deltaTime, moveRatio)
+    }
+    cameraShake.apply(camera, shakeAmplitudes[player.viewMode])
+  })
   const manipulation = new Manipulation(engine, physics, player, vitals)
   // The reach pose: the player's body reads the held block per rendered frame
   // to aim the right arm, so the wiring goes through a provider instead of
@@ -250,6 +282,8 @@ export function createGame(
       hud.dispose()
       manipulation.dispose()
       unsubscribeCameraPose()
+      unsubscribeShakeLanded()
+      unsubscribeShakeWallHit()
       player.dispose()
       world.dispose()
     },
