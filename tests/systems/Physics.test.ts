@@ -4,6 +4,7 @@ import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/
 import type { Block } from '../../src/systems/Blocks'
 import {
   PhysicsWorld,
+  type BlockLanding,
   type CharacterShape,
   type HeadImpact,
   type StepResult,
@@ -835,6 +836,77 @@ describe('PhysicsWorld', () => {
       expect(new PhysicsWorld().step(DT).headImpacts).toEqual([])
       expect(landed!.headImpacts).toHaveLength(1)
       expect(landed!.headImpacts[0].block).toBe(block)
+    })
+  })
+
+  describe('landings', () => {
+    it('reports ground landings with their landing speed, outside headImpacts', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 3, 4, 0, 1, 1, 1)
+      expect(block.state).toBe('falling')
+
+      const landings: BlockLanding[] = []
+      let headCount = 0
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        const result = physics.step(DT)
+        landings.push(...result.landings)
+        headCount += result.headImpacts.length
+      }
+
+      expect(landings).toHaveLength(1)
+      expect(landings[0].block).toBe(block)
+      // A 3 m drop from rest reaches ~11 m/s.
+      expect(landings[0].impactSpeed).toBeGreaterThan(3)
+      expect(headCount).toBe(0)
+      expect(block.position.y).toBeCloseTo(0.5)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
+    it('reports a head landing in both arrays with the same speed', () => {
+      const { physics, move } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      move(vec(0, 1.15, 0), vec(0, 0, 0))
+      const block = addMovable(physics, 0, 4, 0, 1, 1, 1)
+      expect(block.state).toBe('falling')
+
+      const landings: BlockLanding[] = []
+      const headImpacts: HeadImpact[] = []
+      for (let i = 0; i < 240 && block.state !== 'resting'; i++) {
+        const result = physics.step(DT)
+        landings.push(...result.landings)
+        headImpacts.push(...result.headImpacts)
+      }
+
+      expect(landings).toHaveLength(1)
+      expect(headImpacts).toHaveLength(1)
+      expect(headImpacts[0]).toBe(landings[0]) // the same event object
+      expect(headImpacts[0].impactSpeed).toBe(landings[0].impactSpeed)
+    })
+
+    it('gives empty lists for a step with no falls', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+
+      expect(physics.step(DT).landings).toEqual([])
+      expect(physics.step(DT).landings).toEqual([])
+    })
+
+    it('keeps its landings intact when another world steps afterwards', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      const block = addMovable(physics, 3, 4, 0, 1, 1, 1)
+      let landed: StepResult | null = null
+      for (let i = 0; i < 240 && landed === null; i++) {
+        const result = physics.step(DT)
+        if (result.landings.length > 0) {
+          landed = result
+        }
+      }
+
+      expect(new PhysicsWorld().step(DT).landings).toEqual([])
+      expect(landed!.landings).toHaveLength(1)
+      expect(landed!.landings[0].block).toBe(block)
     })
   })
 

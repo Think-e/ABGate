@@ -12,6 +12,23 @@ export type DamageSource = 'fall' | 'headImpact' | 'searchlight'
  */
 export type GameFlowState = 'menu' | 'playing' | 'cleared'
 
+/**
+ * Per-step feedback of the held-block manipulations that run while a key is
+ * held (rotation, keyboard carry). Shared by `manipulation:rotated` and
+ * `manipulation:moved`; the position is the held block's live simulation
+ * position.
+ */
+export interface ManipulationStepFeedback {
+  /** The held block's live simulation position; not retained by subscribers. */
+  position: THREE.Vector3
+  /** The held block's full volume in m³. */
+  volume: number
+  /** What this step actually applied: radians turned, or meters moved. */
+  applied: number
+  /** Whether the step was fully stopped by an obstruction (nothing applied). */
+  blocked: boolean
+}
+
 export interface GameEvents {
   'player:spawn': { position: THREE.Vector3 }
   /** The character transitioned from airborne to grounded; fall damage is derived from `fallDistance`. */
@@ -22,10 +39,33 @@ export interface GameEvents {
    * damped residue, below the threshold, so it does not re-raise this.
    */
   'player:hitWall': { speed: number }
+  /**
+   * The character launched into a jump this fixed step. Buffered jumps
+   * (pressed slightly before landing) and coyote jumps (pressed shortly after
+   * leaving ground) count; a press that never finds ground does not.
+   */
+  'player:jumped': Record<string, never>
   /** Health was deducted; `health` is the remaining value after the deduction. */
   'player:damaged': { amount: number; health: number; source: DamageSource }
   /** Health reached zero; raised once per death. */
   'player:died': Record<string, never>
+  /**
+   * A free block was taken into the hold. `volume` is the block's full
+   * volume in m³. The payloads of the manipulation events reuse one scratch
+   * object per event, so subscribers must read them in the handler and never
+   * retain references.
+   */
+  'manipulation:selected': { position: THREE.Vector3; volume: number }
+  /** One stretch notch was committed; `amount` is the signed meters applied. */
+  'manipulation:stretched': { position: THREE.Vector3; volume: number; amount: number }
+  /**
+   * Raised every fixed step while a rotation key is held and affordable:
+   * `applied` is the radians actually turned this step, `blocked` is whether
+   * none was (the block is pressed against a neighbor or the character).
+   */
+  'manipulation:rotated': ManipulationStepFeedback
+  /** Same contract as `rotated`, for the arrow-key carry: `applied` is meters. */
+  'manipulation:moved': ManipulationStepFeedback
   /**
    * The level is about to be unloaded. Sent before anything is cleared, so
    * listeners can still release blocks into the level they belong to.

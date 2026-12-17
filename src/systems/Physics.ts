@@ -60,19 +60,25 @@ export interface RaycastHit {
   block: Block
 }
 
-/** A block that just landed on the character's head during `step()`. */
-export interface HeadImpact {
-  /** The landing block, now resting on the head. */
+/** A block that just landed during `step()`, with its landing speed. */
+export interface BlockLanding {
+  /** The landing block, resting from now on. */
   block: Block
   /** The block's downward speed at the moment of landing, in world units per second. */
   impactSpeed: number
 }
 
-/** The dynamic events one `step()` produced; the array is reused until the
+/** A block that just landed on the character's head during `step()`; the head
+ * turns the speed into damage. */
+export type HeadImpact = BlockLanding
+
+/** The dynamic events one `step()` produced; the arrays are reused until the
  * same world's next `step()` call. */
 export interface StepResult {
   /** Blocks that landed on the character's head this step, for damage. */
   readonly headImpacts: readonly HeadImpact[]
+  /** Every block that landed this step — head landings included — for sound. */
+  readonly landings: readonly BlockLanding[]
 }
 
 // Reused across the queries of one step, so simulation allocates nothing.
@@ -115,6 +121,9 @@ export class PhysicsWorld {
   // step() call. Per-instance, so two worlds' results cannot overwrite each
   // other through a shared buffer.
   private readonly stepHeadImpacts: HeadImpact[] = []
+  // Every landing of this world's latest step (head landings included, as the
+  // same objects); same validity and per-instance rules as above.
+  private readonly stepLandings: BlockLanding[] = []
 
   /** Number of blocks in the world. */
   get blockCount(): number {
@@ -619,11 +628,12 @@ export class PhysicsWorld {
    * highest support below (a resting or held block's top, or the character's
    * head). Call before character movement, so manipulations see settled
    * blocks.
-   * @returns This step's dynamic events; the array is reused per world, so
-   *   consume it before this world's next step.
+   * @returns This step's dynamic events; the arrays are reused per world, so
+   *   consume them before this world's next step.
    */
   step(deltaTime: number): StepResult {
     this.stepHeadImpacts.length = 0
+    this.stepLandings.length = 0
 
     if (this.characterSupported.size > 0) {
       const dropped: Block[] = []
@@ -639,7 +649,7 @@ export class PhysicsWorld {
     }
 
     if (this.falling.size === 0) {
-      return { headImpacts: this.stepHeadImpacts }
+      return { headImpacts: this.stepHeadImpacts, landings: this.stepLandings }
     }
 
     const landed: Array<{ block: Block; onCharacter: boolean }> = []
@@ -684,8 +694,10 @@ export class PhysicsWorld {
         block.state = 'resting'
         const onCharacter = this.characterSupports(block)
         landed.push({ block, onCharacter })
+        const landing: BlockLanding = { block, impactSpeed }
+        this.stepLandings.push(landing)
         if (onCharacter) {
-          this.stepHeadImpacts.push({ block, impactSpeed })
+          this.stepHeadImpacts.push(landing)
         }
       }
     }
@@ -700,7 +712,7 @@ export class PhysicsWorld {
       this.refreshSupport(block)
     }
 
-    return { headImpacts: this.stepHeadImpacts }
+    return { headImpacts: this.stepHeadImpacts, landings: this.stepLandings }
   }
 
   /**

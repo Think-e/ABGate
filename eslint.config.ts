@@ -14,7 +14,7 @@ const LAYERS = [
   ['systems'],
   ['entities', 'world'],
   ['levels'],
-  ['ui'],
+  ['ui', 'audio'],
   ['session'],
 ]
 

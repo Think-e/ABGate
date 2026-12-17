@@ -26,6 +26,9 @@ import { ThirdPersonCamera } from './entities/camera/ThirdPersonCamera'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
 import { DebugPanel } from './ui/DebugPanel'
+import { GameAudio } from './audio/GameAudio'
+import { silentAudioSink } from './core/AudioSink'
+import type { AudioSink } from './core/AudioSink'
 
 // The character cylinder's half height, to compare feet (not center) against
 // the level's fall-death line.
@@ -45,6 +48,8 @@ export interface Game {
   readonly searchlights: Searchlights
   readonly vitals: PlayerVitals
   readonly session: GameSession
+  /** The audio director; sounds only through the sink `options.audio` provided. */
+  readonly audio: GameAudio
   /**
    * Tear the game down: the fixed-step pipeline stops first, then the systems
    * go in the reverse of their construction order, so every system lets go of
@@ -62,6 +67,11 @@ export interface CreateGameOptions {
    * when the promise resolves, the result is disposed directly.
    */
   readonly character?: () => Promise<CharacterBody>
+  /**
+   * The audio output layer. Defaults to a silent sink — happy-dom (the tests)
+   * has no AudioContext — so only `main.ts` passes the Web Audio one.
+   */
+  readonly audio?: AudioSink
 }
 
 /**
@@ -149,6 +159,11 @@ export function createGame(
   player.setHeldBlockSource(() => manipulation.selectedBlock)
   const hud = new Hud(engine, vitals, manipulation)
   const debugPanel = new DebugPanel(engine, player, camera)
+  // The audio director: subscribes to the bus, writes the listener pose and
+  // the footstep cadence per rendered frame, drains its loops' activity, and
+  // sounds through the injected sink (silent unless main.ts provided the Web
+  // Audio one).
+  const audio = new GameAudio(engine, player, options?.audio ?? silentAudioSink)
 
   // Per-level tuning: on every world load, resolve the five gameplay numbers
   // (config defaults plus the loaded level's optional `tuning`) and hand them
@@ -190,11 +205,13 @@ export function createGame(
   // that throws logs and skips the rest of this step's entries.) The steps:
   // 1. block dynamics settle first, so every later step reads settled poses;
   //    blocks landing on the character's head come back as impacts and turn
-  //    into damage by speed;
+  //    into damage by speed, and every landing goes to the audio director
+  //    straight from the result (like cameraShake.add(): no bus event);
   // 2. the character moves against the settled blocks (landing damage is
   //    reported, and charged, inside this step);
   // 3. manipulation stretches and moves blocks against the latest position;
-  // 4. searchlight beams test the latest player and block poses;
+  // 4. searchlight beams test the latest player and block poses, and the lit
+  //    state goes to the audio director for the alarm and the hum;
   // 5. mana regrows after the step's spends, so a spend restarts the delay
   //    before regeneration is evaluated;
   // 6. falling below the level's death line drains health at once; safe to run
@@ -203,7 +220,8 @@ export function createGame(
   //    restarts the level only once the killing step has fully settled.
   const fixedSteps: ((deltaTime: number) => void)[] = [
     (deltaTime) => {
-      const { headImpacts } = physics.step(deltaTime)
+      const { headImpacts, landings } = physics.step(deltaTime)
+      audio.blocksLanded(landings)
       for (const { impactSpeed } of headImpacts) {
         if (impactSpeed >= activeDamage.headImpactMinSpeed) {
           vitals.damage(impactSpeed * activeDamage.headImpactDamagePerSpeed, 'headImpact')
@@ -212,7 +230,10 @@ export function createGame(
     },
     (deltaTime) => player.fixedUpdate(deltaTime),
     (deltaTime) => manipulation.fixedUpdate(deltaTime),
-    (deltaTime) => searchlights.tick(deltaTime, player.simulationPosition),
+    (deltaTime) => {
+      searchlights.tick(deltaTime, player.simulationPosition)
+      audio.setSearchlightLit(searchlights.isPlayerLit)
+    },
     (deltaTime) => vitals.tick(deltaTime),
     () => {
       const level = world.currentLevel
@@ -266,6 +287,7 @@ export function createGame(
     searchlights,
     vitals,
     session,
+    audio,
     dispose() {
       if (isDisposed) return
       isDisposed = true
@@ -278,6 +300,7 @@ export function createGame(
       session.dispose()
       unsubscribeWorldLoaded()
       unsubscribeLanded()
+      audio.dispose()
       debugPanel.dispose()
       hud.dispose()
       manipulation.dispose()

@@ -918,4 +918,95 @@ describe('Manipulation', () => {
       expect(target.state).toBe('resting')
     })
   })
+
+  describe('audio feedback events (batch B)', () => {
+    it('announces the hold with the block volume and live position', () => {
+      const events: Array<{ volume: number; position: THREE.Vector3 }> = []
+      const off = eventBus.on('manipulation:selected', (payload) =>
+        events.push({ volume: payload.volume, position: payload.position.clone() }),
+      )
+      try {
+        click()
+        expect(events).toHaveLength(1)
+        expect(events[0].volume).toBeCloseTo(2.25, 5) // 1.5 × 1 × 1.5
+        expect(events[0].position.x).toBeCloseTo(target.position.x, 5)
+        expect(events[0].position.z).toBeCloseTo(target.position.z, 5)
+      } finally {
+        off()
+      }
+    })
+
+    it('announces every committed stretch notch with its sign', () => {
+      click()
+      const amounts: number[] = []
+      const off = eventBus.on('manipulation:stretched', ({ amount }) => amounts.push(amount))
+      try {
+        wheel(-120) // one notch, grow
+        manipulation.fixedUpdate(STEP)
+        wheel(-120) // two notches banked across two events, one step
+        wheel(-120)
+        manipulation.fixedUpdate(STEP)
+        wheel(120) // shrink one notch
+        manipulation.fixedUpdate(STEP)
+        expect(amounts).toEqual([0.25, 0.25, 0.25, -0.25])
+      } finally {
+        off()
+      }
+    })
+
+    it('announces one rotation step per fixed step while Q is held, ending blocked', () => {
+      // The stopper scenario: the block rotates freely, then jams against it.
+      const long = physics.addBlock({
+        center: new THREE.Vector3(-6, 0.5, -2),
+        size: new THREE.Vector3(4, 1, 1),
+      })
+      const stopper = physics.addBlock({
+        center: new THREE.Vector3(-4.4, 0.5, -3.6),
+        size: new THREE.Vector3(1.5, 1, 1.5),
+      })
+      host.getCamera().position.set(-6, 2, 0)
+      host.getCamera().lookAt(long.position)
+      host.render()
+      click()
+
+      const events: Array<{ applied: number; blocked: boolean }> = []
+      const off = eventBus.on('manipulation:rotated', ({ applied, blocked }) =>
+        events.push({ applied, blocked }),
+      )
+      try {
+        press('KeyQ')
+        host.step(1.5) // 90 fixed steps, free first and jammed later
+        release('KeyQ')
+      } finally {
+        off()
+      }
+
+      expect(events).toHaveLength(90) // one event per held step, blocked ones included
+      expect(events[0].blocked).toBe(false)
+      expect(events[events.length - 1].blocked).toBe(true)
+      expect(events[events.length - 1].applied).toBe(0)
+      expect(blocksOverlap(long, stopper)).toBe(false)
+    })
+
+    it('announces one carry step per fixed step while an arrow key is held', () => {
+      click()
+      const events: Array<{ applied: number; blocked: boolean }> = []
+      const off = eventBus.on('manipulation:moved', ({ applied, blocked }) =>
+        events.push({ applied, blocked }),
+      )
+      try {
+        press('ArrowUp') // toward -Z, the way the player faces
+        host.step(0.2) // 12 fixed steps at 10 m/s
+        release('ArrowUp')
+      } finally {
+        off()
+      }
+
+      expect(events).toHaveLength(12)
+      for (const event of events) {
+        expect(event.applied).toBeGreaterThan(0)
+        expect(event.blocked).toBe(false)
+      }
+    })
+  })
 })

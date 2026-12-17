@@ -414,6 +414,7 @@ export class Player {
       this.simVelocity.y = JUMP_SPEED
       this.jumpBufferTimer = 0
       this.timeSinceGrounded = COYOTE_TIME + 1
+      eventBus.emit('player:jumped', {})
     }
 
     const contact = this.physics.moveCharacter(

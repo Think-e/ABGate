@@ -297,6 +297,61 @@ describe('Player', () => {
     expect(host.getScene().children).toHaveLength(0)
   })
 
+  describe('jump announcement', () => {
+    let jumps: number[]
+    let unsubscribeJumped: () => void
+
+    beforeEach(() => {
+      jumps = []
+      unsubscribeJumped = eventBus.on('player:jumped', () => jumps.push(1))
+    })
+
+    afterEach(() => {
+      unsubscribeJumped()
+    })
+
+    it('announces a plain jump exactly once', () => {
+      jump()
+      expect(jumps).toHaveLength(1)
+      host.step(0.2)
+      expect(jumps).toHaveLength(1) // no repeat while airborne
+    })
+
+    it('announces a buffered jump at the moment it fires, not at the press', () => {
+      jump()
+      host.step(36 * STEP) // still 3 steps from the ground
+      jumps.length = 0
+      press('Space') // the buffered press itself is not a jump
+
+      expect(jumps).toHaveLength(0)
+      host.step(6 * STEP) // lands, and the buffered jump fires
+
+      expect(jumps).toHaveLength(1)
+    })
+
+    it('announces a coyote jump shortly after walking off a ledge', () => {
+      player.dispose()
+      spawnOn(LEDGE)
+      jumps.length = 0
+
+      walkOffLedge()
+      expect(jumps).toHaveLength(0) // walking off is not a jump
+      jump() // inside the coyote window
+      expect(jumps).toHaveLength(1)
+    })
+
+    it('does not announce a press that never finds ground', () => {
+      jump()
+      host.step(20 * STEP) // near the apex
+      press('Space')
+      release('Space')
+
+      host.step(0.5) // lands long after the press expired
+
+      expect(jumps).toHaveLength(1) // only the original jump
+    })
+  })
+
   describe('after walking off a ledge', () => {
     beforeEach(() => {
       player.dispose()

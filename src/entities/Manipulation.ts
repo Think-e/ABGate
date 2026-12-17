@@ -3,6 +3,7 @@ import { manipulationConfig } from '../config/manipulation'
 import type { ManaCosts } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
+import type { ManipulationStepFeedback } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import { distanceToFootprint } from '../systems/Blocks'
 import type { Block, BlockShape } from '../systems/Blocks'
@@ -117,6 +118,29 @@ export class Manipulation {
   private pendingStretch = 0
   // A left click arrived since the last fixed step; the step picks with it.
   private pendingClick = false
+  // Scratch payloads of the audio feedback events: reused every step, so the
+  // fixed step allocates nothing (subscribers must not retain them).
+  private readonly selectedPayload: { position: THREE.Vector3; volume: number } = {
+    position: new THREE.Vector3(),
+    volume: 0,
+  }
+  private readonly stretchedPayload: {
+    position: THREE.Vector3
+    volume: number
+    amount: number
+  } = { position: new THREE.Vector3(), volume: 0, amount: 0 }
+  private readonly rotatedPayload: ManipulationStepFeedback = {
+    position: new THREE.Vector3(),
+    volume: 0,
+    applied: 0,
+    blocked: false,
+  }
+  private readonly movedPayload: ManipulationStepFeedback = {
+    position: new THREE.Vector3(),
+    volume: 0,
+    applied: 0,
+    blocked: false,
+  }
   private isDisposed = false
 
   // Functions that remove this system's input and loop subscriptions.
@@ -250,6 +274,10 @@ export class Manipulation {
         this.physics.hold(picked)
         this.selected = picked
         this.stretchAxis = this.defaultStretchAxis(picked)
+        // Audio feedback (batch B): the pickup, pitched by the block's size.
+        this.selectedPayload.position = picked.position
+        this.selectedPayload.volume = blockVolume(picked.halfExtents)
+        eventBus.emit('manipulation:selected', this.selectedPayload)
         return
       }
     }
@@ -411,6 +439,12 @@ export class Manipulation {
       // Charge by the distance actually covered: fully blocked costs nothing.
       this.mana.spend(frameCost * Math.min(appliedSteps / subSteps, 1))
     }
+    // Audio feedback (batch B): one per held step, mirroring the rotation.
+    this.movedPayload.position = block.position
+    this.movedPayload.volume = blockVolume(block.halfExtents)
+    this.movedPayload.applied = (frameDistance / subSteps) * appliedSteps
+    this.movedPayload.blocked = appliedSteps === 0
+    eventBus.emit('manipulation:moved', this.movedPayload)
   }
 
   /**
@@ -448,6 +482,12 @@ export class Manipulation {
       }
       this.physics.setPose(block, this.scratchPosition, this.scratchHalfExtents, block.yaw)
       remaining -= applied
+      // Audio feedback (batch B): one per committed notch, sign picks the
+      // grow / shrink clip, pitch follows the size grown into.
+      this.stretchedPayload.position = block.position
+      this.stretchedPayload.volume = blockVolume(block.halfExtents)
+      this.stretchedPayload.amount = applied * sign
+      eventBus.emit('manipulation:stretched', this.stretchedPayload)
     }
   }
 
@@ -595,6 +635,13 @@ export class Manipulation {
       // obstruction pays only for the arc it made.
       this.mana.spend(frameCost * Math.min(applied / frameAngle, 1))
     }
+    // Audio feedback (batch B): one per held step; the blocked edge drives
+    // the "pressed against something" click on the director's side.
+    this.rotatedPayload.position = block.position
+    this.rotatedPayload.volume = blockVolume(block.halfExtents)
+    this.rotatedPayload.applied = applied
+    this.rotatedPayload.blocked = applied === 0
+    eventBus.emit('manipulation:rotated', this.rotatedPayload)
   }
 
   /** Pick the hovered block and update the highlight wireframe. */
