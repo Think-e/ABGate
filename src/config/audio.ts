@@ -146,45 +146,33 @@ export const audioConfig: AudioConfig = {
   clips: {
     land: {
       files: [
+        'impactPlank_medium_000.ogg',
+        'impactPlank_medium_001.ogg',
+        'impactPlank_medium_002.ogg',
+        'impactPlank_medium_003.ogg',
+        'impactPlank_medium_004.ogg',
+      ],
+      gain: 0.9,
+      bus: 'sfx',
+    },
+    hurt: {
+      files: ['hurt_01.mp3', 'hurt_02.mp3', 'hurt_03.mp3'],
+      gain: 0.8,
+      bus: 'sfx',
+    },
+    wallHit: {
+      files: [
         'impactSoft_heavy_000.ogg',
         'impactSoft_heavy_001.ogg',
         'impactSoft_heavy_002.ogg',
         'impactSoft_heavy_003.ogg',
         'impactSoft_heavy_004.ogg',
       ],
-      gain: 0.9,
-      bus: 'sfx',
-    },
-    hurt: {
-      files: [
-        'impactPunch_medium_000.ogg',
-        'impactPunch_medium_001.ogg',
-        'impactPunch_medium_002.ogg',
-        'impactPunch_medium_003.ogg',
-        'impactPunch_medium_004.ogg',
-      ],
       gain: 0.8,
       bus: 'sfx',
     },
-    wallHit: {
-      files: [
-        'impactPlate_medium_000.ogg',
-        'impactPlate_medium_001.ogg',
-        'impactPlate_medium_002.ogg',
-        'impactPlate_medium_003.ogg',
-        'impactPlate_medium_004.ogg',
-      ],
-      gain: 0.7,
-      bus: 'sfx',
-    },
     deathHit: {
-      files: [
-        'impactPunch_heavy_000.ogg',
-        'impactPunch_heavy_001.ogg',
-        'impactPunch_heavy_002.ogg',
-        'impactPunch_heavy_003.ogg',
-        'impactPunch_heavy_004.ogg',
-      ],
+      files: ['deathHit_1.flac', 'deathHit_2.flac', 'deathHit_3.flac', 'deathHit_4.flac'],
       gain: 1,
       bus: 'sfx',
     },
@@ -207,32 +195,32 @@ export const audioConfig: AudioConfig = {
     },
     // Batch B: block-manipulation feedback, picked by filename, pending a listen.
     selected: {
-      files: ['powerUp1.ogg'],
+      files: ['tone1.ogg'],
       gain: 0.55,
       bus: 'sfx',
     },
     stretchUp: {
-      files: ['phaserUp3.ogg'],
+      files: ['phaserUp1.ogg'],
       gain: 0.5,
       bus: 'sfx',
     },
     stretchDown: {
-      files: ['phaserDown3.ogg'],
+      files: ['phaserDown1.ogg'],
       gain: 0.5,
       bus: 'sfx',
     },
     blocked: {
-      files: ['metalClick.ogg'],
+      files: ['metalLatch.ogg'],
       gain: 0.6,
       bus: 'sfx',
     },
     rotateLoop: {
-      files: ['computerNoise_002.ogg'],
+      files: ['spaceEngine_003.ogg'],
       gain: 0.3,
       bus: 'sfx',
     },
     carryLoop: {
-      files: ['engineCircular_001.ogg'],
+      files: ['spaceEngineLow_000.ogg'],
       gain: 0.3,
       bus: 'sfx',
     },
@@ -254,13 +242,7 @@ export const audioConfig: AudioConfig = {
       bus: 'sfx',
     },
     blockLand: {
-      files: [
-        'impactMining_000.ogg',
-        'impactMining_001.ogg',
-        'impactMining_002.ogg',
-        'impactMining_003.ogg',
-        'impactMining_004.ogg',
-      ],
+      files: ['impactPunch_heavy_002.ogg'],
       gain: 0.8,
       bus: 'sfx',
     },

@@ -53,7 +53,8 @@ interface PendingPlay {
  * is disabled except Esc). Plays that arrive before the decode finishes are
  * held in a small queue (the run-start chime of the very first click lands
  * there) and fired once ready; stale entries are dropped; `isReady` reports
- * the progress.
+ * the progress. A file that fails to decode is recorded as settled: it alone
+ * stays silent, and one bad asset cannot hold the whole sink shut.
  *
  * Output graph: one-shot voices → (panner, positional plays only) → per-bus
  * gain → master gain → compressor → destination. The compressor is the safety
@@ -72,6 +73,9 @@ export class WebAudioSink implements AudioSink {
   private readonly busNodes = new Map<AudioBus, BusNodes>()
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly raw = new Map<string, ArrayBuffer>()
+  // Files whose decode failed: they count as settled for readiness (fail
+  // soft) but never produce a buffer, so their voices simply stay silent.
+  private readonly decodeFailed = new Set<string>()
   // Desired per-bus gains, remembered so calls that arrive before the context
   // exists (menu ducking at boot) land on the graph once it is built.
   private readonly desiredBusGains = new Map<AudioBus, number>()
@@ -350,6 +354,10 @@ export class WebAudioSink implements AudioSink {
     try {
       this.buffers.set(file, await context.decodeAudioData(raw))
     } catch (error) {
+      // Fail soft: the file is marked settled below, so readiness no longer
+      // waits on it; its clips and loops read the missing buffer and stay
+      // silent while everything else sounds.
+      this.decodeFailed.add(file)
       console.warn(`audio: failed to decode ${file}:`, error)
     }
   }
@@ -387,8 +395,10 @@ export class WebAudioSink implements AudioSink {
     if (this.ready || this.context === null || this.raw.size === 0) {
       return
     }
-    const everyFetchedIsDecoded = [...this.raw.keys()].every((file) => this.buffers.has(file))
-    if (!everyFetchedIsDecoded) {
+    const everyFetchedIsSettled = [...this.raw.keys()].every(
+      (file) => this.buffers.has(file) || this.decodeFailed.has(file),
+    )
+    if (!everyFetchedIsSettled) {
       return
     }
     this.ready = true
