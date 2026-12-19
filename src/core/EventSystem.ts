@@ -8,9 +8,11 @@ export type DamageSource = 'fall' | 'headImpact' | 'searchlight'
 
 /**
  * Game flow phases, owned by `GameSession`. Declared in core like
- * `DamageSource` so the UI can listen without importing the session.
+ * `DamageSource` so the UI can listen without importing the session. `manual`
+ * is the user manual laid over the flow: it pauses like the menu and returns
+ * to the state it was opened from.
  */
-export type GameFlowState = 'menu' | 'playing' | 'cleared'
+export type GameFlowState = 'menu' | 'playing' | 'manual' | 'cleared'
 
 /**
  * Per-step feedback of the held-block manipulations that run while a key is

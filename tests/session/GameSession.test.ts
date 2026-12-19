@@ -352,6 +352,95 @@ describe('GameSession', () => {
     })
   })
 
+  describe('manual', () => {
+    it('pauses into the manual and continues the same run on the way back', () => {
+      const transitions: GameEvents['game:stateChanged'][] = []
+      on('game:stateChanged', (payload) => transitions.push({ ...payload }))
+      session.startLevel(LEVEL_A)
+      host.step(1)
+
+      session.openManual()
+      expect(session.state).toBe('manual')
+      expect(host.isSimulationPaused).toBe(true)
+      expect(input.enabled).toBe(false)
+
+      host.step(1)
+      expect(session.elapsedSeconds).toBeCloseTo(1, 5) // no time passes in the manual
+
+      session.closeManual()
+      expect(session.state).toBe('playing')
+      expect(host.isSimulationPaused).toBe(false)
+      expect(input.enabled).toBe(true)
+      expect(world.loaded).toHaveLength(1) // continued, not reloaded
+      expect(transitions).toEqual([
+        { state: 'playing', previous: 'menu' },
+        { state: 'manual', previous: 'playing' },
+        { state: 'playing', previous: 'manual' },
+      ])
+    })
+
+    it('returns to the menu it was opened from, still paused', () => {
+      session.openManual()
+      expect(session.state).toBe('manual')
+
+      session.closeManual()
+      expect(session.state).toBe('menu')
+      expect(host.isSimulationPaused).toBe(true)
+      expect(world.loaded).toHaveLength(0)
+    })
+
+    it('does not open over the cleared dialog', () => {
+      session.startLevel(LEVEL_A)
+      player.simulationPosition.set(10, 1.15, -10)
+      host.step(1 / 60)
+      expect(session.state).toBe('cleared')
+
+      session.openManual()
+      expect(session.state).toBe('cleared')
+    })
+
+    it('announces one transition per open, and nothing for a close while it is shut', () => {
+      const transitions: GameEvents['game:stateChanged'][] = []
+      on('game:stateChanged', (payload) => transitions.push({ ...payload }))
+      session.startLevel(LEVEL_A)
+
+      session.closeManual() // not open
+      session.openManual()
+      session.openManual() // already open
+
+      expect(transitions).toEqual([
+        { state: 'playing', previous: 'menu' },
+        { state: 'manual', previous: 'playing' },
+      ])
+    })
+
+    it('is left by Esc the way it was entered', () => {
+      session.startLevel(LEVEL_A)
+      session.openManual()
+
+      pressEscape()
+      expect(session.state).toBe('playing')
+      expect(host.isSimulationPaused).toBe(false)
+      expect(input.enabled).toBe(true)
+
+      session.openMenu()
+      session.openManual()
+      pressEscape()
+      expect(session.state).toBe('menu')
+      expect(host.isSimulationPaused).toBe(true)
+    })
+
+    it('does nothing when the session is disposed', () => {
+      session.startLevel(LEVEL_A)
+      session.dispose()
+
+      session.openManual()
+      session.closeManual()
+
+      expect(session.state).toBe('playing')
+    })
+  })
+
   describe('restart and resume', () => {
     it('restart() starts the loaded level as a fresh run', () => {
       session.startLevel(LEVEL_A)

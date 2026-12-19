@@ -121,18 +121,6 @@ canvas {
   visibility: visible;
 }
 
-.hud__hints {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: right;
-  color: rgba(243, 246, 249, 0.75);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-  white-space: pre-line;
-}
-
 /* Game flow overlay: the root passes clicks through; only the menu panel, the
    cleared dialog, and the buttons take pointer events. */
 .level-menu {
@@ -271,7 +259,10 @@ canvas {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
-.level-menu__button {
+/* One look for every button on the game's overlays (menu, manual). */
+.level-menu__button,
+.manual__open,
+.manual__back {
   padding: 5px 14px;
   border: 1px solid rgba(243, 246, 249, 0.35);
   border-radius: 6px;
@@ -284,8 +275,136 @@ canvas {
 }
 
 .level-menu__button:hover,
-.level-menu__button:focus-visible {
+.level-menu__button:focus-visible,
+.manual__open:hover,
+.manual__open:focus-visible,
+.manual__back:hover,
+.manual__back:focus-visible {
   border-color: rgba(61, 126, 232, 0.9);
   background: rgba(24, 34, 56, 0.95);
   outline: none;
+}
+
+/* User manual: the root passes clicks through; only the corner button and the
+   open sheet take pointer events. It sits above the level menu, so the sheet
+   also covers the level select it can be opened from. */
+.manual {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  user-select: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f3f6f9;
+}
+
+/* Where the key hints used to be; hidden wherever the manual cannot open. */
+.manual__open {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+}
+
+.manual__open--hidden {
+  visibility: hidden;
+}
+
+.manual__panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(5, 8, 16, 0.78);
+  visibility: hidden;
+  pointer-events: auto;
+}
+
+.manual__panel--visible {
+  visibility: visible;
+}
+
+.manual__sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 720px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 24px 28px;
+  border: 1px solid rgba(243, 246, 249, 0.25);
+  border-radius: 10px;
+  background: rgba(5, 8, 16, 0.85);
+}
+
+.manual__title {
+  font-size: 26px;
+  letter-spacing: 0.15em;
+  text-indent: 0.15em;
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+/* Long content scrolls inside the sheet, under a title and 返回 that stay put. */
+.manual__content {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(243, 246, 249, 0.35) transparent;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.manual__section {
+  display: grid;
+  gap: 4px;
+}
+
+.manual__heading {
+  font-size: 15px;
+  font-weight: 600;
+  color: #33ccff;
+}
+
+.manual__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manual__item {
+  color: rgba(243, 246, 249, 0.85);
+}
+
+/* Prose lines read as bullets, wrapped lines hanging under the text (not the
+   dash); a control row lines its keys up in a column instead. */
+.manual__item:not(.manual__item--control) {
+  padding-left: 16px;
+  text-indent: -16px;
+}
+
+.manual__item:not(.manual__item--control)::before {
+  content: '–';
+  margin-right: 8px;
+  color: rgba(243, 246, 249, 0.5);
+}
+
+.manual__item--control {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.manual__keys {
+  color: #f3f6f9;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.manual__back {
+  align-self: center;
 }

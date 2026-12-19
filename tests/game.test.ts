@@ -401,6 +401,30 @@ describe('createGame', () => {
       // Nothing of that step is blended into the still behind the dialog.
       expect(host.fixedAlpha).toBe(0)
     })
+
+    it('pauses into the user manual from its corner button and continues on 返回', () => {
+      host.step(1)
+      const drawn = game.player.position.clone()
+      const elapsed = game.session.elapsedSeconds
+
+      document.querySelector<HTMLButtonElement>('.manual__open')!.click()
+
+      expect(game.session.state).toBe('manual')
+      expect(host.isSimulationPaused).toBe(true)
+      expect(input.enabled).toBe(false)
+      expect(document.querySelector('.manual__panel--visible')).not.toBeNull()
+
+      host.step(1) // still frames only while the manual is up
+      expect(game.session.elapsedSeconds).toBe(elapsed)
+      expect(game.player.position).toEqual(drawn)
+
+      document.querySelector<HTMLButtonElement>('.manual__back')!.click()
+
+      expect(game.session.state).toBe('playing')
+      expect(host.isSimulationPaused).toBe(false)
+      expect(input.enabled).toBe(true)
+      expect(document.querySelector('.manual__panel--visible')).toBeNull()
+    })
   })
 
   it('dispose() tears down every system, releasing what is held', () => {
@@ -413,7 +437,7 @@ describe('createGame', () => {
     expect(game.physics.blockCount).toBe(0)
     expect(game.world.currentLevel).toBeNull()
     expect(crate.state).toBe('resting')
-    expect(document.querySelector('.hud, .level-menu, .debug-panel')).toBeNull()
+    expect(document.querySelector('.hud, .level-menu, .manual, .debug-panel')).toBeNull()
   })
 
   describe('per-level tuning', () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eventBus } from '../../src/core/EventSystem'
+import type { GameFlowState } from '../../src/core/EventSystem'
 import type { LevelData } from '../../src/world/LevelData'
 import { LevelMenu } from '../../src/ui/LevelMenu'
 import type { LevelMenuController } from '../../src/ui/LevelMenu'
@@ -33,7 +34,7 @@ const { LEVELS, LEVEL_A, LEVEL_B } = vi.hoisted(() => {
 vi.mock('../../src/levels', () => ({ LEVELS }))
 
 class StubSession implements LevelMenuController {
-  state: 'menu' | 'playing' | 'cleared' = 'menu'
+  state: GameFlowState = 'menu'
   currentLevel: LevelData | null = LEVEL_A
   started: LevelData[] = []
   restarts = 0
@@ -177,6 +178,21 @@ describe('LevelMenu', () => {
     ).find((button) => button.textContent === '下一关')!
 
     expect(next.style.display).toBe('none')
+  })
+
+  it('hides every surface while the user manual is laid over the flow', () => {
+    // Opened from the menu, so the level select is the surface underneath.
+    session.state = 'manual'
+    eventBus.emit('game:stateChanged', { state: 'manual', previous: 'menu' })
+
+    expect(panel().classList.contains('level-menu__panel--visible')).toBe(false)
+    expect(status().classList.contains('level-menu__status--visible')).toBe(false)
+    expect(cleared().classList.contains('level-menu__cleared--visible')).toBe(false)
+
+    // Back out of the manual: the surface it was opened from returns.
+    session.state = 'menu'
+    eventBus.emit('game:stateChanged', { state: 'menu', previous: 'manual' })
+    expect(panel().classList.contains('level-menu__panel--visible')).toBe(true)
   })
 
   it('stops syncing and removes itself on dispose()', () => {

@@ -49,6 +49,11 @@ export interface GamePlayerView {
  * `cleared` it dismisses into a menu that cannot be resumed (the character
  * still stands in the goal, so playing on would instantly re-clear it): play
  * again through `restart()` or `startLevel()`.
+ *
+ * The user manual is a pause laid over this flow: `openManual()` enters
+ * `manual` from `menu` or `playing`, and `closeManual()` (the 返回 button or
+ * Esc) returns to the state it was opened from, so a run continues exactly
+ * where it was left.
  */
 export class GameSession {
   private readonly engine: Engine
@@ -61,6 +66,9 @@ export class GameSession {
   // This run reached the goal. Until the next startLevel the character still
   // stands in it, so a resume would clear the level again within a step.
   private clearedThisRun = false
+  // The state the manual was opened from; `closeManual()` returns to it. Only
+  // meaningful while in `manual`, and written by every `openManual()`.
+  private manualReturnState: GameFlowState = 'menu'
   // Set by the death handler, consumed by this session's fixed-step callback,
   // which the fixed-step pipeline (see `createGame`) runs after every damage
   // source, so the fatal step settles first.
@@ -156,6 +164,35 @@ export class GameSession {
     this.setState('playing')
   }
 
+  /**
+   * Open the user manual (the 用户手册 button): pause into `manual` from
+   * `menu` or `playing`. The cleared dialog is left alone — the manual would
+   * return into it and announce the clear a second time. Does nothing while
+   * the manual is already open.
+   */
+  openManual(): void {
+    if (this.isDisposed || this.stateValue === 'manual' || this.stateValue === 'cleared') {
+      return
+    }
+
+    this.manualReturnState = this.stateValue
+    this.setState('manual')
+  }
+
+  /**
+   * Leave the manual back to the state it was opened from (the 返回 button,
+   * or Esc): a run that was playing continues exactly as it was left, with
+   * its statistics; the menu stays paused. Does nothing while the manual is
+   * not open.
+   */
+  closeManual(): void {
+    if (this.isDisposed || this.stateValue !== 'manual') {
+      return
+    }
+
+    this.setState(this.manualReturnState)
+  }
+
   /** Unsubscribe from events; the session cannot be reused. */
   dispose(): void {
     if (this.isDisposed) return
@@ -204,6 +241,9 @@ export class GameSession {
 
     if (this.stateValue === 'menu') {
       this.resume()
+    } else if (this.stateValue === 'manual') {
+      // Back out of the manual the way it was entered.
+      this.closeManual()
     } else {
       // Playing opens the menu; cleared dismisses the dialog into it.
       this.openMenu()

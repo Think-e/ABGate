@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ACTIONS, type ActionName } from '../../src/core/InputManager'
+import { ACTIONS } from '../../src/core/InputManager'
 import type { Manipulation } from '../../src/entities/Manipulation'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import { Hud } from '../../src/ui/Hud'
@@ -97,26 +97,6 @@ describe('Hud', () => {
 
     const axis = container.querySelector<HTMLDivElement>('.hud__axis')
     expect(axis?.classList.contains('hud__axis--visible')).toBe(false)
-  })
-
-  it('builds the key hints from the ACTIONS binding table', () => {
-    const hints = container.querySelector<HTMLDivElement>('.hud__hints')?.textContent ?? ''
-    // Labels read back out of ACTIONS: rebinding an action changes the hint.
-    const letter = (action: ActionName) => ACTIONS[action][0].slice(3) // 'KeyX' -> 'X'
-    expect(hints).toContain(`${letter('cycleStretchAxis')} 切换轴`)
-    expect(hints).toContain(`${letter('rotateBlockLeft')} / ${letter('rotateBlockRight')} 旋转`)
-    expect(hints).toContain(`${letter('raiseBlock')} / ${letter('lowerBlock')} 升降`)
-    expect(hints).toContain(
-      letter('moveForward') +
-        letter('moveLeft') +
-        letter('moveBackward') +
-        letter('moveRight') +
-        ' 移动',
-    )
-    expect(hints).toContain(`${ACTIONS.jump[0]} 跳跃`)
-    expect(hints).toContain(`${ACTIONS.toggleViewMode[0]} 切换人称`)
-    // The arrow glyphs are display-only labels, asserted as-is.
-    expect(hints).toContain('↑↓←→ 移动')
   })
 
   it('names the bound stretch-axis key in the axis hint', () => {

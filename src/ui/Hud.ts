@@ -2,52 +2,14 @@ import * as THREE from 'three'
 import { uiConfig } from '../config/ui'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
-import { ACTIONS, type ActionName } from '../core/InputManager'
 import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
+import { keysOf } from './keyLabels'
 
 // How long the red damage vignette stays at full strength before fading.
 const HURT_FLASH_MS = uiConfig.hurtFlashMs
 // Uppercase letter shown for each stretch axis.
 const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
-
-// Glyphs for the block-movement keys; other non-letter keys show their
-// KeyboardEvent.code as-is (Space, F3).
-const ARROW_LABELS: Record<string, string> = {
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ArrowLeft: '←',
-  ArrowRight: '→',
-}
-
-/** Display label for one key binding: letter keys show the letter, arrows the glyph. */
-function keyLabel(code: string): string {
-  if (/^Key[A-Z]$/.test(code)) {
-    return code.slice(3)
-  }
-  return ARROW_LABELS[code] ?? code
-}
-
-/** Every key bound to an action, joined for display ('Q / E', 'Space'). */
-function keysOf(action: ActionName): string {
-  return ACTIONS[action].map(keyLabel).join(' / ')
-}
-
-/** The actions' labels back to back, for keys that read as one group ('WASD', '↑↓←→'). */
-function keysOfAll(...actions: ActionName[]): string {
-  return actions.map(keysOf).join('')
-}
-
-// Right-hand key reference, one line per group; the key names are read from
-// the ACTIONS binding table, so rebinding an action updates the hints.
-const KEY_HINTS = [
-  `左键 选中 · 滚轮 拉伸 · ${keysOf('cycleStretchAxis')} 切换轴`,
-  `${keysOf('rotateBlockLeft')} / ${keysOf('rotateBlockRight')} 旋转 · ` +
-    `${keysOfAll('moveBlockForward', 'moveBlockBackward', 'moveBlockLeft', 'moveBlockRight')} 移动 · ` +
-    `${keysOf('raiseBlock')} / ${keysOf('lowerBlock')} 升降`,
-  `${keysOfAll('moveForward', 'moveLeft', 'moveBackward', 'moveRight')} 移动 · ` +
-    `${keysOf('jump')} 跳跃 · 右键拖拽 视角 · ${keysOf('toggleViewMode')} 切换人称`,
-].join('\n')
 
 /** Update a DOM text node only when its string has changed. */
 function setText(element: HTMLElement, text: string): void {
@@ -66,10 +28,10 @@ function setFillWidth(element: HTMLElement, ratio: number): void {
 
 /**
  * Bottom-left HUD: health (red) and mana (blue) bars with their values, the
- * current stretch axis while a block is selected, a red vignette flash on
- * damage, and a compact key reference in the bottom-right corner. Pure
- * display: every element ignores pointer events so clicks pass through to the
- * canvas.
+ * current stretch axis while a block is selected, and a red vignette flash on
+ * damage. Pure display: every element ignores pointer events so clicks pass
+ * through to the canvas. The controls themselves are in the user manual
+ * (`Manual`), reached from the bottom-right corner.
  */
 export class Hud {
   private readonly vitals: PlayerVitals
@@ -117,11 +79,7 @@ export class Hud {
     this.axisHint = document.createElement('div')
     this.axisHint.className = 'hud__axis'
 
-    const hints = document.createElement('div')
-    hints.className = 'hud__hints'
-    hints.textContent = KEY_HINTS
-
-    this.root.append(this.vignette, status, this.axisHint, hints)
+    this.root.append(this.vignette, status, this.axisHint)
     container.appendChild(this.root)
 
     this.unsubscribeDamaged = eventBus.on('player:damaged', () => this.flashHurt())

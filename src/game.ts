@@ -25,6 +25,7 @@ import { PlayerCamera } from './entities/camera/PlayerCamera'
 import { ThirdPersonCamera } from './entities/camera/ThirdPersonCamera'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
+import { Manual } from './ui/Manual'
 import { DebugPanel } from './ui/DebugPanel'
 import { GameAudio } from './audio/GameAudio'
 import { silentAudioSink } from './core/AudioSink'
@@ -194,9 +195,10 @@ export function createGame(
   })
 
   // Flow state machine. It starts paused in the level menu, with this default
-  // level as the backdrop.
+  // level as the backdrop. The manual is a pause over both the menu and play.
   const session = new GameSession(engine, world, player, vitals)
   const levelMenu = new LevelMenu(session)
+  const manual = new Manual(session)
 
   // The fixed-step pipeline, in execution order: one engine subscription over
   // an ordered array, so the order the game's behavior depends on is written
@@ -296,6 +298,7 @@ export function createGame(
       // unwind; a hold still releases inside the loaded level, through the
       // `world:unloading` announce in World.dispose() below.
       unsubscribeStep()
+      manual.dispose()
       levelMenu.dispose()
       session.dispose()
       unsubscribeWorldLoaded()
