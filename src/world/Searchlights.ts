@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { SearchlightsConfig } from '../config/searchlights'
 import { searchlightsConfig } from '../config/searchlights'
 import type { DamageSource } from '../core/EventSystem'
+import { lookDirection } from '../core/math'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { SearchlightSpec } from './LevelData'
 
@@ -164,13 +165,8 @@ export class Searchlights {
       return false
     }
     offset.divideScalar(distance)
-    // The beam axis tilts down by `pitch` from the horizontal facing.
-    const cosPitch = Math.cos(light.spec.pitch)
-    direction.set(
-      -Math.sin(light.yaw) * cosPitch,
-      -Math.sin(light.spec.pitch),
-      -Math.cos(light.yaw) * cosPitch,
-    )
+    // The beam axis: the facing, tilted down by `pitch`.
+    lookDirection(light.yaw, light.spec.pitch, direction)
     if (offset.dot(direction) < light.cosHalfAngle) {
       return false
     }

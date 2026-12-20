@@ -66,6 +66,7 @@ import { parseArgs } from 'node:util'
 import * as prettier from 'prettier'
 import * as THREE from 'three'
 
+import { rotationExpandedHalfExtents } from '../src/core/math.ts'
 import { LEVEL1_LEVEL } from '../src/levels/level1.ts'
 
 // The character's cylinder center stands this far above its feet
@@ -161,15 +162,16 @@ function xzExtent(blocks, spawn) {
     box.minZ = Math.min(box.minZ, z - halfZ)
     box.maxZ = Math.max(box.maxZ, z + halfZ)
   }
+  // A block's footprint turned onto the world axes, as the game's own AABB sees it.
+  const halfExtents = new THREE.Vector3()
+  const expanded = new THREE.Vector3()
   for (const { center, size, yaw = 0 } of blocks) {
-    const cos = Math.abs(Math.cos(yaw))
-    const sin = Math.abs(Math.sin(yaw))
-    grow(
-      center[0],
-      center[2],
-      (size[0] / 2) * cos + (size[2] / 2) * sin,
-      (size[0] / 2) * sin + (size[2] / 2) * cos,
+    rotationExpandedHalfExtents(
+      halfExtents.set(size[0] / 2, size[1] / 2, size[2] / 2),
+      yaw,
+      expanded,
     )
+    grow(center[0], center[2], expanded.x, expanded.z)
   }
   grow(spawn[0], spawn[2], 0, 0)
   return box

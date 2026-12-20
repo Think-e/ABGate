@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import type { ShakeAmplitudes } from '../../config/camera'
 import { cameraConfig } from '../../config/camera'
+import { TWO_PI } from '../../core/math'
 
 // Shake numbers come from src/config/camera.ts. Trauma in [0, 1] is the only
 // intensity state; offsets scale with its square so small falls stay almost
@@ -10,7 +11,6 @@ const SHAKE = cameraConfig.shake
 const DECAY_PER_SECOND = SHAKE.decayPerSecond
 const MOVE_TRAUMA = SHAKE.moveTrauma
 const FREQUENCY_HZ = SHAKE.frequencyHz
-const TWO_PI = Math.PI * 2
 
 /**
  * Camera shake as a single trauma value with a sine oscillator per channel.

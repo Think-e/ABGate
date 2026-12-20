@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 
-import { audioConfig } from '../config/audio'
+import { audioBuses, audioConfig } from '../config/audio'
 import { playerConfig } from '../config/player'
 import type { AudioSink } from '../core/AudioSink'
 import type { Engine } from '../core/Engine'
 import type { GameFlowState, ManipulationStepFeedback } from '../core/EventSystem'
 import { eventBus } from '../core/EventSystem'
 import type { Player } from '../entities/Player'
+import { blockVolume } from '../systems/Blocks'
 import type { BlockLanding } from '../systems/Physics'
 import { Footsteps } from './Footsteps'
 
@@ -255,9 +256,7 @@ export class GameAudio {
             blockLand.maxVolume,
             blockLand.baseVolume + blockLand.volumePerSpeed * impactSpeed,
           ),
-          detune: this.pitchByVolume(
-            8 * block.halfExtents.x * block.halfExtents.y * block.halfExtents.z,
-          ),
+          detune: this.pitchByVolume(blockVolume(block.halfExtents)),
           position: block.position,
         })
       }
@@ -310,7 +309,7 @@ export class GameAudio {
   /** Full loudness while playing; ducked (except ui) in menu and cleared. */
   private applyDuck(state: GameFlowState): void {
     const ducked = state !== 'playing'
-    for (const bus of ['sfx', 'ui', 'ambience'] as const) {
+    for (const bus of audioBuses) {
       const base = audioConfig.busGains[bus]
       const gain = ducked && bus !== 'ui' ? base * audioConfig.duckFactor : base
       this.sink.setBusGain(bus, gain)

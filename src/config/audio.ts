@@ -1,11 +1,14 @@
 /**
  * The three output buses of the audio system. Declared in config (the bottom
- * layer) so the core output layer and the director can both reference it.
+ * layer) so the core output layer and the director both reference it.
  * - `sfx`: world and gameplay sounds.
  * - `ui`: flow and menu sounds; menu ducking never touches this bus.
  * - `ambience`: level-wide loops (currently unused; reserved for ambient sound).
  */
-export type AudioBus = 'sfx' | 'ui' | 'ambience'
+export const audioBuses = ['sfx', 'ui', 'ambience'] as const
+
+/** One of the output buses in `audioBuses`. */
+export type AudioBus = (typeof audioBuses)[number]
 
 /** One playable entry of the manifest: a named sound and how it plays. */
 export interface AudioClip {

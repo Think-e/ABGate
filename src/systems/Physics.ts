@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { physicsConfig } from '../config/physics'
 import type { CharacterShape } from '../config/player'
+import { fromLocal, toLocal } from '../core/math'
 import type { Block, BlockHit, BlockShape, BlockSpec } from './Blocks'
 import {
   blocksOverlap,
@@ -117,6 +118,9 @@ export class PhysicsWorld {
   // Every landing of this world's latest step (head landings included, as the
   // same objects); same validity and per-instance rules as above.
   private readonly stepLandings: BlockLanding[] = []
+  // Scratch of the push-out while the character's center is inside a block's
+  // footprint: the offset in the block's frame, then the way out in world axes.
+  private readonly scratchLocal = new THREE.Vector3()
 
   /** Number of blocks in the world. */
   get blockCount(): number {
@@ -461,12 +465,14 @@ export class PhysicsWorld {
     } else {
       // Center inside the footprint: exit through the nearest face in the
       // block's local frame.
-      const cos = Math.cos(block.yaw)
-      const sin = Math.sin(block.yaw)
-      const dx = position.x - block.position.x
-      const dz = position.z - block.position.z
-      const lx = dx * cos - dz * sin
-      const lz = dx * sin + dz * cos
+      toLocal(
+        block.yaw,
+        position.x - block.position.x,
+        position.z - block.position.z,
+        this.scratchLocal,
+      )
+      const lx = this.scratchLocal.x
+      const lz = this.scratchLocal.z
       const margin = shape.radius + CONTACT_SKIN
       // Distance to shift along each local axis (with its sign) to clear the face.
       const exits = [
@@ -481,13 +487,18 @@ export class PhysicsWorld {
           best = exits[i]
         }
       }
-      // Rotate the local shift and face normal back to world space.
-      const shiftX = best.axisX * best.shift
-      const shiftZ = best.axisZ * best.shift
-      position.x += shiftX * cos + shiftZ * sin
-      position.z += -shiftX * sin + shiftZ * cos
-      normalX = best.axisX * cos + best.axisZ * sin
-      normalZ = -best.axisX * sin + best.axisZ * cos
+      // Rotate the local shift and face normal back to world axes.
+      const shift = fromLocal(
+        block.yaw,
+        best.axisX * best.shift,
+        best.axisZ * best.shift,
+        this.scratchLocal,
+      )
+      position.x += shift.x
+      position.z += shift.z
+      fromLocal(block.yaw, best.axisX, best.axisZ, this.scratchLocal)
+      normalX = this.scratchLocal.x
+      normalZ = this.scratchLocal.z
     }
 
     const intoSurface = velocity.x * normalX + velocity.z * normalZ

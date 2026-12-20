@@ -1,4 +1,5 @@
 import { cameraConfig } from '../../config/camera'
+import { lookDirection } from '../../core/math'
 import { PlayerCamera } from './PlayerCamera'
 
 // Height of the eye above the target position — the collision cylinder's
@@ -22,12 +23,9 @@ export class FirstPersonCamera extends PlayerCamera {
       target.position.z,
     )
 
-    const pitch = target.viewPitch
-    this.lookAtPosition.set(
-      this.camera.position.x - Math.sin(target.facingYaw) * Math.cos(pitch),
-      this.camera.position.y - Math.sin(pitch),
-      this.camera.position.z - Math.cos(target.facingYaw) * Math.cos(pitch),
-    )
+    // Any point along the view direction aims the camera; one unit ahead of
+    // the eye does.
+    lookDirection(target.facingYaw, target.viewPitch, this.lookAtPosition).add(this.camera.position)
 
     this.camera.lookAt(this.lookAtPosition)
   }

@@ -2,12 +2,14 @@ import * as THREE from 'three'
 
 import type { ManaCosts } from '../config/manipulation'
 import { manipulationConfig } from '../config/manipulation'
+import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
 import type { ManipulationStepFeedback } from '../core/EventSystem'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
+import { toLocal, wrapAngle, yawForward, yawRight } from '../core/math'
 import type { Block, BlockShape } from '../systems/Blocks'
-import { distanceToFootprint } from '../systems/Blocks'
+import { blockVolume, distanceToFootprint } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 
@@ -34,8 +36,6 @@ const STRETCH_SUB_STEP = manipulationConfig.stretchSubStep
 const ROTATION_SPEED = THREE.MathUtils.degToRad(manipulationConfig.rotationSpeedDegreesPerSecond)
 // Block movement speed while an arrow key is held, in meters per second.
 const BLOCK_MOVE_SPEED = manipulationConfig.blockMoveSpeed
-// One full turn, for wrapping the block yaw.
-const TWO_PI = Math.PI * 2
 // Wireframe grown by this much per axis, so it does not z-fight with the block.
 const HIGHLIGHT_INFLATE = manipulationConfig.highlightInflate
 
@@ -62,16 +62,6 @@ export interface ManaPool {
 
 /** The axis a stretch acts along: a block-local horizontal axis or vertical. */
 export type StretchAxis = 'x' | 'z' | 'y'
-
-/** Wrap an angle into [-π, π), the range block yaws are kept inside. */
-function wrapAngle(angle: number): number {
-  return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
-}
-
-/** Full volume of a block pose in m³, from its half-extents. */
-function blockVolume(halfExtents: THREE.Vector3): number {
-  return 8 * halfExtents.x * halfExtents.y * halfExtents.z
-}
 
 /**
  * Lets the player operate free blocks: hover highlighting, click selection,
@@ -110,6 +100,9 @@ export class Manipulation {
   private readonly scratchMoveDirection = new THREE.Vector3()
   private readonly scratchFacingA = new THREE.Vector3()
   private readonly scratchFacingB = new THREE.Vector3()
+  // Overwritten on selection: the direction from the character to the block,
+  // in the block's own frame.
+  private readonly scratchLocal = new THREE.Vector3()
 
   private hovered: Block | null = null
   private selected: Block | null = null
@@ -240,8 +233,7 @@ export class Manipulation {
     this.unsubscribeWorldUnloading()
     this.unsubscribeUpdate()
     this.highlight.removeFromParent()
-    this.highlight.geometry.dispose()
-    this.highlightMaterial.dispose()
+    disposeObject3D(this.highlight)
     this.isDisposed = true
   }
 
@@ -387,13 +379,13 @@ export class Manipulation {
 
     const yaw = this.player.simulationYaw
     const direction = this.scratchMoveDirection.set(0, 0, 0)
+    yawForward(yaw, this.scratchFacingA)
+    yawRight(yaw, this.scratchFacingB)
     if (forward !== 0) {
-      // The player's forward: -sin(yaw) on x, -cos(yaw) on z.
-      direction.addScaledVector(this.scratchFacingA.set(-Math.sin(yaw), 0, -Math.cos(yaw)), forward)
+      direction.addScaledVector(this.scratchFacingA, forward)
     }
     if (strafe !== 0) {
-      // The player's right: cos(yaw) on x, -sin(yaw) on z.
-      direction.addScaledVector(this.scratchFacingB.set(Math.cos(yaw), 0, -Math.sin(yaw)), strafe)
+      direction.addScaledVector(this.scratchFacingB, strafe)
     }
     direction.y += vertical
     if (direction.lengthSq() < 1e-9) {
@@ -745,12 +737,14 @@ export class Manipulation {
    */
   private defaultStretchAxis(block: Block): StretchAxis {
     // The simulation position: selection runs inside the fixed step.
-    const dx = block.position.x - this.player.simulationPosition.x
-    const dz = block.position.z - this.player.simulationPosition.z
-    const cos = Math.cos(block.yaw)
-    const sin = Math.sin(block.yaw)
-    const alongX = Math.abs(dx * cos - dz * sin)
-    const alongZ = Math.abs(dx * sin + dz * cos)
+    toLocal(
+      block.yaw,
+      block.position.x - this.player.simulationPosition.x,
+      block.position.z - this.player.simulationPosition.z,
+      this.scratchLocal,
+    )
+    const alongX = Math.abs(this.scratchLocal.x)
+    const alongZ = Math.abs(this.scratchLocal.z)
     return alongX >= alongZ ? 'x' : 'z'
   }
 }

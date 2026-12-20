@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 
 import { worldConfig } from '../config/world'
+import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
+import { computeAabb } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/Physics'
 import { BlockRenderer } from './BlockRenderer'
 import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
@@ -18,17 +20,6 @@ const GOAL_PAD_HEIGHT = worldConfig.goalPadHeight
 const DIRECTIONAL_SHADOW_MAP_SIZE = worldConfig.directionalShadowMapSize
 const DIRECTIONAL_SHADOW_MARGIN = worldConfig.directionalShadowMargin
 
-/** Dispose a material or material array cleanly. */
-function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
-  if (Array.isArray(material)) {
-    for (const item of material) {
-      item.dispose()
-    }
-  } else {
-    material.dispose()
-  }
-}
-
 /**
  * Center and radius of everything in a level: the bounding-sphere radius of
  * the block bounding box (its 3D half-diagonal) plus a margin, sized to fit
@@ -38,17 +29,17 @@ function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
  */
 function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number } {
   const box = new THREE.Box3()
+  const blockBox = new THREE.Box3()
   for (const block of level.blocks) {
-    const [cx, cy, cz] = block.center
-    const [sx, sy, sz] = block.size
-    // Rotation-expanded xz half extents of the yawed block.
-    const yawCos = Math.abs(Math.cos(block.yaw ?? 0))
-    const yawSin = Math.abs(Math.sin(block.yaw ?? 0))
-    const hx = (sx / 2) * yawCos + (sz / 2) * yawSin
-    const hz = (sx / 2) * yawSin + (sz / 2) * yawCos
-    const hy = sy / 2
-    box.expandByPoint(new THREE.Vector3(cx - hx, cy - hy, cz - hz))
-    box.expandByPoint(new THREE.Vector3(cx + hx, cy + hy, cz + hz))
+    // One block's world AABB — its yawed footprint turned onto the world axes.
+    box.union(
+      computeAabb(
+        toVector3(block.center),
+        toVector3(block.size).multiplyScalar(0.5),
+        block.yaw ?? 0,
+        blockBox,
+      ),
+    )
   }
 
   if (box.isEmpty()) {
@@ -237,15 +228,13 @@ export class World {
 
     for (const marker of this.markers) {
       marker.removeFromParent()
-      marker.geometry.dispose()
-      disposeMaterial(marker.material)
+      disposeObject3D(marker)
     }
     this.markers.length = 0
 
     if (this.grid) {
       this.grid.removeFromParent()
-      this.grid.geometry.dispose()
-      disposeMaterial(this.grid.material)
+      disposeObject3D(this.grid)
       this.grid = null
     }
 

@@ -1,6 +1,10 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 
 import type { CharacterStateName } from '../../config/character'
+import { toLocal } from '../../core/math'
+
+// Reusable, so splitting a velocity allocates nothing per frame.
+const scratchLocal = new THREE.Vector3()
 
 /**
  * Per-frame inputs of the animation state selection. The body keeps one
@@ -59,20 +63,19 @@ export interface CharacterSpeedComponents {
 
 /**
  * Split the horizontal simulation velocity into the character's axes at
- * `facingYaw`, matching the player's own frame vectors: forward is
- * (-sin yaw, -cos yaw) — yaw 0 looks down -Z — and right is forward × up.
- * Positive forward means moving the way the character faces, positive
- * lateral means moving to its right.
+ * `facingYaw`: its components along `yawForward` and `yawRight` (see
+ * core/math — right is the facing frame's +X, forward its -Z). Positive
+ * forward means moving the way the character faces, positive lateral means
+ * moving to its right.
  */
 export function characterSpaceSpeeds(
   out: CharacterSpeedComponents,
   velocity: THREE.Vector3,
   facingYaw: number,
 ): CharacterSpeedComponents {
-  const sin = Math.sin(facingYaw)
-  const cos = Math.cos(facingYaw)
-  out.forwardComponent = velocity.x * -sin + velocity.z * -cos
-  out.lateralComponent = velocity.x * cos + velocity.z * -sin
+  toLocal(facingYaw, velocity.x, velocity.z, scratchLocal)
+  out.forwardComponent = -scratchLocal.z
+  out.lateralComponent = scratchLocal.x
   out.speed = Math.hypot(velocity.x, velocity.z)
   return out
 }

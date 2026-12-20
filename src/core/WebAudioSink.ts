@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 
 import type { AudioBus } from '../config/audio'
-import { audioConfig } from '../config/audio'
+import { audioBuses, audioConfig } from '../config/audio'
 import type { AudioSink, PlayOptions } from './AudioSink'
 
 // The duck ramp's time constant, in seconds: menu ducking fades in about a
@@ -375,7 +375,7 @@ export class WebAudioSink implements AudioSink {
     this.master.connect(compressor)
     compressor.connect(context.destination)
 
-    for (const bus of ['sfx', 'ui', 'ambience'] as const) {
+    for (const bus of audioBuses) {
       const node = context.createGain()
       node.gain.value = this.desiredBusGains.get(bus) ?? audioConfig.busGains[bus]
       node.connect(this.master)

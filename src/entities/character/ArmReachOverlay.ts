@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { characterConfig } from '../../config/character'
+import { fromLocal, toLocal } from '../../core/math'
 import type { CharacterFrameState } from './CharacterBody'
 
 /** Seconds in `deltaTime` it takes the reach weight to move toward its target. */
@@ -51,12 +52,12 @@ export function aimReachDirection(
   facingYaw: number,
   limits: ArmReachLimits,
 ): THREE.Vector3 {
-  const sin = Math.sin(facingYaw)
-  const cos = Math.cos(facingYaw)
-  // Character space, matching `characterSpaceSpeeds`: positive x is right,
-  // positive z is forward.
-  const right = toBlock.x * cos + toBlock.z * -sin
-  const forward = toBlock.x * -sin + toBlock.z * -cos
+  // Character space, matching `characterSpaceSpeeds`: the direction to the
+  // block along the character's right and forward axes. `out` is the scratch
+  // until the result replaces it.
+  toLocal(facingYaw, toBlock.x, toBlock.z, out)
+  const right = out.x
+  const forward = -out.z
   const horizontal = Math.hypot(right, forward)
   if (horizontal < 1e-6) return out.copy(toBlock).normalize()
 
@@ -67,14 +68,10 @@ export function aimReachDirection(
   )
   const clampedRight = horizontal * Math.sin(azimuth)
   const clampedForward = horizontal * Math.cos(azimuth)
-  // Back to world: right = (cos, 0, -sin), forward = (-sin, 0, -cos).
-  return out
-    .set(
-      clampedRight * cos + clampedForward * -sin,
-      toBlock.y,
-      clampedRight * -sin + clampedForward * -cos,
-    )
-    .normalize()
+  // Back to world axes, keeping the reach's elevation.
+  fromLocal(facingYaw, clampedRight, -clampedForward, out)
+  out.y = toBlock.y
+  return out.normalize()
 }
 
 /**

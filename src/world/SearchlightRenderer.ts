@@ -1,21 +1,16 @@
 import * as THREE from 'three'
 
 import { searchlightsConfig } from '../config/searchlights'
+import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
+import { lookDirection, wrapAngle } from '../core/math'
 import type { SearchlightState } from './Searchlights'
 
-// One full turn, for wrapping interpolated yaws onto the shortest arc.
-const TWO_PI = Math.PI * 2
 // Beam visual parameters come from src/config/searchlights.ts.
 const SHADOW_MAP_SIZE = searchlightsConfig.shadowMapSize
 const EDGE_PENUMBRA = searchlightsConfig.edgePenumbra
 const CONE_OPACITY = searchlightsConfig.coneOpacity
 const HEAD_OFFSET = searchlightsConfig.headOffset
-
-/** Wrap a yaw difference into [-π, π), the shortest arc between two facings. */
-function shortestArc(angle: number): number {
-  return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
-}
 
 /** One searchlight's rendered pieces: real light, lamp body, volumetric shell. */
 interface SearchlightVisual {
@@ -25,8 +20,6 @@ interface SearchlightVisual {
   cone: THREE.Mesh
   base: THREE.Mesh
   head: THREE.Mesh
-  coneMaterial: THREE.MeshBasicMaterial
-  bodyMaterial: THREE.MeshStandardMaterial
 }
 
 /**
@@ -121,16 +114,7 @@ export class SearchlightRenderer {
       const head = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.5, 12), bodyMaterial)
 
       this.scene.add(light, target, cone, base, head)
-      this.visuals.push({
-        state,
-        light,
-        target,
-        cone,
-        base,
-        head,
-        coneMaterial,
-        bodyMaterial,
-      })
+      this.visuals.push({ state, light, target, cone, base, head })
     }
   }
 
@@ -141,13 +125,9 @@ export class SearchlightRenderer {
     const alpha = this.engine.fixedAlpha
     for (const visual of this.visuals) {
       const { spec, position, previousYaw, yaw } = visual.state
-      const cosPitch = Math.cos(spec.pitch)
-      const blended = previousYaw + shortestArc(yaw - previousYaw) * alpha
-      this.direction.set(
-        -Math.sin(blended) * cosPitch,
-        -Math.sin(spec.pitch),
-        -Math.cos(blended) * cosPitch,
-      )
+      // The facing blends along the shortest arc between the two steps.
+      const blended = previousYaw + wrapAngle(yaw - previousYaw) * alpha
+      lookDirection(blended, spec.pitch, this.direction)
 
       // Any point along the beam axis aims the spotlight; the head and the
       // cone shell rotate to wrap it exactly.
@@ -167,13 +147,10 @@ export class SearchlightRenderer {
       visual.light.dispose() // releases the shadow map
       visual.target.removeFromParent()
       visual.cone.removeFromParent()
-      visual.cone.geometry.dispose()
-      visual.coneMaterial.dispose()
       visual.base.removeFromParent()
-      visual.base.geometry.dispose()
       visual.head.removeFromParent()
-      visual.head.geometry.dispose()
-      visual.bodyMaterial.dispose()
+      // The base and the head share one material; it is released once.
+      disposeObject3D(visual.cone, visual.base, visual.head)
     }
     this.visuals.length = 0
   }

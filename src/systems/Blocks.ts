@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 
+import { fromLocal, rotationExpandedHalfExtents, toLocal } from '../core/math'
+
 /**
  * Lifecycle state of a block:
  * - `resting`: stationary, sitting on whatever is below it — resting blocks,
@@ -70,6 +72,8 @@ let nextBlockId = 0
 
 // Reusable vectors, so the geometry helpers allocate nothing per call beyond
 // the hit object they return.
+const scratchExpanded = new THREE.Vector3()
+const scratchLocal = new THREE.Vector3()
 const scratchDirection = new THREE.Vector3()
 const scratchLocalOrigin = new THREE.Vector3()
 const scratchLocalDirection = new THREE.Vector3()
@@ -97,11 +101,9 @@ export function createBlock(spec: BlockSpec): Block {
 }
 
 /**
- * Write the world-space bounding box of a yaw-rotated box into `target`.
- * The yaw convention matches `mesh.rotation.y`: local +X maps to the world
- * direction (cos yaw, -sin yaw). Rotating the footprint therefore gives the
- * half extents hx·|cos yaw| + hz·|sin yaw| and hx·|sin yaw| + hz·|cos yaw|,
- * while the vertical extent is unchanged.
+ * Write the world-space bounding box of a yaw-rotated box into `target`: the
+ * footprint's rotation-expanded half extents around the center. The vertical
+ * extent is unchanged by the yaw.
  */
 export function computeAabb(
   position: THREE.Vector3,
@@ -109,13 +111,17 @@ export function computeAabb(
   yaw: number,
   target: THREE.Box3,
 ): THREE.Box3 {
-  const cos = Math.abs(Math.cos(yaw))
-  const sin = Math.abs(Math.sin(yaw))
-  const ax = halfExtents.x * cos + halfExtents.z * sin
-  const az = halfExtents.x * sin + halfExtents.z * cos
-  target.min.set(position.x - ax, position.y - halfExtents.y, position.z - az)
-  target.max.set(position.x + ax, position.y + halfExtents.y, position.z + az)
+  rotationExpandedHalfExtents(halfExtents, yaw, scratchExpanded)
+  const x = scratchExpanded.x
+  const z = scratchExpanded.z
+  target.min.set(position.x - x, position.y - halfExtents.y, position.z - z)
+  target.max.set(position.x + x, position.y + halfExtents.y, position.z + z)
   return target
+}
+
+/** Full volume of a block pose in m³, from its half-extents. */
+export function blockVolume(halfExtents: THREE.Vector3): number {
+  return 8 * halfExtents.x * halfExtents.y * halfExtents.z
 }
 
 // Slack for the "touching counts as separated" comparisons: two block faces
@@ -203,13 +209,10 @@ export function blocksOverlap(a: BlockShape, b: BlockShape): boolean {
  * collision: the horizontal distance, combined with the vertical interval.
  */
 export function distanceToFootprint(block: BlockShape, x: number, z: number): number {
-  const dx = x - block.position.x
-  const dz = z - block.position.z
-  const cos = Math.cos(block.yaw)
-  const sin = Math.sin(block.yaw)
-  // The world offset expressed in the block's local frame (rotate by -yaw).
-  const lx = dx * cos - dz * sin
-  const lz = dx * sin + dz * cos
+  // The offset from the block's center, in the block's own frame.
+  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratchLocal)
+  const lx = scratchLocal.x
+  const lz = scratchLocal.z
   const clampedX = THREE.MathUtils.clamp(lx, -block.halfExtents.x, block.halfExtents.x)
   const clampedZ = THREE.MathUtils.clamp(lz, -block.halfExtents.z, block.halfExtents.z)
   return Math.hypot(lx - clampedX, lz - clampedZ)
@@ -227,20 +230,12 @@ export function closestFootprintPoint(
   z: number,
   target: THREE.Vector2,
 ): THREE.Vector2 {
-  const dx = x - block.position.x
-  const dz = z - block.position.z
-  const cos = Math.cos(block.yaw)
-  const sin = Math.sin(block.yaw)
-  const lx = dx * cos - dz * sin
-  const lz = dx * sin + dz * cos
-  const clampedX = THREE.MathUtils.clamp(lx, -block.halfExtents.x, block.halfExtents.x)
-  const clampedZ = THREE.MathUtils.clamp(lz, -block.halfExtents.z, block.halfExtents.z)
-  // Rotate the local point back to world space (see computeAabb for the
-  // convention): local (1, 0) maps to world (cos, -sin).
-  return target.set(
-    block.position.x + clampedX * cos + clampedZ * sin,
-    block.position.z - clampedX * sin + clampedZ * cos,
-  )
+  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratchLocal)
+  const clampedX = THREE.MathUtils.clamp(scratchLocal.x, -block.halfExtents.x, block.halfExtents.x)
+  const clampedZ = THREE.MathUtils.clamp(scratchLocal.z, -block.halfExtents.z, block.halfExtents.z)
+  // The clamped point back in world axes, measured from the block's center.
+  fromLocal(block.yaw, clampedX, clampedZ, scratchLocal)
+  return target.set(block.position.x + scratchLocal.x, block.position.z + scratchLocal.z)
 }
 
 /**
@@ -261,21 +256,11 @@ export function raycastBlock(
   scratchDirection.normalize()
 
   // Move the ray into the block's local frame: subtract the center and rotate
-  // the horizontal components by -yaw, per the convention on computeAabb.
-  const cos = Math.cos(block.yaw)
-  const sin = Math.sin(block.yaw)
-  const offsetX = origin.x - block.position.x
-  const offsetZ = origin.z - block.position.z
-  scratchLocalOrigin.set(
-    offsetX * cos - offsetZ * sin,
-    origin.y - block.position.y,
-    offsetX * sin + offsetZ * cos,
-  )
-  scratchLocalDirection.set(
-    scratchDirection.x * cos - scratchDirection.z * sin,
-    scratchDirection.y,
-    scratchDirection.x * sin + scratchDirection.z * cos,
-  )
+  // the horizontal components by -yaw.
+  toLocal(block.yaw, origin.x - block.position.x, origin.z - block.position.z, scratchLocalOrigin)
+  scratchLocalOrigin.y = origin.y - block.position.y
+  toLocal(block.yaw, scratchDirection.x, scratchDirection.z, scratchLocalDirection)
+  scratchLocalDirection.y = scratchDirection.y
 
   // Slab method against the local box [-hx, hx] × [-hy, hy] × [-hz, hz]. Track
   // which axis produced the entry, so the face normal follows from it.
@@ -326,13 +311,10 @@ export function raycastBlock(
     return tFar < 0 ? null : { block, distance: 0, normal: null }
   }
 
-  // The entry normal is ±1 on the entry axis in local space; rotate it back to
-  // world space with the same yaw convention.
+  // The entry normal is ±1 on the entry axis in local space; rotate it back
+  // to world axes.
   scratchNormal.set(0, 0, 0).setComponent(entryAxis, entrySign)
-  const normalX = scratchNormal.x
-  const normalY = scratchNormal.y
-  const normalZ = scratchNormal.z
-  scratchNormal.set(normalX * cos + normalZ * sin, normalY, -normalX * sin + normalZ * cos)
+  fromLocal(block.yaw, scratchNormal.x, scratchNormal.z, scratchNormal)
   return { block, distance: tNear, normal: scratchNormal.clone() }
 }
 

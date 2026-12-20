@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import type { CharacterStateName } from '../../config/character'
 import { characterConfig } from '../../config/character'
+import { disposeObject3D } from '../../core/dispose'
 import { ArmReachOverlay } from './ArmReachOverlay'
 import type { CharacterBody, CharacterFrameState } from './CharacterBody'
 import type { CharacterAnimationInput } from './CharacterLocomotion'
@@ -165,20 +166,7 @@ export class RiggedCharacterBody implements CharacterBody {
     this.isDisposed = true
     this.mixer.stopAllAction()
     this.mixer.uncacheRoot(this.object)
-    this.object.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.geometry.dispose()
-        const materials = Array.isArray(node.material) ? node.material : [node.material]
-        for (const material of materials) {
-          for (const value of Object.values(material)) {
-            if (value instanceof THREE.Texture) {
-              value.dispose()
-            }
-          }
-          material.dispose()
-        }
-      }
-    })
+    disposeObject3D(this.object)
   }
 
   /** Crossfade from the current state into `next`, applying any clip start offset. */

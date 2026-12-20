@@ -6,6 +6,7 @@ import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
+import { wrapAngle, yawForward, yawRight } from '../core/math'
 import type { PhysicsWorld } from '../systems/Physics'
 import { CapsuleBody } from './character/CapsuleBody'
 import type { CharacterBody } from './character/CharacterBody'
@@ -40,9 +41,6 @@ const FIRST_PERSON_VIEW: ViewSpec = {
   minPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMinPitchDegrees),
   maxPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMaxPitchDegrees),
 }
-// One full turn, for wrapping the yaw.
-const TWO_PI = Math.PI * 2
-
 // Gravity and jumping.
 const GRAVITY = playerConfig.gravity
 const TERMINAL_FALL_SPEED = playerConfig.terminalFallSpeed
@@ -56,11 +54,6 @@ const WALL_HIT_MIN_SPEED = playerConfig.wallHitMinSpeed
 const SPAWN_POSITION = new THREE.Vector3(...playerConfig.spawnPosition)
 // Shared with CapsuleBody and PhysicsWorld so visuals and collision agree.
 const CHARACTER_SHAPE: CharacterShape = playerConfig.characterShape
-
-/** Wrap an angle into [-π, π), the half-open range the view yaw is kept inside. */
-function wrapAngle(angle: number): number {
-  return THREE.MathUtils.euclideanModulo(angle + Math.PI, TWO_PI) - Math.PI
-}
 
 /**
  * Player character with smoothed movement, gravity, and jumping, simulated at
@@ -129,8 +122,6 @@ export class Player {
   // Overwritten every step: the horizontal velocity the input asks for, before
   // smoothing.
   private readonly targetVelocity = new THREE.Vector3()
-  // Constant up axis, used to derive `right` from `forward`.
-  private readonly worldUp = new THREE.Vector3(0, 1, 0)
   // Reusable render-frame snapshot passed to body.update(), so rendering does
   // not allocate and a body cannot mutate `simVelocity`.
   private readonly frameVelocity = new THREE.Vector3()
@@ -386,8 +377,8 @@ export class Player {
       VIEW_SMOOTHING,
       deltaTime,
     )
-    this.forward.set(-Math.sin(this.currentYaw), 0, -Math.cos(this.currentYaw))
-    this.right.crossVectors(this.forward, this.worldUp).normalize()
+    yawForward(this.currentYaw, this.forward)
+    yawRight(this.currentYaw, this.right)
 
     this.targetVelocity.set(0, 0, 0)
     if (input.isActionPressed('moveForward')) this.targetVelocity.add(this.forward)
