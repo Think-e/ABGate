@@ -12,15 +12,16 @@
  * the static server in serve.ps1 and opens the browser. A server is needed
  * because browsers refuse module scripts and fetch() over file://.
  *
- * dist/ keeps Vite's root base, so the launcher has to serve the package from
- * the server root, as it does. Hosting dist/ under a sub-path instead (a
- * GitHub Pages project site) needs `base: './'` in a vite.config.ts first.
+ * dist/ uses `base: './'` (see vite.config.ts), so relative asset URLs work
+ * both from the server root (the stand-alone zip) and under a sub-path (such
+ * as a GitHub Pages project site).
  */
 
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+
 import { strToU8, zipSync } from 'fflate'
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))

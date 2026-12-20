@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+
+import type { CharacterStateName } from '../../config/character'
 import { characterConfig } from '../../config/character'
 import { REQUIRED_STATE_NAMES } from '../../config/character'
-import type { CharacterStateName } from '../../config/character'
-import { RiggedCharacterBody } from './RiggedCharacterBody'
 import type { CharacterBody } from './CharacterBody'
 import type { CharacterRig } from './RiggedCharacterBody'
+import { RiggedCharacterBody } from './RiggedCharacterBody'
 
 /**
  * One loaded character asset: a model hierarchy plus the named clips that

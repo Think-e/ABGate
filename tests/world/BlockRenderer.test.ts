@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { BlockRenderer } from '../../src/world/BlockRenderer'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'

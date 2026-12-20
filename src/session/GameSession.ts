@@ -1,12 +1,13 @@
-import * as THREE from 'three'
+import type * as THREE from 'three'
+
 import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
-import { eventBus } from '../core/EventSystem'
 import type { GameFlowState } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 import { input, isActionKey } from '../core/InputManager'
 import type { PlayerVitals } from '../entities/PlayerVitals'
-import { isInsideGoal, toVector3 } from '../world/LevelData'
 import type { LevelData } from '../world/LevelData'
+import { isInsideGoal, toVector3 } from '../world/LevelData'
 
 // Character collision cylinder, shared through src/config/player.ts and
 // matching the Player's shape; the goal check tests the cylinder (feet to

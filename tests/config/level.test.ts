@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { damageConfig } from '../../src/config/damage'
 import { resolveLevelTuning } from '../../src/config/level'
 import { manipulationConfig } from '../../src/config/manipulation'

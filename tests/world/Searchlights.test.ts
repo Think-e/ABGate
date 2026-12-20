@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import type { DamageSource } from '../../src/core/EventSystem'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import type { SearchlightSpec } from '../../src/world/LevelData'

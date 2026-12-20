@@ -1,12 +1,13 @@
 import * as THREE from 'three'
-import { manipulationConfig } from '../config/manipulation'
+
 import type { ManaCosts } from '../config/manipulation'
+import { manipulationConfig } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
-import { eventBus } from '../core/EventSystem'
 import type { ManipulationStepFeedback } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
-import { distanceToFootprint } from '../systems/Blocks'
 import type { Block, BlockShape } from '../systems/Blocks'
+import { distanceToFootprint } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 

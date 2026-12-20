@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Player } from '../../../src/entities/Player'
+
 import { FirstPersonCamera } from '../../../src/entities/camera/FirstPersonCamera'
+import type { Player } from '../../../src/entities/Player'
 
 // The eye rides the target position — the collision cylinder's center, 1.15
 // above the ground at rest — at eyeHeightOffset 0.9, i.e. 2 m above the feet.

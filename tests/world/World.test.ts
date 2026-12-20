@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
+
 import { eventBus } from '../../src/core/EventSystem'
 import { LEVELS, SANDBOX_LEVEL } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/Physics'
-import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
 import type { LevelData } from '../../src/world/LevelData'
+import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 

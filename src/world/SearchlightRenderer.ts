@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import { searchlightsConfig } from '../config/searchlights'
 import type { Engine } from '../core/Engine'
 import type { SearchlightState } from './Searchlights'

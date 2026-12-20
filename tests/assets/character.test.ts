@@ -7,10 +7,12 @@
 // `tools/export_character_glb.py` (Blender headless).
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+
 import * as THREE from 'three'
-import { beforeAll, describe, expect, it } from 'vitest'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { beforeAll, describe, expect, it } from 'vitest'
+
 import { characterConfig } from '../../src/config/character'
 import { REQUIRED_STATE_NAMES } from '../../src/config/character'
 import { prepareMixamoRig } from '../../src/entities/character/MixamoAssets'

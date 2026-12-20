@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Player } from '../../../src/entities/Player'
+
 import { ThirdPersonCamera } from '../../../src/entities/camera/ThirdPersonCamera'
+import type { Player } from '../../../src/entities/Player'
 import { PhysicsWorld } from '../../../src/systems/Physics'
 
 // Height above the target the camera looks at, and the player's default view

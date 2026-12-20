@@ -1,13 +1,14 @@
 import * as THREE from 'three'
+
 import { audioConfig } from '../config/audio'
 import { playerConfig } from '../config/player'
-import type { Engine } from '../core/Engine'
-import { eventBus } from '../core/EventSystem'
-import type { GameFlowState, ManipulationStepFeedback } from '../core/EventSystem'
 import type { AudioSink } from '../core/AudioSink'
-import { Footsteps } from './Footsteps'
+import type { Engine } from '../core/Engine'
+import type { GameFlowState, ManipulationStepFeedback } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 import type { Player } from '../entities/Player'
 import type { BlockLanding } from '../systems/Physics'
+import { Footsteps } from './Footsteps'
 
 /**
  * The audio director: subscribes to the game's events and decides what

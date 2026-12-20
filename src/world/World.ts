@@ -1,11 +1,12 @@
 import * as THREE from 'three'
+
 import { worldConfig } from '../config/world'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import type { PhysicsWorld } from '../systems/Physics'
 import { BlockRenderer } from './BlockRenderer'
-import { buildBoundaryWalls, toVector3 } from './LevelData'
 import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
+import { buildBoundaryWalls, toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 import { Searchlights } from './Searchlights'
 

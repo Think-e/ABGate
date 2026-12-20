@@ -1,10 +1,10 @@
-import type { ManaCosts } from './manipulation'
 import type { DamageConfig } from './damage'
 import { damageConfig } from './damage'
-import type { VitalsConfig } from './vitals'
-import { vitalsConfig } from './vitals'
+import type { ManaCosts } from './manipulation'
 import { manipulationConfig } from './manipulation'
 import { searchlightsConfig } from './searchlights'
+import type { VitalsConfig } from './vitals'
+import { vitalsConfig } from './vitals'
 
 /**
  * Per-level overrides for the four gameplay parameter groups a level may tune,

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
+
 import { cameraConfig } from '../../../src/config/camera'
 import { CameraShake } from '../../../src/entities/camera/CameraShake'
 

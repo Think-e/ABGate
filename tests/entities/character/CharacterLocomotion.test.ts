@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import { characterConfig } from '../../../src/config/character'
+import type { CharacterAnimationInput } from '../../../src/entities/character/CharacterLocomotion'
 import {
   characterSpaceSpeeds,
   clipPlaybackRate,
   landingHoldDuration,
   selectAnimationState,
 } from '../../../src/entities/character/CharacterLocomotion'
-import type { CharacterAnimationInput } from '../../../src/entities/character/CharacterLocomotion'
 
 const IDLE_THRESHOLD = characterConfig.idleSpeedThreshold
 

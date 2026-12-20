@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { REQUIRED_STATE_NAMES } from '../../src/config/character'
+
 import type { CharacterStateName } from '../../src/config/character'
+import { REQUIRED_STATE_NAMES } from '../../src/config/character'
 import type { CharacterFrameState } from '../../src/entities/character/CharacterBody'
-import { prepareMixamoRig } from '../../src/entities/character/MixamoAssets'
 import type { CharacterAssetFile } from '../../src/entities/character/MixamoAssets'
+import { prepareMixamoRig } from '../../src/entities/character/MixamoAssets'
 import { RiggedCharacterBody } from '../../src/entities/character/RiggedCharacterBody'
 
 /**

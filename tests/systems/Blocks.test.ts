@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
+import type { Block } from '../../src/systems/Blocks'
 import {
   blocksOverlap,
   computeAabb,
@@ -8,7 +10,6 @@ import {
   footprintsOverlap,
   raycastBlock,
 } from '../../src/systems/Blocks'
-import type { Block } from '../../src/systems/Blocks'
 import { mulberry32 } from '../helpers/random'
 
 function vec(x: number, y: number, z: number): THREE.Vector3 {

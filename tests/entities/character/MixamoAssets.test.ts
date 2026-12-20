@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { REQUIRED_STATE_NAMES } from '../../../src/config/character'
+
 import type { CharacterStateName } from '../../../src/config/character'
-import { prepareMixamoRig } from '../../../src/entities/character/MixamoAssets'
+import { REQUIRED_STATE_NAMES } from '../../../src/config/character'
 import type { CharacterAssetFile } from '../../../src/entities/character/MixamoAssets'
+import { prepareMixamoRig } from '../../../src/entities/character/MixamoAssets'
 import { makeModelAsset } from '../../helpers/characterRig'
 
 /** A bare asset: no skeleton, just named clips. */

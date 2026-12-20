@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
+import { Footsteps } from '../../src/audio/Footsteps'
 import { audioConfig } from '../../src/config/audio'
 import { characterConfig } from '../../src/config/character'
-import { Footsteps } from '../../src/audio/Footsteps'
 
 const DT = 1 / 60
 const STEP = audioConfig.footsteps.stepDistance

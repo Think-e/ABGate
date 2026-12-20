@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { searchlightsConfig } from '../config/searchlights'
+
 import type { SearchlightsConfig } from '../config/searchlights'
+import { searchlightsConfig } from '../config/searchlights'
 import type { DamageSource } from '../core/EventSystem'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { SearchlightSpec } from './LevelData'

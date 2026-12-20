@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three'
+
 import type { AudioBus } from '../config/audio'
 
 // Re-exported for consumers of this interface: the type is defined in config

@@ -1,5 +1,5 @@
-import { playerConfig } from './player'
 import type { CharacterShape } from './player'
+import { playerConfig } from './player'
 
 /** Searchlight simulation numbers plus the beam renderer's visual parameters. */
 export interface SearchlightsConfig {

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import { PhysicsWorld } from '../../src/systems/Physics'
 import { SearchlightRenderer } from '../../src/world/SearchlightRenderer'
 import { Searchlights } from '../../src/world/Searchlights'

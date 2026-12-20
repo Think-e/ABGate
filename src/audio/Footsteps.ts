@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import { audioConfig } from '../config/audio'
 import { characterConfig } from '../config/character'
 

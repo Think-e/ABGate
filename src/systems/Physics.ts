@@ -1,8 +1,9 @@
 import * as THREE from 'three'
-import type { CharacterShape } from '../config/player'
+
 import { physicsConfig } from '../config/physics'
+import type { CharacterShape } from '../config/player'
+import type { Block, BlockHit, BlockShape, BlockSpec } from './Blocks'
 import {
-  TOUCH_EPSILON,
   blocksOverlap,
   closestFootprintPoint,
   computeAabb,
@@ -10,8 +11,8 @@ import {
   distanceToFootprint,
   footprintsOverlap,
   raycastBlock,
+  TOUCH_EPSILON,
 } from './Blocks'
-import type { Block, BlockHit, BlockShape, BlockSpec } from './Blocks'
 import { cellKeysForAabb, SpatialHash } from './SpatialHash'
 
 // Collision-response skins, tolerances, and falling-block dynamics come from

@@ -1,5 +1,5 @@
-import { eventBus } from '../core/EventSystem'
 import type { GameFlowState } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 import { LEVELS } from '../levels'
 import type { LevelData } from '../world/LevelData'
 

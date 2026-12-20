@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import { characterConfig } from '../../config/character'
 import type { CharacterFrameState } from './CharacterBody'
 

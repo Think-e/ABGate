@@ -1,5 +1,5 @@
-import { eventBus } from '../core/EventSystem'
 import type { GameFlowState } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 import { keysOf, keysOfAll } from './keyLabels'
 
 /**

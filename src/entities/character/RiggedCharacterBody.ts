@@ -1,15 +1,16 @@
 import * as THREE from 'three'
-import { characterConfig } from '../../config/character'
+
 import type { CharacterStateName } from '../../config/character'
+import { characterConfig } from '../../config/character'
 import { ArmReachOverlay } from './ArmReachOverlay'
 import type { CharacterBody, CharacterFrameState } from './CharacterBody'
+import type { CharacterAnimationInput } from './CharacterLocomotion'
 import {
   characterSpaceSpeeds,
   clipPlaybackRate,
   landingHoldDuration,
   selectAnimationState,
 } from './CharacterLocomotion'
-import type { CharacterAnimationInput } from './CharacterLocomotion'
 
 /**
  * A rigged character ready to animate: one visible skeleton and one clip per

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import type { LevelTuning } from '../config/level'
 
 /** Plain three-component vector tuple so level definitions stay JSON-serializable. */

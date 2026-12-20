@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
+
 import { characterConfig } from '../../../src/config/character'
 import { frameState, hipsLiftClip, makeBody, makeModelAsset } from '../../helpers/characterRig'
 

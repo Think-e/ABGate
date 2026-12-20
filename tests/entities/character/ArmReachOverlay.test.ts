@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import { characterConfig } from '../../../src/config/character'
-import type { CharacterAssetFile } from '../../../src/entities/character/MixamoAssets'
 import {
   advanceArmReachWeight,
   aimReachDirection,
 } from '../../../src/entities/character/ArmReachOverlay'
+import type { CharacterAssetFile } from '../../../src/entities/character/MixamoAssets'
 import type { RiggedCharacterBody } from '../../../src/entities/character/RiggedCharacterBody'
 import { frameState, hipsLiftClip, makeBody, makeModelAsset } from '../../helpers/characterRig'
 

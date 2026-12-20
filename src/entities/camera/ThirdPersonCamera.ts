@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import { cameraConfig } from '../../config/camera'
 import type { PhysicsWorld } from '../../systems/Physics'
 import type { Player } from '../Player'

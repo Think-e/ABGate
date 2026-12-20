@@ -1,8 +1,9 @@
 import js from '@eslint/js'
 import type { Linter } from 'eslint'
+import { defineConfig } from 'eslint/config'
+import simpleImportSort from 'eslint-plugin-simple-import-sort'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
-import { defineConfig } from 'eslint/config'
 
 // The directory layers of src/, bottom first (design.md, 代码结构): a module
 // imports only from its own layer and the layers below it, `import type`
@@ -49,18 +50,22 @@ function sealLayer(index: number): Linter.Config {
 
 export default defineConfig([
   {
-    ignores: ['dist/**'],
+    ignores: ['dist/**', 'release/**'],
   },
   {
     files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
-    plugins: { js },
+    plugins: { js, 'simple-import-sort': simpleImportSort },
     extends: ['js/recommended'],
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      'simple-import-sort/imports': 'error',
+    },
   },
-  tseslint.configs.recommended,
   {
+    files: ['**/*.{ts,mts,cts}'],
+    extends: [tseslint.configs.recommended],
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',
@@ -70,6 +75,22 @@ export default defineConfig([
           caughtErrorsIgnorePattern: '^_',
         },
       ],
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+      ],
+    },
+  },
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
     },
   },
   ...LAYERS.map((_, index) => sealLayer(index)),

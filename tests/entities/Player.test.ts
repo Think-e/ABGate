@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
 import type { CharacterBody, CharacterFrameState } from '../../src/entities/character/CharacterBody'

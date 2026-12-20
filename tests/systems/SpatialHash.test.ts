@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { computeAabb, createBlock, raycastBlock } from '../../src/systems/Blocks'
+
 import type { Block } from '../../src/systems/Blocks'
+import { computeAabb, createBlock, raycastBlock } from '../../src/systems/Blocks'
 import { CELL_SIZE, SpatialHash } from '../../src/systems/SpatialHash'
 import { mulberry32 } from '../helpers/random'
 

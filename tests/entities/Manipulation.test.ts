@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
-import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { Manipulation } from '../../src/entities/Manipulation'
-import { PhysicsWorld } from '../../src/systems/Physics'
 import { Player } from '../../src/entities/Player'
+import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
+import { PhysicsWorld } from '../../src/systems/Physics'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mouse, press, release } from '../helpers/inputEvents'
 

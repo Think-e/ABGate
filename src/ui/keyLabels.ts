@@ -1,4 +1,4 @@
-import { ACTIONS, type ActionName } from '../core/InputManager'
+import { type ActionName, ACTIONS } from '../core/InputManager'
 
 // Key names for the on-screen text (the axis hint and the user manual) are
 // read from the ACTIONS binding table, so rebinding an action updates them.

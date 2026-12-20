@@ -1,7 +1,7 @@
-import { vitalsConfig } from '../config/vitals'
 import type { VitalsConfig } from '../config/vitals'
-import { eventBus } from '../core/EventSystem'
+import { vitalsConfig } from '../config/vitals'
 import type { DamageSource } from '../core/EventSystem'
+import { eventBus } from '../core/EventSystem'
 
 const DEFAULT_OPTIONS: VitalsConfig = { ...vitalsConfig }
 

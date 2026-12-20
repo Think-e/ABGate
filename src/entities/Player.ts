@@ -1,7 +1,8 @@
 import * as THREE from 'three'
+
 import type { ViewMode } from '../config/camera'
-import { playerConfig } from '../config/player'
 import type { CharacterShape } from '../config/player'
+import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'

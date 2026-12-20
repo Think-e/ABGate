@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { eventBus } from '../../src/core/EventSystem'
+
 import type { GameFlowState } from '../../src/core/EventSystem'
-import type { LevelData } from '../../src/world/LevelData'
-import { LevelMenu } from '../../src/ui/LevelMenu'
+import { eventBus } from '../../src/core/EventSystem'
 import type { LevelMenuController } from '../../src/ui/LevelMenu'
+import { LevelMenu } from '../../src/ui/LevelMenu'
+import type { LevelData } from '../../src/world/LevelData'
 
 // Two registry entries so both the card grid and the 下一关 button can be
 // exercised independently of what the real registry ships.

@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
-import { audioConfig } from '../config/audio'
+
 import type { AudioBus } from '../config/audio'
+import { audioConfig } from '../config/audio'
 import type { AudioSink, PlayOptions } from './AudioSink'
 
 // The duck ramp's time constant, in seconds: menu ducking fades in about a

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import type { ShakeAmplitudes } from '../../config/camera'
 import { cameraConfig } from '../../config/camera'
 

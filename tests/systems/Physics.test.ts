@@ -1,15 +1,16 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
+
 import type { CharacterShape } from '../../src/config/player'
-import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
+import { SANDBOX_LEVEL } from '../../src/levels'
 import type { Block } from '../../src/systems/Blocks'
+import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import {
-  PhysicsWorld,
   type BlockLanding,
   type HeadImpact,
+  PhysicsWorld,
   type StepResult,
 } from '../../src/systems/Physics'
-import { SANDBOX_LEVEL } from '../../src/levels'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mulberry32 } from '../helpers/random'

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
 import { eventBus } from '../../src/core/EventSystem'
 import type { Player } from '../../src/entities/Player'
 import { DebugPanel } from '../../src/ui/DebugPanel'

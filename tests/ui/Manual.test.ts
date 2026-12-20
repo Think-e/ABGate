@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
 import { eventBus } from '../../src/core/EventSystem'
 import { ACTIONS } from '../../src/core/InputManager'
-import { Manual } from '../../src/ui/Manual'
 import type { ManualController } from '../../src/ui/Manual'
+import { Manual } from '../../src/ui/Manual'
 
 // The stub only records what the manual asks for; the real session changes
 // the state, so the tests announce the change themselves, as it would.

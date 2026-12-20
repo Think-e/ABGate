@@ -5,7 +5,9 @@
 // are picked from the Kenney packs in assets/audio/ (see the plan's 槽位候选).
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
+
 import { audioConfig } from '../../src/config/audio'
 
 // Vitest runs from the repo root, where `public/` sits.

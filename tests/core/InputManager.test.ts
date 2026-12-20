@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 import { eventBus, type GameEvents } from '../../src/core/EventSystem'
 import { InputManager, isActionKey, MouseButton } from '../../src/core/InputManager'
 import { key, mouse } from '../helpers/inputEvents'

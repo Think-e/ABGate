@@ -1,4 +1,5 @@
 import './style.css'
+
 import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
 import { WebAudioSink } from './core/WebAudioSink'

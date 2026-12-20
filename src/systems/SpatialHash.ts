@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+
 import type { Block } from './Blocks'
 
 /** Cell edge length in world units. */

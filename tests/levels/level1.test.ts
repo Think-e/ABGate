@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+
 import { manipulationConfig } from '../../src/config/manipulation'
 import { LEVEL1_LEVEL } from '../../src/levels'
 import type { Block } from '../../src/systems/Blocks'
