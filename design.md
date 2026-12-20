@@ -84,6 +84,24 @@
 
 `window.__game`（仅 DEV）就是 `createGame()` 返回的 `Game` 对象：`player`、`physics`、`camera`、`world`、`blockRenderer`、`manipulation`、`searchlights`、`vitals`、`session`、`audio`，外加 `dispose()`。
 
+### 运行与打包（2026-12-20 接入）
+
+玩家不装 Node 也能玩。给玩家看的步骤在 `README.md`，这里记机制和取舍。
+
+| 路径     | 做法                                                                                                                                                                                           | 给谁用       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 免安装包 | `npm run package`：先构建，再跑 `tools/package.mjs`，产出 `release/ABGate.zip`（不入库）。zip 里是一个 `ABGate/` 文件夹：`dist/` 的全部内容，加上 `tools/launcher/serve.ps1` 和 `启动游戏.bat` | 玩家、评分   |
+| 源码运行 | `npm install` → `npm run dev`；Node 版本随 Vite（20.19 以上的 20.x，或 22.12 以上）                                                                                                            | 开发         |
+| 本地预览 | `npm run build` → `npm run preview`                                                                                                                                                            | 验证生产构建 |
+
+- **为什么必须过服务器**：入口是 `<script type="module">`，音频和模型经 `fetch` 加载，浏览器对 `file://` 的两者都拦截，双击 `dist/index.html` 起不来。
+- **启动器 `tools/launcher/serve.ps1`**：用 Windows 自带的 PowerShell 起 `System.Net.HttpListener`，前缀 `http://localhost:<端口>/`，不需要管理员权限（2026-12-20 在非管理员账户实测）。端口先用 `TcpListener` 向系统要一个空闲的，`Start()` 失败就换一个再试，最多十次；起好后打开默认浏览器并打印地址，关掉窗口即停。只服务脚本所在目录：先拼出完整路径，再判断是否落在目录内，越界 403；不认识的扩展名按 `application/octet-stream` 发。请求逐个串行处理，不支持 Range 和缓存协商——游戏用 `fetch` 整取文件，用不到。`-NoOpen` 只打印地址、不开浏览器，`启动游戏.bat` 把参数原样透传（`%*`），自动化验证靠它。
+- **`启动游戏.bat`**：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0serve.ps1" %*`，失败时 `pause`，报错留在窗口里。进程级的 ExecutionPolicy 参数只为绕过 Windows 客户端默认的 Restricted；组策略设成 AllSigned 的机器上绕不过去，脚本起不来，`serve.ps1` 的失败提示里给了 `python -m http.server` 的替代做法。两个启动文件的内容全是 ASCII：Windows PowerShell 5.1 按 ANSI 代码页读不带 BOM 的 `.ps1`，写中文会在不同语言的系统上变乱码。打包时把 `.bat` 转成 CRLF（仓库里是 LF）。
+- **打包脚本 `tools/package.mjs`**：读 `dist/` 整棵树，加两个启动文件，用 `fflate` 的 `zipSync` 写 zip。`fflate` 是 devDependency，`@types/three` 本来就间接依赖它。非 ASCII 的条目名带 UTF-8 标志位。
+- **`base` 保持 Vite 默认的根路径**：`dist/index.html` 引用 `/assets/...`，启动器把包目录当服务器根，所以能解析。要把 `dist/` 挂到子路径（GitHub Pages 的项目站点），得先加 `vite.config.ts` 写 `base: './'`；运行期的素材路径（`'audio/'`、`'models/character/'`）相对于页面，不用改。
+- **验收（2026-12-20，都在本机 Windows 11 上）**：用资源管理器的解压引擎（Shell COM）把 zip 解到带中文、空格和括号的路径，46 个文件逐个与源文件哈希一致，`.bat` 是 CRLF；从那里运行 `启动游戏.bat -NoOpen`，HTML、JS、CSS、SVG、ogg、mp3、flac、GLB 全部 200，内容类型正确，取回的字节与文件一致，缺失文件 404，`/../` 和编码过的 `%2e%2e` 越界路径 403。应用内浏览器打开启动器服务的包：选关界面渲染正常，42 个资源请求全部 200，进演练场后按 W 前进、Space 起跳落地，没有游戏报错。没测的写在"可选后续"里。
+- **没有做的**：macOS / Linux 的启动脚本；在线托管（2026-12-20 用户选择只做易安装，见决策记录）；桌面安装包。
+
 ## 已定约定与参数
 
 本节记录当前默认值与来历；权威定义在 `src/config/` 的对应分类文件里（见模块表的 `src/config/` 行）。玩法五类（血蓝、伤害、耗蓝、探照灯 DPS）还可以在关卡数据里用可选的 `tuning` 字段按关覆盖（键名与 config 一致，深合并）；运动、物理、相机不参与每关覆盖。
@@ -582,7 +600,6 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 ## 已知问题
 
 - **演练场桥板谜题可以绕过**：不拉伸也能走到对岸。正式第 1 关的深渊桥已把同类缺陷堵死（6 米沟宽 + 5 米桥板，见"关卡"）；演练场本身留待下次调整时把桥板挪回南岸（见"后续待办"）。
-- 没有 README（玩法与按键说明已由游戏内的用户手册覆盖，右下角"用户手册"按钮）。
 - 过关流程只做过局部的浏览器实测（2026-12-12，应用内浏览器）：传送到终点前走进终点，弹窗出现；弹窗上的 选关 / 重玩、过关后连按 Esc 都走过。从选关开始打通全关（叠箱过墙 → 躲光 / 挡光 → 架桥 → 过关 → 切关）的浏览器验收仍待上手实测。
 - **F3 / F5 在菜单、用户手册和过关状态下无效**（评审 R20 提出 F3，暂不修）：输入禁用时只放行 Esc（见"游戏流程"的输入隔离），`DebugPanel` 监听的 `input:keyDown` 被吞掉，调试面板在这些状态下开关不了；F5 的人称切换监听同一条事件，同样无效。只影响调试与人称；要在菜单里看面板或切人称，把 `toggleDebugPanel` / `toggleViewMode` 加进 `InputManager` 的放行名单。
 - **阴影贴图类型实际是 `PCFShadowMap`**：three r187 已经移除 `PCFSoftShadowMap`，`src/core/Engine.ts` 设的还是这个旧值，`WebGLShadowMap.render` 会警告一次并降级成 `PCFShadowMap`。结论来自读 three 源码，启动时那条警告没有抓到。
@@ -634,8 +651,8 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 | 音效的注入与分层            | 输出经 `CreateGameOptions.audio` 注入，缺省静音实现（happy-dom 没有 `AudioContext`，集成测试整局组装，`main.ts` 传 `WebAudioSink`）；`src/audio/` 与 `ui/` 同层（`LAYERS` 改 `['ui', 'audio']`，2026-12-17 用户定："地位差不多"），通用输出层放 core；未就绪的播放进有界待播队列、就绪后补放（2026-12-17 浏览器实测：解码慢于 pointerdown→click 的间隙，直接丢弃会让第一次进游戏听不到开局音）；批次 A 只挑 24 条进 `public/audio/`（272 KB），原始 Kenney 包留在 `assets/audio/`（用户把 `assets/` 加进 .gitignore，不入库）                                                                                                                                                                                                              | 在 `createGame` 里直接建 Web Audio：测试与无手势环境全崩；three 的 `Audio` / `PositionalAudio`：`AudioListener` 构造即建上下文、没有声部管理；未就绪一律丢弃：首击开局音消失（浏览器实测）                                                                                                                                                                                                                                                                                                                                                            |
 | 循环声的驱动与批次 B 的简化 | 旋转 / 搬运循环用活跃度模型：`Manipulation` 每固定步只上报实际生效量（不保存任何发声状态），导演把活跃度记满、每帧衰减、非 `playing` 归零，输出层按声明式 `setLoop` 自己淡入淡出；blocked 咔哒在导演侧按边沿 + 0.3 s 冷却（冷却走导演的游戏时钟，不走墙钟）；用户简化范围：`released` / `refused` 事件与对应声音暂缓（2026-12-17），要做时按计划表补                                                                                                                                                                                                                                                                                                                                                                                       | 在 `Manipulation` 里保存发声用的状态：操作与音频耦合；用 setTimeout 收循环：暂停 / 销毁的收尾散落各处；冷却用墙钟（performance.now）：测试推不动、标签页后台时也不走                                                                                                                                                                                                                                                                                                                                                                                  |
 | 音频解码失败的结算          | 解码失败的文件记入 `decodeFailed` 并计入就绪判定（fail soft）：只让它自己的 clip / 循环沉默，整个输出层照常就绪（2026-12-19；浏览器实测强制 forceField_003 解码失败，开局音照常起播）。此前一个坏文件会让 `isReady` 永不翻转、全部声音哑掉，试听换素材时坏一个文件不再全军静音                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-
-| 积木落地与受照的交接 | 一步才有的结果不走上事件总线：固定步第 1 步把 `physics.step()` 的 `landings` 直接送进 `audio.blocksLanded()`，第 4 步把 `searchlights.isPlayerLit` 送进 `audio.setSearchlightLit()`（同 `cameraShake.add()`）；落地按"落速 ÷ 距离"排听感响度、一步只出最响 3 块、可听距离 40 m 外起播前丢弃——塌一摞不炸耳，代价只与这一步的落地数相关；受照警报走暗→亮边缘一声，被照期间循环（每固定步都发的受照扣血保持静音）；脚步读渲染插值位置按帧推进，固定步补步不会串成连响 | 每次落地发一条总线事件：载荷要分配、订阅方不得留存引用的规矩还得绕；响度排序放输出层：输出层不认识玩法，游戏性的取舍留在导演 |
+| 积木落地与受照的交接        | 一步才有的结果不走上事件总线：固定步第 1 步把 `physics.step()` 的 `landings` 直接送进 `audio.blocksLanded()`，第 4 步把 `searchlights.isPlayerLit` 送进 `audio.setSearchlightLit()`（同 `cameraShake.add()`）；落地按"落速 ÷ 距离"排听感响度、一步只出最响 3 块、可听距离 40 m 外起播前丢弃——塌一摞不炸耳，代价只与这一步的落地数相关；受照警报走暗→亮边缘一声，被照期间循环（每固定步都发的受照扣血保持静音）；脚步读渲染插值位置按帧推进，固定步补步不会串成连响                                                                                                                                                                                                                                                                         | 每次落地发一条总线事件：载荷要分配、订阅方不得留存引用的规矩还得绕；响度排序放输出层：输出层不认识玩法，游戏性的取舍留在导演                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 分发方式                    | 只做"易安装"：`README.md`（玩家的步骤、操作、规则）加 `npm run package` 打出的免安装 zip，启动器用系统自带的 PowerShell 起静态服务器，玩家不需要装任何东西（2026-12-20 用户选择；机制见"运行与打包"）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 在线版（GitHub Pages 等）：国内访问 `github.io` 不稳定，演示现场不能只靠它，可以日后再加；单个自包含 HTML：素材都要内联成 data URL；桌面安装包（Electron / Tauri）：为一张网页游戏包一层运行时，过重；要求玩家自己装 Node 或 Python；把 PowerShell 代码写进 `.bat` 合成一个文件（批处理 / PowerShell 混写）：难读，出错时玩家更看不懂                                                                                                                                                                                                                 |
 
 除注明日期的条目外均为用户确认过的决定。
 
@@ -664,7 +681,6 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 
 - `DebugPanel` 加几行：积木数（静止 / 持有 / 下落中）、悬停和选中的积木、是否自由、索引占用的格数、最近一步模拟的耗时。
 - DEV 快捷键触发 `checkInvariants()`，把违反项打到控制台。
-- README（玩法与按键说明已由游戏内的用户手册覆盖）。
 - 1 万块积木的压测地图生成器（DEV），1080p 60 FPS 验收。
 
 ### 可选后续
@@ -705,3 +721,4 @@ CPU 侧离 60 FPS 的预算很远。`sync()` 是唯一一项随积木总数增�
 - **音效批次 E：收尾**（同上，E 未做）：静音键 M——输出层自己监听 `window` 的 `keydown`，不走 `InputManager`（菜单态吞键只放行 Esc），master 置零 / 恢复；标签页隐藏（`visibilitychange`）master 置零、回来恢复；响度统一——逐条试听调素材表 `gain`（试听归用户）。浏览器验证沿用批次 C 的探针手法：包一层 `AudioBufferSourceNode.prototype.start` 记起播、读 `window.__game.audio.sink`；强测 fail soft 可在首次手势前包一层 `AudioContext.prototype.decodeAudioData`，按字节数拒掉特定文件。
 - **音效批次 B 的暂缓项**（2026-12-17 用户简化）：`manipulation:released`——`releaseSelected` 加 `reason` 参数（`click` / `range` / `mana` / `worldUnload` / `dispose`），正常松手、超距松手、蓝尽三种要分得清，槽位 digital-audio `phaserDown1` / `phaserDown2` / `lowDown`；`manipulation:refused`——`reason` 区分不可操作与蓝不足，槽位 `twoTone1` / `twoTone2`（蓝不足用降调）。
 - **音效的可选增强**（音频计划的可选后续，按价值排）：脚步与动画相位同步（与"相机可选后续"里的抖动与脚步同步是同一件事——身体经帧快照暴露脚步落地的时刻，抖动与音效共用）；法力低于两成时每秒一声很轻的脉冲，提醒手里的积木快托不住；大地图只保留最近 K 盏灯的嗡鸣（可与"超大地图探照灯渲染池"共用同一个最近 K 盏的选择）；HRTF 声像（耳机下前后更清楚，带染色，加一个配置项就能试）；峡谷混响（衰减噪声生成脉冲响应交给 `ConvolverNode`）；操作音实时合成（振荡器加滤波器代替采样循环，音高随体积连续变化）。
+- **免安装包的余项**（2026-12-20 打包接入时留下，机制见"运行与打包"）：真实的双击没测过——自动化验证走的是 `启动游戏.bat -NoOpen`，只差"打开默认浏览器"那一步；只在 Windows 11 上测过；macOS / Linux 没有启动脚本；在线版没做，要做时先加 `vite.config.ts` 写 `base: './'`；组策略把 PowerShell 执行策略设成 AllSigned 的机器上启动器起不来。同一个包里看到、还没定的一件事：调试面板在发布构建里默认显示（`DebugPanel.isVisible` 初值为 `true`，不分 DEV 和生产），要不要对玩家默认隐藏由用户定。
