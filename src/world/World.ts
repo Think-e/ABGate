@@ -29,9 +29,11 @@ function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
 }
 
 /**
- * Center and ground radius of everything in a level: the xz half-diagonal of
- * the block bounding box plus a margin, sized to fit the directional light's
- * ortho shadow frustum.
+ * Center and radius of everything in a level: the bounding-sphere radius of
+ * the block bounding box (its 3D half-diagonal) plus a margin, sized to fit
+ * the directional light's ortho shadow frustum. The height has to count: seen
+ * from an oblique light, the low corners of a tall level reach as far sideways
+ * as its far ones, and an xz-only radius leaves them outside the frustum.
  */
 function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number } {
   const box = new THREE.Box3()
@@ -53,7 +55,7 @@ function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number 
   }
   const center = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
-  const radius = Math.hypot(size.x, size.z) / 2 + DIRECTIONAL_SHADOW_MARGIN
+  const radius = Math.hypot(size.x, size.y, size.z) / 2 + DIRECTIONAL_SHADOW_MARGIN
   return { center, radius }
 }
 
