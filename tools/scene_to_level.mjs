@@ -4,7 +4,7 @@
  *
  * Run from the repo root:
  *
- *   node tools/scene_to_level.mjs assets/levels/<id>.json [--name <display name>] [--fixed] [--no-ground]
+ *   node tools/scene_to_level.mjs assets/levels/<id>.json [--fixed] [--no-ground]
  *
  * It writes src/levels/<id>.ts, exporting <ID>_LEVEL, and prints every value it
  * assumed. The module is complete: register it in src/levels/index.ts. Hand
@@ -43,7 +43,9 @@
  * assets/levels/<id>.meta.json (git-ignored like the scene), read when that
  * file exists and kept across regenerations:
  *
- *   name, description             the level's display name and blurb.
+ *   name, description             the level's display name and blurb
+ *                                 (`--name <display name>` is a CLI fallback
+ *                                 when no meta file sets `name`).
  *   angularSpeed                  rad/s for every lamp whose userData states none.
  *   tuning                        LevelTuning overrides (vitals, damage,
  *                                 manaCosts, searchlightDamagePerSecond),
@@ -173,9 +175,11 @@ function xzExtent(blocks, spawn) {
   return box
 }
 
-/** One searchlight. A spot light states its cone and aims at its Target; the
- *  rest comes from the meta file or from level 1's first lamp, which is all a
- *  point light can get. */
+/**
+ * One searchlight. A spot light states its cone and aims at its Target; the
+ * rest comes from the meta file or from level 1's first lamp, which is all a
+ * point light can get.
+ */
 function lamp(node, world, userData, objects, meta, notes) {
   const { position } = pose(world)
   const spec = {
@@ -245,8 +249,10 @@ function commentLines(text) {
   return lines.map((line, index) => `${index === 0 ? '// ' : '//   '}${line}`)
 }
 
-/** A plain object of numbers as a TypeScript literal: one line while its
- *  values are numbers, one key per line once it nests. */
+/**
+ * A plain object of numbers as a TypeScript literal: one line while its values
+ * are numbers, one key per line once it nests.
+ */
 function literal(value, indent) {
   if (typeof value !== 'object') return String(value)
   const entries = Object.entries(value)
@@ -364,9 +370,7 @@ const { values, positionals } = parseArgs({
 
 const [scenePath] = positionals
 if (!scenePath) {
-  fail(
-    'usage: node tools/scene_to_level.mjs <scene.json> [--name <display name>] [--fixed] [--no-ground]',
-  )
+  fail('usage: node tools/scene_to_level.mjs <scene.json> [--fixed] [--no-ground]')
 }
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))

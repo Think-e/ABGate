@@ -14,11 +14,8 @@ import {
 import type { Block, BlockHit, BlockShape, BlockSpec } from './Blocks'
 import { cellKeysForAabb, SpatialHash } from './SpatialHash'
 
-// Re-exported so callers only need the Physics module.
-export type { Block, BlockSpec } from './Blocks'
-
 // Collision-response skins, tolerances, and falling-block dynamics come from
-// src/config/physics.ts; the local names below keep the step logic unchanged.
+// src/config/physics.ts.
 const CONTACT_SKIN = physicsConfig.contactSkin
 const GROUND_PROBE_DEPTH = physicsConfig.groundProbeDepth
 const SUPPORT_UP_TOLERANCE = physicsConfig.supportUpTolerance
@@ -32,11 +29,6 @@ const FALL_TERMINAL_SPEED = physicsConfig.fallTerminalSpeed
 // How far below a falling block the landing search looks.
 const LANDING_SEARCH_DEPTH = physicsConfig.landingSearchDepth
 const FALL_FLOOR_Y = physicsConfig.fallFloorY
-
-/** The character's collision cylinder lives in src/config/player.ts, the
- * single source the player geometry, the searchlight samples, and the goal
- * check all read; re-exported so callers only need the Physics module. */
-export type { CharacterShape }
 
 /** Contact flags produced by one character movement step. */
 export interface CharacterMoveResult {
@@ -757,7 +749,7 @@ export class PhysicsWorld {
         }
       }
 
-      // 4. index cells exactly cover the aabb.
+      // 3. index cells exactly cover the aabb.
       cellKeysForAabb(block.aabb, scratchCellKeys)
       if (scratchCellKeys.length !== block.cells.length) {
         violations.push(
@@ -773,7 +765,7 @@ export class PhysicsWorld {
       }
     }
 
-    // 3. no two resting blocks overlap.
+    // 4. no two resting blocks overlap.
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i]

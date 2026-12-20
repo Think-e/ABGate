@@ -3,7 +3,7 @@
  * layer) so the core output layer and the director can both reference it.
  * - `sfx`: world and gameplay sounds.
  * - `ui`: flow and menu sounds; menu ducking never touches this bus.
- * - `ambience`: level-wide loops (reserved for batch D).
+ * - `ambience`: level-wide loops (currently unused; reserved for ambient sound).
  */
 export type AudioBus = 'sfx' | 'ui' | 'ambience'
 
@@ -20,8 +20,8 @@ export interface AudioClip {
   /** Which bus the clip plays through; menu ducking spares `ui`. */
   readonly bus: AudioBus
   /**
-   * Play only [start, start + duration] seconds of each file. Reserved for
-   * loopable machine sounds (batch B); unset plays the whole file.
+   * Play only [start, start + duration] seconds of each file (reserved for
+   * future trimmed clips); unset plays the whole file.
    */
   readonly trim?: readonly [number, number]
   /** Seamless loop range in seconds; the whole file when omitted. */
@@ -59,7 +59,7 @@ export interface AudioConfig {
     readonly volumePerSpeed: number
     readonly maxVolume: number
   }
-  /** Block-landing loudness mapped from the landing speed (batch C). */
+  /** Block-landing loudness mapped from the landing speed. */
   readonly blockLand: {
     readonly baseVolume: number
     readonly volumePerSpeed: number
@@ -123,7 +123,7 @@ export const audioConfig: AudioConfig = {
     maxVolume: 1,
   },
   // Inverse distance falloff from 2 m; 40 m out a source gets no voice at all
-  // (matching the camera's far plane of 1000 m, so the cutoff is hearing, not
+  // (well inside the camera's 1000 m far plane, so the cutoff is hearing, not
   // visibility).
   positional: {
     referenceDistance: 2,
@@ -186,14 +186,13 @@ export const audioConfig: AudioConfig = {
       gain: 0.5,
       bus: 'ui',
     },
-    // Placeholder pick by filename: the jingles' numbers do not say which one
-    // is a win fanfare; swap the file after listening (plan, 槽位候选).
+    // Picked by filename: swap if a different win fanfare is preferred after listening.
     cleared: {
       files: ['jingles_PIZZI00.ogg'],
       gain: 0.7,
       bus: 'ui',
     },
-    // Batch B: block-manipulation feedback, picked by filename, pending a listen.
+    // Block-manipulation feedback.
     selected: {
       files: ['tone1.ogg'],
       gain: 0.55,
@@ -224,7 +223,7 @@ export const audioConfig: AudioConfig = {
       gain: 0.3,
       bus: 'sfx',
     },
-    // Batch C: the world's own noises, picked by filename, pending a listen.
+    // World and character noises.
     footstep: {
       files: [
         'footstep_concrete_000.ogg',

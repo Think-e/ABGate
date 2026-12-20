@@ -33,7 +33,10 @@ export interface ManipulationStepFeedback {
 
 export interface GameEvents {
   'player:spawn': { position: THREE.Vector3 }
-  /** The character transitioned from airborne to grounded; fall damage is derived from `fallDistance`. */
+  /**
+   * The character transitioned from airborne to grounded; fall damage is
+   * derived from `fallDistance`.
+   */
   'player:landed': { fallDistance: number }
   /**
    * A wall removed more than the impact threshold of speed this step; raised

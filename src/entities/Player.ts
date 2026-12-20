@@ -1,15 +1,15 @@
 import * as THREE from 'three'
 import type { ViewMode } from '../config/camera'
 import { playerConfig } from '../config/player'
+import type { CharacterShape } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
-import type { CharacterShape, PhysicsWorld } from '../systems/Physics'
+import type { PhysicsWorld } from '../systems/Physics'
 import { CapsuleBody } from './character/CapsuleBody'
 import type { CharacterBody } from './character/CharacterBody'
 
-// Tuning constants come from src/config/player.ts, grouped by the concern
-// they shape; the local names below keep the step logic unchanged.
+// Tuning constants come from src/config/player.ts.
 
 // Horizontal movement.
 const MOVE_SPEED = playerConfig.moveSpeed
@@ -306,7 +306,10 @@ export class Player {
     return this.root.position
   }
 
-  /** Horizontal orientation blended for the current render frame, in radians, wrapped to [-π, π). */
+  /**
+   * Horizontal orientation blended for the current render frame, in radians,
+   * wrapped to [-π, π).
+   */
   get facingYaw(): number {
     return wrapAngle(
       THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, this.engine.fixedAlpha),

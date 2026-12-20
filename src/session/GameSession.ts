@@ -39,9 +39,9 @@ export interface GamePlayerView {
  * and both pools — and resets the per-run statistics, announced as
  * `game:runStarted`. Death restarts the level the same way but keeps the
  * statistics (`elapsedSeconds`, `deaths`), so they read as totals across
- * attempts; a respawn is not a new run and only announces `player:spawn`. Reaching the goal zone clears the
- * level; the overlay UI decides what happens next through `restart()`,
- * `openMenu()`, or starting another level.
+ * attempts; a respawn is not a new run and only announces `player:spawn`.
+ * Reaching the goal zone clears the level; the overlay UI decides what happens
+ * next through `restart()`, `openMenu()`, or starting another level.
  *
  * Deaths are detected through the `player:died` event but applied at the end
  * of the same fixed step, so the fatal step finishes before the world tears

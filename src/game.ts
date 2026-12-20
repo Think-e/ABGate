@@ -52,10 +52,10 @@ export interface Game {
   /** The audio director; sounds only through the sink `options.audio` provided. */
   readonly audio: GameAudio
   /**
-   * Tear the game down: the fixed-step pipeline stops first, then the systems
-   * go in the reverse of their construction order, so every system lets go of
-   * its blocks while its level is still loaded. The engine itself is left
-   * running.
+   * Tear the game down: the fixed-step pipeline stops first, then the UI,
+   * audio, camera, and gameplay systems unwind before `world` unloads the
+   * level, so every system lets go of its blocks while its level is still
+   * loaded. The engine itself is left running.
    */
   dispose(): void
 }
@@ -166,10 +166,10 @@ export function createGame(
   // Audio one).
   const audio = new GameAudio(engine, player, options?.audio ?? silentAudioSink)
 
-  // Per-level tuning: on every world load, resolve the five gameplay numbers
-  // (config defaults plus the loaded level's optional `tuning`) and hand them
-  // to the systems. World.load emits `world:loaded` at the end of each load,
-  // after `world.currentLevel` is updated; the boot level loaded during
+  // Per-level tuning: on every world load, resolve the four gameplay parameter
+  // groups (config defaults plus the loaded level's optional `tuning`) and hand
+  // them to the systems. World.load emits `world:loaded` at the end of each
+  // load, after `world.currentLevel` is updated; the boot level loaded during
   // World's construction, before this wiring existed, so it is applied once
   // here as well.
   const applyLevelTuning = (): void => {
@@ -208,7 +208,7 @@ export function createGame(
   // 1. block dynamics settle first, so every later step reads settled poses;
   //    blocks landing on the character's head come back as impacts and turn
   //    into damage by speed, and every landing goes to the audio director
-  //    straight from the result (like cameraShake.add(): no bus event);
+  //    straight from the result (no bus event);
   // 2. the character moves against the settled blocks (landing damage is
   //    reported, and charged, inside this step);
   // 3. manipulation stretches and moves blocks against the latest position;

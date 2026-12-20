@@ -15,29 +15,28 @@ import type { BlockLanding } from '../systems/Physics'
  * everything goes through the injected `AudioSink`, whose default (and the
  * tests' stand-in) is silent.
  *
- * Batch A of the audio plan (.zcode/plans/audio-system.md): one-shots on the
- * events already on the bus — landing, wall impact, hurt, death, the run
- * start and cleared jingles — plus menu ducking, which scales every bus but
- * `ui` down while the flow is not `playing` and restores it on resume.
+ * Gameplay one-shots: landing, wall impact, hurt, death, the run-start and
+ * cleared jingles, takeoff, and footsteps. While the flow is not `playing`,
+ * every bus except `ui` is ducked and restores on resume.
  *
- * Batch B: the held-block feedback. `selected` and `stretched` are one-shots
- * (stretch picks its clip by the sign of the amount, pitch follows the
- * block's volume); rotation and carry drive two loop voices through an
- * activity model — each step event holds the activity at full, and without a
- * new event it drains to zero over `audioConfig.loops.activityDecaySeconds`,
- * so the loop dies shortly after the key is released. The first step that
- * turns or moves nothing (`blocked`) clicks once, with a cooldown. All of it
- * is gated on `playing`: the menu silences the loops at once.
+ * Held-block feedback: `selected` and `stretched` are one-shots (stretch picks
+ * its clip by the sign of the amount, pitch follows the block's volume);
+ * rotation and carry drive two loop voices through an activity model — each
+ * step event holds the activity at full, and without a new event it drains to
+ * zero over `audioConfig.loops.activityDecaySeconds`, so the loop dies shortly
+ * after the key is released. The first step that turns or moves nothing
+ * (`blocked`) clicks once, with a cooldown. All of it is gated on `playing`:
+ * the menu silences the loops at once.
  *
- * Batch C: the world's own noises. Per rendered frame it writes the camera's
+ * Per-frame and world noises: each rendered frame it writes the camera's
  * finished pose into the sink as the listener, ticks the `Footsteps` cadence
  * against the player's rendered position, and pulls every loop toward its
  * target. The fixed-step pipeline hands it the rest directly (`blocksLanded`,
- * `setSearchlightLit`), like `cameraShake.add()`: no bus events for what only
- * one step produces. Block landings are ranked by landing speed as heard at
- * the listener and only the loudest three sound, so a collapsing stack
- * stays a thud instead of a blast; the searchlight loop follows the lit
- * state while playing, with a one-shot alarm on the dark→lit edge.
+ * `setSearchlightLit`): no bus events for what only one step produces. Block
+ * landings are ranked by landing speed as heard at the listener and only the
+ * loudest three sound, so a collapsing stack stays a thud instead of a blast;
+ * the searchlight loop follows the lit state while playing, with a one-shot
+ * alarm on the dark→lit edge.
  */
 export class GameAudio {
   private readonly engine: Engine
@@ -130,8 +129,7 @@ export class GameAudio {
         }
       }),
 
-      // Held-block feedback (batch B). Deselection and refusals stay silent
-      // for now (plan simplified: released / refused come later).
+      // Held-block feedback. Deselection and refusals stay silent.
       eventBus.on('manipulation:selected', ({ volume }) => {
         this.sink.play('selected', { detune: this.pitchByVolume(volume) })
       }),
@@ -152,8 +150,8 @@ export class GameAudio {
         this.noteBlocked('carry', feedback)
       }),
 
-      // The character's own noises (batch C): a soft cloth takeoff, and the
-      // footstep cadence re-anchored so a spawn teleport is not travel.
+      // Character movement: a soft cloth takeoff, and the footstep cadence
+      // re-anchored so a spawn teleport is not travel.
       eventBus.on('player:jumped', () => {
         this.sink.play('jump')
       }),
@@ -220,8 +218,8 @@ export class GameAudio {
   }
 
   /**
-   * Sound this step's landed blocks (the fixed-step pipeline hands the
-   * physics result straight over, like `cameraShake.add()`). Ranked by
+   * Sound this step's landed blocks (the fixed-step pipeline hands the physics
+   * result straight over instead of emitting per-block bus events). Ranked by
    * landing speed as heard at the listener — speed attenuated by inverse
    * distance — with only the loudest three sounding, so a collapsing stack
    * reads as heavy rather than clipping; blocks past hearing distance get no

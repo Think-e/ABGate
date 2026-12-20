@@ -166,8 +166,9 @@ export class Engine {
   }
 
   /**
-   * Subscribe to fixed-rate simulation updates, run at a constant 60 Hz before
-   * the per-frame update subscribers regardless of the render frame rate.
+   * Subscribe to fixed-rate simulation updates, run at the fixed step length
+   * (`engineConfig.fixedDeltaTime`) before the per-frame update subscribers
+   * regardless of the render frame rate.
    * @param callback Called with the fixed step length in seconds.
    * @returns A function that unsubscribes this callback.
    */

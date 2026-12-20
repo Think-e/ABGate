@@ -10,10 +10,9 @@ import type { Block, BlockShape } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/Physics'
 import type { Player } from './Player'
 
-// Tuning constants come from src/config/manipulation.ts, grouped by the
-// concern they shape; the local names below keep the step logic unchanged.
-// The mana costs are instance state instead: a level tunes them (see
-// `applyTuning`, wired to `world:loaded` in game.ts).
+// Tuning constants come from src/config/manipulation.ts. The mana costs are
+// instance state instead: a level tunes them (see `applyTuning`, wired to
+// `world:loaded` in game.ts).
 
 // Interaction range, from the character's center to the block's surface.
 const REACH_DISTANCE = manipulationConfig.reachDistance
@@ -219,7 +218,6 @@ export class Manipulation {
     })
   }
 
-  /** Unsubscribe from input and loops, and remove the highlight from the scene. */
   /**
    * Replace the per-level mana costs with a resolved set (see
    * `resolveLevelTuning` in src/config/level.ts). Full replacement, not a
@@ -229,6 +227,7 @@ export class Manipulation {
     this.manaCosts = { ...manaCosts }
   }
 
+  /** Unsubscribe from input and loops, and remove the highlight from the scene. */
   dispose(): void {
     if (this.isDisposed) return
 
@@ -274,7 +273,7 @@ export class Manipulation {
         this.physics.hold(picked)
         this.selected = picked
         this.stretchAxis = this.defaultStretchAxis(picked)
-        // Audio feedback (batch B): the pickup, pitched by the block's size.
+        // Audio feedback: the pickup, pitched by the block's size.
         this.selectedPayload.position = picked.position
         this.selectedPayload.volume = blockVolume(picked.halfExtents)
         eventBus.emit('manipulation:selected', this.selectedPayload)
@@ -439,7 +438,7 @@ export class Manipulation {
       // Charge by the distance actually covered: fully blocked costs nothing.
       this.mana.spend(frameCost * Math.min(appliedSteps / subSteps, 1))
     }
-    // Audio feedback (batch B): one per held step, mirroring the rotation.
+    // Audio feedback: one per held step, mirroring the rotation.
     this.movedPayload.position = block.position
     this.movedPayload.volume = blockVolume(block.halfExtents)
     this.movedPayload.applied = (frameDistance / subSteps) * appliedSteps
@@ -482,8 +481,8 @@ export class Manipulation {
       }
       this.physics.setPose(block, this.scratchPosition, this.scratchHalfExtents, block.yaw)
       remaining -= applied
-      // Audio feedback (batch B): one per committed notch, sign picks the
-      // grow / shrink clip, pitch follows the size grown into.
+      // Audio feedback: one per committed notch; sign picks the grow / shrink
+      // clip, pitch follows the size grown into.
       this.stretchedPayload.position = block.position
       this.stretchedPayload.volume = blockVolume(block.halfExtents)
       this.stretchedPayload.amount = applied * sign
@@ -635,8 +634,8 @@ export class Manipulation {
       // obstruction pays only for the arc it made.
       this.mana.spend(frameCost * Math.min(applied / frameAngle, 1))
     }
-    // Audio feedback (batch B): one per held step; the blocked edge drives
-    // the "pressed against something" click on the director's side.
+    // Audio feedback: one per held step; the blocked edge drives the
+    // "pressed against something" click on the director's side.
     this.rotatedPayload.position = block.position
     this.rotatedPayload.volume = blockVolume(block.halfExtents)
     this.rotatedPayload.applied = applied

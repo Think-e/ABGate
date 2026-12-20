@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import type { CharacterShape } from '../../src/config/player'
 import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
 import type { Block } from '../../src/systems/Blocks'
 import {
   PhysicsWorld,
   type BlockLanding,
-  type CharacterShape,
   type HeadImpact,
   type StepResult,
 } from '../../src/systems/Physics'

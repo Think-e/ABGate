@@ -108,9 +108,9 @@ function manualSections(): ManualSection[] {
 }
 
 /**
- * The user manual: a 用户手册 button in the bottom-right corner (where the
- * key hints used to be) and a full-screen sheet with the whole gameplay on
- * it, driven by `game:stateChanged`.
+ * The user manual: a 用户手册 button in the bottom-right corner and a
+ * full-screen sheet with the whole gameplay on it, driven by
+ * `game:stateChanged`.
  *
  * - `menu` / `playing`: the corner button shows. Clicking it asks the
  *   controller to open the manual, which pauses the game.

@@ -1,8 +1,8 @@
 import type { Vector3 } from 'three'
 import type { AudioBus } from '../config/audio'
 
-// Re-exported for consumers of this interface, like `CharacterShape` is from
-// systems/Physics: the type is defined in config (the bottom layer).
+// Re-exported for consumers of this interface: the type is defined in config
+// (the bottom layer).
 export type { AudioBus }
 
 /** Optional modifiers of one play call. All fields are optional. */
@@ -37,7 +37,7 @@ export interface AudioSink {
    * Declare a loop voice's target loudness in [0, 1] (0 = silent); the sink
    * fades toward it and starts or stops the underlying source on its own.
    * Declarations may arrive every frame — repeating the same value is free.
-   * `position` is reserved for positional loops (a later batch).
+   * `position` is reserved for future positional loops.
    */
   setLoop(key: string, clip: string, gain: number, position?: Vector3): void
   /**

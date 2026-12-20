@@ -298,7 +298,7 @@ canvas {
   color: #f3f6f9;
 }
 
-/* Where the key hints used to be; hidden wherever the manual cannot open. */
+/* Bottom-right corner; hidden wherever the manual cannot open. */
 .manual__open {
   position: absolute;
   right: 16px;
