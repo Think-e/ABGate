@@ -21,5 +21,5 @@ export abstract class PlayerCamera {
   }
 
   /** Write the camera pose for the current render frame. */
-  abstract apply(): void
+  abstract update(): void
 }

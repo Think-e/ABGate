@@ -3,10 +3,10 @@ import * as THREE from 'three'
 import type { ResolvedLevelTuning } from '../config/level'
 import type { SearchlightTuning } from '../config/searchlights'
 import { searchlightsConfig } from '../config/searchlights'
-import type { DamageSource } from '../core/EventSystem'
+import type { DamageSource } from '../core/EventBus'
 import { lookDirection } from '../core/math'
-import type { PhysicsWorld } from '../systems/Physics'
-import type { SearchlightSpec } from './LevelData'
+import type { PhysicsWorld } from '../systems/PhysicsWorld'
+import type { LevelSearchlightSpec } from './LevelData'
 
 // Raycasts stop this short of the sample point, so a block face flush with the
 // point (a plank resting on the head) counts as blocking instead of borderline.
@@ -14,10 +14,10 @@ const OCCLUSION_SKIN = searchlightsConfig.occlusionSkin
 // A sample this close to the lamp origin has no meaningful beam direction.
 const MIN_SAMPLE_DISTANCE = 1e-6
 
-// Scratch state, so ticking allocates nothing.
-const samplePoint = new THREE.Vector3()
-const offset = new THREE.Vector3()
-const direction = new THREE.Vector3()
+// Scratch state, so a step allocates nothing.
+const scratchSamplePoint = new THREE.Vector3()
+const scratchOffset = new THREE.Vector3()
+const scratchDirection = new THREE.Vector3()
 
 /** Narrow damage interface `PlayerDamage` satisfies structurally. */
 export interface DamageSink {
@@ -26,14 +26,14 @@ export interface DamageSink {
 
 /** One live searchlight: its immutable spec plus the mutable facing. */
 export interface SearchlightState {
-  readonly spec: SearchlightSpec
+  readonly spec: LevelSearchlightSpec
   /** Parsed lamp origin, so the hot path does not rebuild a vector per sample. */
   readonly position: THREE.Vector3
   /** cos(halfAngle), precomputed for the cone dot-product test. */
   readonly cosHalfAngle: number
   /** Current horizontal facing yaw in radians; 0 looks down -Z. */
   yaw: number
-  /** Yaw before the latest tick, saved for render-side interpolation. */
+  /** Yaw before the latest fixed step, saved for render-side interpolation. */
   previousYaw: number
 }
 
@@ -41,7 +41,7 @@ export interface SearchlightState {
  * Fixed-position rotating searchlights, simulated at the fixed step with no
  * rendering or DOM dependencies.
  *
- * Each tick sweeps every lamp's yaw by its constant angular speed, then tests
+ * Each fixed step sweeps every lamp's yaw by its constant angular speed, then tests
  * whether the character stands inside any beam: three sample points on the
  * character's cylinder axis (feet, center, head) must each pass the range
  * check, the cone half-angle dot product, and a `PhysicsWorld.raycast`
@@ -57,7 +57,7 @@ export class Searchlights {
   // The level-tunable numbers in effect: the config default, replaced
   // wholesale by `applyTuning` when a level with its own numbers loads.
   private tuning: SearchlightTuning
-  private readonly states: SearchlightState[] = []
+  private readonly lightsValue: SearchlightState[] = []
   private playerLit = false
 
   constructor(physics: PhysicsWorld, sink?: DamageSink) {
@@ -77,19 +77,19 @@ export class Searchlights {
 
   /** The live searchlights, in load order; read by the renderer. */
   get lights(): readonly SearchlightState[] {
-    return this.states
+    return this.lightsValue
   }
 
-  /** Whether the latest tick found the character inside an unblocked beam. */
+  /** Whether the latest step found the character inside an unblocked beam. */
   get isPlayerLit(): boolean {
     return this.playerLit
   }
 
   /** Replace the live set with `specs`, resetting every facing to its initial yaw. */
-  load(specs: readonly SearchlightSpec[]): void {
+  load(specs: readonly LevelSearchlightSpec[]): void {
     this.clear()
     for (const spec of specs) {
-      this.states.push({
+      this.lightsValue.push({
         spec,
         position: new THREE.Vector3(...spec.position),
         cosHalfAngle: Math.cos(spec.halfAngle),
@@ -101,7 +101,7 @@ export class Searchlights {
 
   /** Remove every searchlight and forget the lit state. */
   clear(): void {
-    this.states.length = 0
+    this.lightsValue.length = 0
     this.playerLit = false
   }
 
@@ -111,8 +111,8 @@ export class Searchlights {
    * @param deltaTime Step length in seconds.
    * @param playerPosition Character cylinder center from the latest sim step.
    */
-  tick(deltaTime: number, playerPosition: THREE.Vector3): void {
-    for (const light of this.states) {
+  fixedUpdate(deltaTime: number, playerPosition: THREE.Vector3): void {
+    for (const light of this.lightsValue) {
       light.previousYaw = light.yaw
       light.yaw += light.spec.angularSpeed * deltaTime
     }
@@ -130,9 +130,9 @@ export class Searchlights {
   isBodyLit(playerPosition: THREE.Vector3): boolean {
     const { shape } = searchlightsConfig
     for (const offsetY of [-shape.halfHeight, 0, shape.halfHeight]) {
-      samplePoint.set(playerPosition.x, playerPosition.y + offsetY, playerPosition.z)
-      for (const light of this.states) {
-        if (this.isSampleLit(light, samplePoint)) {
+      scratchSamplePoint.set(playerPosition.x, playerPosition.y + offsetY, playerPosition.z)
+      for (const light of this.lightsValue) {
+        if (this.isSampleLit(light, scratchSamplePoint)) {
           return true
         }
       }
@@ -146,18 +146,20 @@ export class Searchlights {
    * block between the lamp and the point.
    */
   isSampleLit(light: SearchlightState, point: THREE.Vector3): boolean {
-    offset.copy(point).sub(light.position)
-    const distance = offset.length()
+    scratchOffset.copy(point).sub(light.position)
+    const distance = scratchOffset.length()
     if (distance > light.spec.range || distance < MIN_SAMPLE_DISTANCE) {
       return false
     }
-    offset.divideScalar(distance)
+    scratchOffset.divideScalar(distance)
     // The beam axis: the facing, tilted down by `pitch`.
-    lookDirection(light.yaw, light.spec.pitch, direction)
-    if (offset.dot(direction) < light.cosHalfAngle) {
+    lookDirection(light.yaw, light.spec.pitch, scratchDirection)
+    if (scratchOffset.dot(scratchDirection) < light.cosHalfAngle) {
       return false
     }
     // The point itself is not a blocker; shrink the probe past it.
-    return this.physics.raycast(light.position, offset, distance - OCCLUSION_SKIN, true) === null
+    return (
+      this.physics.raycast(light.position, scratchOffset, distance - OCCLUSION_SKIN, true) === null
+    )
   }
 }

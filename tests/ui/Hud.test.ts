@@ -66,7 +66,7 @@ describe('Hud', () => {
 
   it('clamps the bars at the caps', () => {
     vitals.damage(100, 'fall') // health 0
-    vitals.deplete()
+    vitals.depleteMana()
     host.render()
 
     const fills = container.querySelectorAll<HTMLDivElement>('.hud__fill')

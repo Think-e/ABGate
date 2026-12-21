@@ -122,17 +122,17 @@ export class ArmReachOverlay {
   /** Fraction of the elbow bend the straightening removes. */
   private readonly elbowStraighten = characterConfig.armReach.elbowStraighten
   // Scratch state of the per-frame reach, so it allocates nothing.
-  private readonly shoulderWorld = new THREE.Vector3()
-  private readonly elbowWorld = new THREE.Vector3()
-  private readonly wristWorld = new THREE.Vector3()
-  private readonly toBlock = new THREE.Vector3()
-  private readonly pointingDir = new THREE.Vector3()
-  private readonly aimDir = new THREE.Vector3()
-  private readonly forearmDir = new THREE.Vector3()
-  private readonly fullAim = new THREE.Quaternion()
-  private readonly aimRotation = new THREE.Quaternion()
-  private readonly parentWorldQuat = new THREE.Quaternion()
-  private readonly localAim = new THREE.Quaternion()
+  private readonly scratchShoulderWorld = new THREE.Vector3()
+  private readonly scratchElbowWorld = new THREE.Vector3()
+  private readonly scratchWristWorld = new THREE.Vector3()
+  private readonly scratchToBlock = new THREE.Vector3()
+  private readonly scratchPointingDir = new THREE.Vector3()
+  private readonly scratchAimDir = new THREE.Vector3()
+  private readonly scratchForearmDir = new THREE.Vector3()
+  private readonly scratchFullAim = new THREE.Quaternion()
+  private readonly scratchAimRotation = new THREE.Quaternion()
+  private readonly scratchParentWorldQuat = new THREE.Quaternion()
+  private readonly scratchLocalAim = new THREE.Quaternion()
 
   constructor(root: THREE.Object3D) {
     const findBone = (name: string): THREE.Bone | null => {
@@ -202,24 +202,24 @@ export class ArmReachOverlay {
     // the renderer only refreshes world matrices later, so this frame's aim
     // needs them updated now.
     armBone.updateWorldMatrix(true, true)
-    armBone.getWorldPosition(this.shoulderWorld)
-    forearmBone.getWorldPosition(this.elbowWorld)
+    armBone.getWorldPosition(this.scratchShoulderWorld)
+    forearmBone.getWorldPosition(this.scratchElbowWorld)
     // Where the pose points the arm now, and where it should point; the aim's
     // azimuth is clamped asymmetrically — never backward, and on the left only
     // as far as the chest allows.
-    this.pointingDir.copy(this.elbowWorld).sub(this.shoulderWorld).normalize()
-    this.toBlock.copy(state.heldBlockCenter).sub(this.shoulderWorld)
-    aimReachDirection(this.aimDir, this.toBlock, state.facingYaw, this.aimLimits)
+    this.scratchPointingDir.copy(this.scratchElbowWorld).sub(this.scratchShoulderWorld).normalize()
+    this.scratchToBlock.copy(state.heldBlockCenter).sub(this.scratchShoulderWorld)
+    aimReachDirection(this.scratchAimDir, this.scratchToBlock, state.facingYaw, this.aimLimits)
 
     // Partial weight = a partial turn toward the block, then into the arm
     // bone's local space (its parent's world rotation is the clavicle's).
     upper.animated.copy(armBone.quaternion)
-    this.fullAim.setFromUnitVectors(this.pointingDir, this.aimDir)
-    this.aimRotation.identity().slerp(this.fullAim, this.weight)
-    armBone.parent!.getWorldQuaternion(this.parentWorldQuat)
-    this.localAim.copy(this.parentWorldQuat).invert()
-    this.localAim.multiply(this.aimRotation).multiply(this.parentWorldQuat)
-    armBone.quaternion.premultiply(this.localAim)
+    this.scratchFullAim.setFromUnitVectors(this.scratchPointingDir, this.scratchAimDir)
+    this.scratchAimRotation.identity().slerp(this.scratchFullAim, this.weight)
+    armBone.parent!.getWorldQuaternion(this.scratchParentWorldQuat)
+    this.scratchLocalAim.copy(this.scratchParentWorldQuat).invert()
+    this.scratchLocalAim.multiply(this.scratchAimRotation).multiply(this.scratchParentWorldQuat)
+    armBone.quaternion.premultiply(this.scratchLocalAim)
     upper.overlayed.copy(armBone.quaternion)
     upper.overlaid = true
 
@@ -227,17 +227,19 @@ export class ArmReachOverlay {
     // the forearm so it lines up with the upper arm (a fraction under full
     // alignment keeps a sliver of bend), hand riding along as its child.
     armBone.updateWorldMatrix(true, true)
-    forearmBone.getWorldPosition(this.elbowWorld)
-    chain.hand.getWorldPosition(this.wristWorld)
-    this.forearmDir.copy(this.wristWorld).sub(this.elbowWorld).normalize()
-    this.pointingDir.copy(this.elbowWorld).sub(this.shoulderWorld).normalize()
-    this.fullAim.setFromUnitVectors(this.forearmDir, this.pointingDir)
-    this.aimRotation.identity().slerp(this.fullAim, this.weight * this.elbowStraighten)
-    armBone.getWorldQuaternion(this.parentWorldQuat)
-    this.localAim.copy(this.parentWorldQuat).invert()
-    this.localAim.multiply(this.aimRotation).multiply(this.parentWorldQuat)
+    forearmBone.getWorldPosition(this.scratchElbowWorld)
+    chain.hand.getWorldPosition(this.scratchWristWorld)
+    this.scratchForearmDir.copy(this.scratchWristWorld).sub(this.scratchElbowWorld).normalize()
+    this.scratchPointingDir.copy(this.scratchElbowWorld).sub(this.scratchShoulderWorld).normalize()
+    this.scratchFullAim.setFromUnitVectors(this.scratchForearmDir, this.scratchPointingDir)
+    this.scratchAimRotation
+      .identity()
+      .slerp(this.scratchFullAim, this.weight * this.elbowStraighten)
+    armBone.getWorldQuaternion(this.scratchParentWorldQuat)
+    this.scratchLocalAim.copy(this.scratchParentWorldQuat).invert()
+    this.scratchLocalAim.multiply(this.scratchAimRotation).multiply(this.scratchParentWorldQuat)
     forearm.animated.copy(forearmBone.quaternion)
-    forearmBone.quaternion.premultiply(this.localAim)
+    forearmBone.quaternion.premultiply(this.scratchLocalAim)
     forearm.overlayed.copy(forearmBone.quaternion)
     forearm.overlaid = true
   }

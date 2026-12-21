@@ -4,8 +4,8 @@ import type { ViewMode } from '../../config/camera'
 import { cameraConfig } from '../../config/camera'
 import { playerConfig } from '../../config/player'
 import type { Engine } from '../../core/Engine'
-import { eventBus } from '../../core/EventSystem'
-import type { PhysicsWorld } from '../../systems/Physics'
+import { eventBus } from '../../core/EventBus'
+import type { PhysicsWorld } from '../../systems/PhysicsWorld'
 import type { Player } from '../Player'
 import { CameraShake } from './CameraShake'
 import { FirstPersonCamera } from './FirstPersonCamera'
@@ -55,10 +55,10 @@ export class CameraDriver {
    * movement floor, then the shake offset on the finished pose.
    */
   update(deltaTime: number): void {
-    this.poses[this.player.viewMode].apply()
+    this.poses[this.player.viewMode].update()
     if (!this.engine.isSimulationPaused) {
       const velocity = this.player.velocity
-      const moveRatio = this.player.grounded
+      const moveRatio = this.player.isGrounded
         ? Math.hypot(velocity.x, velocity.z) / playerConfig.moveSpeed
         : 0
       this.shake.update(deltaTime, moveRatio)

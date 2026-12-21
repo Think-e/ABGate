@@ -5,13 +5,13 @@ import type { ManaCosts } from '../config/manipulation'
 import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
 import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
-import type { ManipulationStepFeedback } from '../core/EventSystem'
-import { eventBus } from '../core/EventSystem'
+import type { ManipulationStepFeedback } from '../core/EventBus'
+import { eventBus } from '../core/EventBus'
 import { input, isActionKey, MouseButton } from '../core/InputManager'
 import { toLocal, wrapAngle, yawForward, yawRight } from '../core/math'
 import type { Block, BlockShape } from '../systems/Blocks'
 import { blockVolume, distanceToFootprint } from '../systems/Blocks'
-import type { PhysicsWorld } from '../systems/Physics'
+import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import type { Player } from './Player'
 
 // Tuning constants come from src/config/manipulation.ts. The mana costs are
@@ -58,7 +58,7 @@ export interface ManaPool {
   /** Deduct `cost`; returns false (leaving mana untouched) when unaffordable. */
   spend(cost: number): boolean
   /** Drop mana to zero; failed upkeep drains the remainder. */
-  deplete(): void
+  depleteMana(): void
 }
 
 /** The axis a stretch acts along: a block-local horizontal axis or vertical. */
@@ -174,7 +174,7 @@ export class Manipulation {
     // disabled by a pause or the menu) announces a cleanup, not a click, so it
     // does not bank a phantom selection for the resume step.
     this.unsubscribeMouseUp = eventBus.on('input:mouseUp', ({ button }) => {
-      if (button !== MouseButton.Left) return
+      if (button !== MouseButton.left) return
       if (!input.enabled) return
 
       this.pendingClick = true
@@ -313,7 +313,7 @@ export class Manipulation {
       this.mana !== undefined &&
       !this.mana.spend(deltaTime * this.tuning.manaSelectionPerSecond)
     ) {
-      this.mana.deplete()
+      this.mana.depleteMana()
       this.releaseSelected()
       return
     }
@@ -383,17 +383,16 @@ export class Manipulation {
       return
     }
 
-    const frameDistance = BLOCK_MOVE_SPEED * deltaTime
-    let frameCost = 0
+    const stepDistance = BLOCK_MOVE_SPEED * deltaTime
+    let stepCost = 0
     if (this.mana !== undefined) {
-      frameCost =
-        deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
-      if (!this.mana.canAfford(frameCost)) {
+      stepCost = deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
+      if (!this.mana.canAfford(stepCost)) {
         return // the pool cannot pay for even one step of carrying
       }
     }
 
-    const delta = this.scratchMoveDelta.copy(direction).normalize().multiplyScalar(frameDistance)
+    const delta = this.scratchMoveDelta.copy(direction).normalize().multiplyScalar(stepDistance)
     const distance = delta.length()
     const subSteps = Math.ceil(distance / STRETCH_SUB_STEP)
     delta.multiplyScalar(1 / subSteps)
@@ -420,12 +419,12 @@ export class Manipulation {
 
     if (this.mana !== undefined && appliedSteps > 0) {
       // Charge by the distance actually covered: fully blocked costs nothing.
-      this.mana.spend(frameCost * Math.min(appliedSteps / subSteps, 1))
+      this.mana.spend(stepCost * Math.min(appliedSteps / subSteps, 1))
     }
     // Audio feedback: one per held step, mirroring the rotation.
     this.movedPayload.position = block.position
     this.movedPayload.volume = blockVolume(block.halfExtents)
-    this.movedPayload.applied = (frameDistance / subSteps) * appliedSteps
+    this.movedPayload.applied = (stepDistance / subSteps) * appliedSteps
     this.movedPayload.blocked = appliedSteps === 0
     eventBus.emit('manipulation:moved', this.movedPayload)
   }
@@ -602,21 +601,21 @@ export class Manipulation {
       return
     }
 
-    const frameAngle = ROTATION_SPEED * deltaTime
-    let frameCost = 0
+    const stepAngle = ROTATION_SPEED * deltaTime
+    let stepCost = 0
     if (this.mana !== undefined) {
-      frameCost =
+      stepCost =
         deltaTime * blockVolume(block.halfExtents) * this.tuning.manaRotationPerSecondPerVolume
-      if (!this.mana.canAfford(frameCost)) {
+      if (!this.mana.canAfford(stepCost)) {
         return // the pool cannot pay for even one step of turning
       }
     }
 
-    const applied = this.rotateBy(turn * frameAngle)
+    const applied = this.rotateBy(turn * stepAngle)
     if (this.mana !== undefined && applied > 0) {
       // Charge by the time actually spent turning: a sweep stopped by an
       // obstruction pays only for the arc it made.
-      this.mana.spend(frameCost * Math.min(applied / frameAngle, 1))
+      this.mana.spend(stepCost * Math.min(applied / stepAngle, 1))
     }
     // Audio feedback: one per held step; the blocked edge drives the
     // "pressed against something" click on the director's side.

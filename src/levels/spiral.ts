@@ -19,7 +19,7 @@ import type { LevelData } from '../world/LevelData'
 //   every lamp whose userData states none and the per-level tuning.
 
 /** 螺旋: designed in the three.js editor and tuned by hand; accepted in the browser 2026-12-20. */
-export const SPIRAL_LEVEL: LevelData = {
+export const SPIRAL: LevelData = {
   id: 'spiral',
   name: '螺旋',
   spawn: { position: [-9.868, 1.15, 8.681] },
@@ -35,55 +35,52 @@ export const SPIRAL_LEVEL: LevelData = {
   },
   bounds: { minX: -13, maxX: 16, minZ: -14, maxZ: 18, minY: -1.1, maxY: 26, includeFloor: true },
   blocks: [
-    // Ground slab: the scene has no floor.
-    { center: [1.5, -0.5, 2], size: [29, 1, 32], color: 0x86a55e },
+    // Ground slab: the scene has no floor. Fixed, so the whole tower has a
+    // base that cannot settle out from under it.
+    { center: [1.5, -0.5, 2], size: [29, 1, 32], fixed: true, color: 0x86a55e },
     // Scene blocks, in outliner order.
-    { center: [0, 0.5, 14], size: [2, 1, 2], movable: true, color: 0xc2a45a },
-    { center: [5.714, 1.5, 11.117], size: [3, 3, 2], yaw: -0.5686, movable: true, color: 0xc2a45a },
-    { center: [10.427, 2.5, 6.1], size: [3, 5, 3], yaw: 0.7854, movable: true, color: 0xc2a45a },
-    { center: [12, 3, 0], size: [2, 6, 2], movable: true, color: 0xc2a45a },
-    { center: [0, 6, -10], size: [2, 12, 2], movable: true, color: 0xc2a45a },
-    { center: [-8, 8.5, 0], size: [2, 17, 2], movable: true, color: 0xc2a45a },
-    { center: [8.663, 4.5, -5.945], size: [3, 9, 3], yaw: 1.232, movable: true, color: 0xc2a45a },
-    { center: [3.989, 5, -9.366], size: [1, 10, 3], yaw: 2.5022, movable: true, color: 0xc2a45a },
-    { center: [-4.602, 7, -7.393], size: [1, 14, 2], yaw: -0.8935, movable: true, color: 0xc2a45a },
+    { center: [0, 0.5, 14], size: [2, 1, 2], color: 0xc2a45a },
+    { center: [5.714, 1.5, 11.117], size: [3, 3, 2], yaw: -0.5686, color: 0xc2a45a },
+    { center: [10.427, 2.5, 6.1], size: [3, 5, 3], yaw: 0.7854, color: 0xc2a45a },
+    { center: [12, 3, 0], size: [2, 6, 2], color: 0xc2a45a },
+    { center: [0, 6, -10], size: [2, 12, 2], color: 0xc2a45a },
+    { center: [-8, 8.5, 0], size: [2, 17, 2], color: 0xc2a45a },
+    { center: [8.663, 4.5, -5.945], size: [3, 9, 3], yaw: 1.232, color: 0xc2a45a },
+    { center: [3.989, 5, -9.366], size: [1, 10, 3], yaw: 2.5022, color: 0xc2a45a },
+    { center: [-4.602, 7, -7.393], size: [1, 14, 2], yaw: -0.8935, color: 0xc2a45a },
     {
       center: [-7.052, 7.5, -4.118],
       size: [1, 15, 1],
       yaw: 0.3541,
-      movable: true,
       color: 0xc2a45a,
     },
-    { center: [-4.22, 9, 3.388], size: [2, 18, 3], yaw: 1.0414, movable: true, color: 0xc2a45a },
-    { center: [-0.008, 3, 13.365], size: [1, 4, 0.5], movable: true, color: 0xc2a45a },
-    { center: [4.75, 5, 10.568], size: [1, 4, 0.5], yaw: 1.0299, movable: true, color: 0xc2a45a },
-    { center: [9.655, 7, 5.344], size: [1, 4, 0.5], yaw: 0.8249, movable: true, color: 0xc2a45a },
-    { center: [11.335, 8, 0.014], size: [1, 4, 0.5], yaw: 1.5708, movable: true, color: 0xc2a45a },
-    { center: [7.764, 11, -5.1], size: [1, 4, 0.5], yaw: 2.2295, movable: true, color: 0xc2a45a },
-    { center: [3.284, 12, -8.456], size: [1, 4, 0.5], yaw: 2.4469, movable: true, color: 0xc2a45a },
+    { center: [-4.22, 9, 3.388], size: [2, 18, 3], yaw: 1.0414, color: 0xc2a45a },
+    { center: [-0.008, 3, 13.365], size: [1, 4, 0.5], color: 0xc2a45a },
+    { center: [4.75, 5, 10.568], size: [1, 4, 0.5], yaw: 1.0299, color: 0xc2a45a },
+    { center: [9.655, 7, 5.344], size: [1, 4, 0.5], yaw: 0.8249, color: 0xc2a45a },
+    { center: [11.335, 8, 0.014], size: [1, 4, 0.5], yaw: 1.5708, color: 0xc2a45a },
+    { center: [7.764, 11, -5.1], size: [1, 4, 0.5], yaw: 2.2295, color: 0xc2a45a },
+    { center: [3.284, 12, -8.456], size: [1, 4, 0.5], yaw: 2.4469, color: 0xc2a45a },
     {
       center: [-0.039, 14, -9.469],
       size: [1, 4, 0.5],
       yaw: 3.1416,
-      movable: true,
       color: 0xc2a45a,
     },
     {
       center: [-4.451, 16, -7.243],
       size: [1, 4, 0.5],
       yaw: -2.4766,
-      movable: true,
       color: 0xc2a45a,
     },
     {
       center: [-6.715, 17, -3.987],
       size: [1, 4, 0.5],
       yaw: -1.9579,
-      movable: true,
       color: 0xc2a45a,
     },
-    { center: [-7.39, 19, 0.019], size: [1, 4, 0.5], yaw: 1.5708, movable: true, color: 0xc2a45a },
-    { center: [-3.881, 20, 3.079], size: [1, 4, 0.5], yaw: 2.4005, movable: true, color: 0xc2a45a },
+    { center: [-7.39, 19, 0.019], size: [1, 4, 0.5], yaw: 1.5708, color: 0xc2a45a },
+    { center: [-3.881, 20, 3.079], size: [1, 4, 0.5], yaw: 2.4005, color: 0xc2a45a },
   ],
   searchlights: [
     {

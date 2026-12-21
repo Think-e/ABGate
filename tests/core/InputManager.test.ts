@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { eventBus, type GameEvents } from '../../src/core/EventSystem'
+import { eventBus, type GameEvents } from '../../src/core/EventBus'
 import { InputManager, isActionKey, MouseButton } from '../../src/core/InputManager'
 import { key, mouse } from '../helpers/inputEvents'
 
@@ -99,13 +99,13 @@ describe('InputManager', () => {
     mouse('mousemove', { clientX: 110, clientY: 90 })
     expect(mouseMove).toHaveBeenLastCalledWith({ deltaX: 10, deltaY: -10 })
 
-    mouse('mousedown', { button: MouseButton.Right })
-    mouse('mousedown', { button: MouseButton.Right })
-    expect(manager.isButtonDown(MouseButton.Right)).toBe(true)
-    expect(mouseDown).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Right })
+    mouse('mousedown', { button: MouseButton.right })
+    mouse('mousedown', { button: MouseButton.right })
+    expect(manager.isButtonDown(MouseButton.right)).toBe(true)
+    expect(mouseDown).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.right })
 
-    mouse('mouseup', { button: MouseButton.Right })
-    expect(manager.isButtonDown(MouseButton.Right)).toBe(false)
+    mouse('mouseup', { button: MouseButton.right })
+    expect(manager.isButtonDown(MouseButton.right)).toBe(false)
   })
 
   it('exposes the latest pointer position once a move was seen', () => {
@@ -135,14 +135,14 @@ describe('InputManager', () => {
     on('input:keyUp', keyUp)
     on('input:mouseUp', mouseUp)
     key('keydown', 'KeyW')
-    mouse('mousedown', { button: MouseButton.Left })
+    mouse('mousedown', { button: MouseButton.left })
 
     window.dispatchEvent(new Event('blur'))
 
     expect(manager.isPressed('KeyW')).toBe(false)
-    expect(manager.isButtonDown(MouseButton.Left)).toBe(false)
+    expect(manager.isButtonDown(MouseButton.left)).toBe(false)
     expect(keyUp).toHaveBeenCalledExactlyOnceWith({ code: 'KeyW' })
-    expect(mouseUp).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Left })
+    expect(mouseUp).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.left })
   })
 
   it('blocks the context menu on the canvas', () => {
@@ -167,13 +167,13 @@ describe('InputManager', () => {
     document.body.appendChild(canvas)
 
     // A real UI click bubbles from the element with the element as target.
-    button.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.Left, bubbles: true }))
+    button.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.left, bubbles: true }))
     button.remove()
     // A canvas click reaches the game.
-    canvas.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.Left, bubbles: true }))
+    canvas.dispatchEvent(new MouseEvent('mousedown', { button: MouseButton.left, bubbles: true }))
 
-    expect(mouseDown).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Left })
-    expect(manager.isButtonDown(MouseButton.Left)).toBe(true)
+    expect(mouseDown).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.left })
+    expect(manager.isButtonDown(MouseButton.left)).toBe(true)
   })
 
   describe('disabled input', () => {
@@ -212,14 +212,14 @@ describe('InputManager', () => {
       on('input:keyUp', keyUp)
       on('input:mouseUp', mouseUp)
       key('keydown', 'KeyW')
-      mouse('mousedown', { button: MouseButton.Left })
+      mouse('mousedown', { button: MouseButton.left })
 
       manager.setEnabled(false)
 
       expect(manager.isPressed('KeyW')).toBe(false)
-      expect(manager.isButtonDown(MouseButton.Left)).toBe(false)
+      expect(manager.isButtonDown(MouseButton.left)).toBe(false)
       expect(keyUp).toHaveBeenCalledExactlyOnceWith({ code: 'KeyW' })
-      expect(mouseUp).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.Left })
+      expect(mouseUp).toHaveBeenCalledExactlyOnceWith({ button: MouseButton.left })
     })
 
     it('ignores mouse, movement, and wheel events entirely', () => {
@@ -232,7 +232,7 @@ describe('InputManager', () => {
       manager.setEnabled(false)
 
       mouse('mousemove', { clientX: 10, clientY: 10 })
-      mouse('mousedown', { button: MouseButton.Left })
+      mouse('mousedown', { button: MouseButton.left })
       window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }))
 
       expect(mouseDown).not.toHaveBeenCalled()

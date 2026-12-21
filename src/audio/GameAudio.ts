@@ -3,11 +3,11 @@ import * as THREE from 'three'
 import { audioBuses, audioConfig } from '../config/audio'
 import type { AudioSink } from '../core/AudioSink'
 import type { Engine } from '../core/Engine'
-import type { GameFlowState, ManipulationStepFeedback } from '../core/EventSystem'
-import { eventBus } from '../core/EventSystem'
+import type { GameFlowState, ManipulationStepFeedback } from '../core/EventBus'
+import { eventBus } from '../core/EventBus'
 import type { Player } from '../entities/Player'
 import { blockVolume } from '../systems/Blocks'
-import type { BlockLanding } from '../systems/Physics'
+import type { BlockLanding } from '../systems/PhysicsWorld'
 import { Footsteps } from './Footsteps'
 
 /**
@@ -159,7 +159,7 @@ export class GameAudio {
         this.sink.play('jump')
       }),
 
-      eventBus.on('player:spawn', ({ position }) => {
+      eventBus.on('player:spawned', ({ position }) => {
         this.footsteps.reset(position)
       }),
     )
@@ -197,7 +197,7 @@ export class GameAudio {
     const steps = this.footsteps.update(
       deltaTime,
       this.player.position,
-      this.player.grounded,
+      this.player.isGrounded,
       this.engine.isSimulationPaused,
     )
     for (let i = 0; i < steps; i++) {

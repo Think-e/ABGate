@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ThirdPersonCamera } from '../../../src/entities/camera/ThirdPersonCamera'
 import type { Player } from '../../../src/entities/Player'
-import { PhysicsWorld } from '../../../src/systems/Physics'
+import { PhysicsWorld } from '../../../src/systems/PhysicsWorld'
 
 // Height above the target the camera looks at, and the player's default view
 // pitch, whose orbit is 3 up over 6 back.
@@ -39,7 +39,7 @@ function expectCameraAt(x: number, y: number, z: number): void {
 
 describe('ThirdPersonCamera', () => {
   it('sits behind and above the target, looking just above it', () => {
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, TARGET_HEIGHT + 3, 6)
     const direction = camera.getWorldDirection(new THREE.Vector3())
@@ -50,16 +50,16 @@ describe('ThirdPersonCamera', () => {
 
   it("orbits with the target's yaw and pitch, and follows its position", () => {
     target.facingYaw = Math.PI / 2 // facing -X
-    rig.apply()
+    rig.update()
     expectCameraAt(6, TARGET_HEIGHT + 3, 0)
 
     target.position.set(10, 0, -3)
     target.facingYaw = Math.PI // facing +Z
-    rig.apply()
+    rig.update()
     expectCameraAt(10, 3, -9)
 
     target.viewPitch = Math.PI / 2 // straight down
-    rig.apply()
+    rig.update()
     expectCameraAt(10, Math.hypot(3, 6), -3)
   })
 
@@ -72,7 +72,7 @@ describe('ThirdPersonCamera', () => {
     })
     target.viewPitch = Math.PI / 2
 
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, LOOK_AT_HEIGHT + 0.9 * 1.85, 0)
   })
@@ -86,7 +86,7 @@ describe('ThirdPersonCamera', () => {
     })
     target.viewPitch = Math.PI / 2
 
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, LOOK_AT_HEIGHT + 0.5, 0)
   })
@@ -102,7 +102,7 @@ describe('ThirdPersonCamera', () => {
     })
     target.viewPitch = Math.PI / 2
 
-    rig.apply()
+    rig.update()
 
     // Straight-down orbit puts the eye directly overhead, at the full distance.
     expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
@@ -118,7 +118,7 @@ describe('ThirdPersonCamera', () => {
     })
     target.viewPitch = Math.PI / 2
 
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, LOOK_AT_HEIGHT + 0.9 * 6, 0)
   })
@@ -134,7 +134,7 @@ describe('ThirdPersonCamera', () => {
     })
     target.viewPitch = Math.PI / 2
 
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
   })

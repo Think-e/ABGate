@@ -6,7 +6,7 @@
  *
  *   node tools/scene_to_level.mjs assets/levels/<id>.json [--fixed] [--no-ground]
  *
- * It writes src/levels/<id>.ts, exporting <ID>_LEVEL, and prints every value it
+ * It writes src/levels/<id>.ts, exporting the id uppercased (level1 -> LEVEL1), and prints every value it
  * assumed. The module is complete: register it in src/levels/index.ts. Hand
  * edits to it are lost on the next run, so tune the scene, the flags, or the
  * meta file below.
@@ -67,16 +67,16 @@ import * as prettier from 'prettier'
 import * as THREE from 'three'
 
 import { rotationExpandedHalfExtents } from '../src/core/math.ts'
-import { LEVEL1_LEVEL } from '../src/levels/level1.ts'
+import { LEVEL1 } from '../src/levels/level1.ts'
 
 // The character's cylinder center stands this far above its feet
 // (playerConfig.spawnPosition[1]: 1.1 m half height + 0.05 m contact skin).
 const SPAWN_RISE = 1.15
 
 // Level 1 states everything a scene may leave unsaid.
-const TEMPLATE_LAMP = LEVEL1_LEVEL.searchlights[0]
+const TEMPLATE_LAMP = LEVEL1.searchlights[0]
 // Air walls rise this far above the highest block top, as level 1's do.
-const CEILING_HEADROOM = LEVEL1_LEVEL.bounds.maxY - highestTop(LEVEL1_LEVEL.blocks)
+const CEILING_HEADROOM = LEVEL1.bounds.maxY - highestTop(LEVEL1.blocks)
 
 // The generated ground slab: top face at y = 0, walkable margin around the
 // outermost block and the spawn.
@@ -274,7 +274,7 @@ function render(level) {
   const blockText = (block) =>
     `{ center: ${vec(block.center)}, size: ${vec(block.size)}${
       block.yaw ? `, yaw: ${block.yaw}` : ''
-    }${block.movable ? ', movable: true' : ''}${
+    }${!block.movable ? ', fixed: true' : ''}${
       block.invisible ? ', invisible: true' : ''
     }, color: ${hex(block.color)} }`
   const { environment, bounds } = level
@@ -402,7 +402,7 @@ const objects = flatten(sceneRoot)
 const notes = []
 const blocks = []
 const searchlights = []
-const environment = { ...LEVEL1_LEVEL.environment }
+const environment = { ...LEVEL1.environment }
 let environmentStated = 0
 let spawn = null
 let goal = null
@@ -541,13 +541,13 @@ const level = {
   id,
   name: meta.name ?? values.name ?? id,
   description: meta.description,
-  variable: `${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_LEVEL`,
+  variable: `${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`,
   sceneRel,
   command,
   notes,
   spawn,
   goal,
-  fallDeathY: LEVEL1_LEVEL.fallDeathY,
+  fallDeathY: LEVEL1.fallDeathY,
   environment,
   bounds,
   ground,

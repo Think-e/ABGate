@@ -2,8 +2,8 @@ import type * as THREE from 'three'
 
 import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
-import type { GameFlowState } from '../core/EventSystem'
-import { eventBus } from '../core/EventSystem'
+import type { GameFlowState } from '../core/EventBus'
+import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
 import type { PlayerVitals } from '../entities/PlayerVitals'
 import type { LevelData } from '../world/LevelData'
@@ -40,7 +40,7 @@ export interface GamePlayerView {
  * and both pools — and resets the per-run statistics, announced as
  * `game:runStarted`. Death restarts the level the same way but keeps the
  * statistics (`elapsedSeconds`, `deaths`), so they read as totals across
- * attempts; a respawn is not a new run and only announces `player:spawn`.
+ * attempts; a respawn is not a new run and only announces `player:spawned`.
  * Reaching the goal zone clears the level; the overlay UI decides what happens
  * next through `restart()`, `openMenu()`, or starting another level.
  *

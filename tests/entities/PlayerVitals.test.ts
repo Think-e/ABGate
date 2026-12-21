@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
 import type { VitalsConfig } from '../../src/config/vitals'
-import type { DamageSource } from '../../src/core/EventSystem'
-import { eventBus } from '../../src/core/EventSystem'
+import type { DamageSource } from '../../src/core/EventBus'
+import { eventBus } from '../../src/core/EventBus'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 
-// Slightly above the fixed step, so a single tick registers as elapsed time.
+// Slightly above the fixed step, so a single step registers as elapsed time.
 const STEP = 1 / 60 + 1e-9
 
 /**
@@ -86,7 +86,7 @@ describe('PlayerVitals', () => {
 
     // Regeneration runs on the new delay and rate.
     vitals.spend(10)
-    vitals.tick(1) // exactly the new delay: one second of regen at 5/s
+    vitals.fixedUpdate(1) // exactly the new delay: one second of regen at 5/s
     expect(vitals.mana).toBe(55)
   })
 
@@ -164,10 +164,10 @@ describe('PlayerVitals', () => {
       expect(vitals.mana).toBe(0)
     })
 
-    it('deplete drops mana to zero', () => {
+    it('depleteMana drops mana to zero', () => {
       const vitals = vitalsWith({ maxMana: 10 })
       vitals.spend(3)
-      vitals.deplete()
+      vitals.depleteMana()
       expect(vitals.mana).toBe(0)
     })
 
@@ -175,9 +175,9 @@ describe('PlayerVitals', () => {
       const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(10)
 
-      vitals.tick(STEP)
+      vitals.fixedUpdate(STEP)
       expect(vitals.mana).toBe(0)
-      vitals.tick(0.3)
+      vitals.fixedUpdate(0.3)
       expect(vitals.mana).toBe(0)
     })
 
@@ -185,13 +185,13 @@ describe('PlayerVitals', () => {
       const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(10)
 
-      vitals.tick(0.3)
+      vitals.fixedUpdate(0.3)
       expect(vitals.mana).toBe(0) // still inside the delay
-      vitals.tick(0.1) // the delay is reached during this tick
+      vitals.fixedUpdate(0.1) // the delay is reached during this step
       expect(vitals.mana).toBeCloseTo(1.2, 6) // and regeneration starts right away
-      vitals.tick(0.5)
+      vitals.fixedUpdate(0.5)
       expect(vitals.mana).toBeCloseTo(7.2, 6)
-      vitals.tick(1)
+      vitals.fixedUpdate(1)
       expect(vitals.mana).toBe(10) // clamped at the cap
     })
 
@@ -199,18 +199,18 @@ describe('PlayerVitals', () => {
       const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(6) // mana 4; the remaining upkeep spends stand in for a held block
 
-      vitals.tick(0.3)
+      vitals.fixedUpdate(0.3)
       vitals.spend(0.05)
-      vitals.tick(0.3)
+      vitals.fixedUpdate(0.3)
       expect(vitals.mana).toBeCloseTo(3.95, 6) // 0.6 s passed, but only 0.3 s since the last spend
 
-      vitals.tick(0.1)
+      vitals.fixedUpdate(0.1)
       expect(vitals.mana).toBeCloseTo(5.15, 6)
     })
 
-    it('does not tick while the pool is full', () => {
+    it('does not accumulate time while the pool is full', () => {
       const vitals = vitalsWith({ maxMana: 10 })
-      vitals.tick(10)
+      vitals.fixedUpdate(10)
       expect(vitals.mana).toBe(10)
     })
   })
@@ -219,14 +219,14 @@ describe('PlayerVitals', () => {
     const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
     vitals.damage(40, 'fall')
     vitals.spend(8)
-    vitals.tick(0.3)
+    vitals.fixedUpdate(0.3)
     vitals.reset()
 
     expect(vitals.health).toBe(100)
     expect(vitals.mana).toBe(10)
-    // The delay restarts from scratch: 0.3 s of ticking does not regenerate.
+    // The delay restarts from scratch: 0.3 s of steps does not regenerate.
     vitals.spend(10)
-    vitals.tick(0.3)
+    vitals.fixedUpdate(0.3)
     expect(vitals.mana).toBe(0)
   })
 })

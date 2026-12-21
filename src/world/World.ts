@@ -3,11 +3,11 @@ import * as THREE from 'three'
 import { worldConfig } from '../config/world'
 import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
-import { eventBus } from '../core/EventSystem'
+import { eventBus } from '../core/EventBus'
 import { computeAabb } from '../systems/Blocks'
-import type { PhysicsWorld } from '../systems/Physics'
+import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { BlockRenderer } from './BlockRenderer'
-import type { GoalSpec, LevelBlockSpec, LevelData, SpawnSpec } from './LevelData'
+import type { LevelBlockSpec, LevelData, LevelGoalSpec, LevelSpawnSpec } from './LevelData'
 import { buildBoundaryWalls, toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 import { Searchlights } from './Searchlights'
@@ -259,7 +259,7 @@ export class World {
       center: toVector3(spec.center),
       size: toVector3(spec.size),
       yaw: spec.yaw,
-      fixed: !spec.movable,
+      fixed: spec.fixed ?? false,
       invisible: spec.invisible,
     })
 
@@ -269,7 +269,7 @@ export class World {
   }
 
   /** Draw a flat glowing ring on the ground beneath the level's spawn point. */
-  private addStartMarker(spawn: SpawnSpec): void {
+  private addStartMarker(spawn: LevelSpawnSpec): void {
     const geometry = new THREE.RingGeometry(0.65, 0.9, 32)
     const material = new THREE.MeshBasicMaterial({
       color: START_MARKER_COLOR,
@@ -285,7 +285,7 @@ export class World {
   }
 
   /** Draw a glowing base pad and translucent beacon column for the goal zone. */
-  private addGoalBeacon(goal: GoalSpec): void {
+  private addGoalBeacon(goal: LevelGoalSpec): void {
     const [sx, sy, sz] = goal.size
     const [cx, cy, cz] = goal.center
 

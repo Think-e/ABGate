@@ -2,11 +2,11 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { eventBus } from '../../src/core/EventSystem'
+import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
 import type { CharacterBody, CharacterFrameState } from '../../src/entities/character/CharacterBody'
 import { Player } from '../../src/entities/Player'
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mouse, press, release } from '../helpers/inputEvents'
 
@@ -36,7 +36,7 @@ function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }
   }
   player = new Player(host.asEngine(), physics)
   unsubscribePlayerStep = host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
-  host.onUpdate((deltaTime) => player.syncRender(deltaTime))
+  host.onUpdate((deltaTime) => player.update(deltaTime))
   player.spawn()
   host.step(0.5)
 }
@@ -62,10 +62,10 @@ function peakHeight(seconds: number): number {
 function walkOffLedge(): void {
   press('KeyW')
   let steps = 0
-  while (player.grounded && steps++ < 300) {
+  while (player.isGrounded && steps++ < 300) {
     host.step(STEP)
   }
-  expect(player.grounded).toBe(false)
+  expect(player.isGrounded).toBe(false)
 }
 
 function expectPosition(x: number, y: number, z: number): void {
@@ -88,13 +88,13 @@ afterEach(() => {
 
 describe('Player', () => {
   it('spawns at rest on the ground', () => {
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expectPosition(0, REST_HEIGHT, 0)
   })
 
   it('spawn() returns to the spawn point and announces it', () => {
     const announced: THREE.Vector3[] = []
-    const unsubscribe = eventBus.on('player:spawn', ({ position }) =>
+    const unsubscribe = eventBus.on('player:spawned', ({ position }) =>
       announced.push(position.clone()),
     )
     jump()
@@ -106,15 +106,15 @@ describe('Player', () => {
     unsubscribe()
     expect(announced).toEqual([new THREE.Vector3(0, REST_HEIGHT, 0)])
     host.step(STEP)
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expectPosition(0, REST_HEIGHT, 0)
   })
 
   it('spawn(position, yaw) places the player at a custom pose and resets facing', () => {
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: 120, clientY: 80 })
     host.step(1)
-    mouse('mouseup', { button: MouseButton.Right, clientX: 120 })
+    mouse('mouseup', { button: MouseButton.right, clientX: 120 })
 
     const target = new THREE.Vector3(4, REST_HEIGHT, -6)
     player.spawn(target, Math.PI / 2)
@@ -127,13 +127,13 @@ describe('Player', () => {
   })
 
   it('spawn() resets the view even without a yaw', () => {
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: 120, clientY: 3000 })
     host.step(1)
     expect(Math.abs(player.facingYaw)).toBeGreaterThan(0.3)
     expect(player.viewPitch).toBeGreaterThan(Math.PI / 4)
 
-    mouse('mouseup', { button: MouseButton.Right, clientX: 120 })
+    mouse('mouseup', { button: MouseButton.right, clientX: 120 })
     player.spawn()
 
     expect(player.facingYaw).toBeCloseTo(0, 5)
@@ -149,7 +149,7 @@ describe('Player', () => {
 
     expect(startZ - player.position.z).toBeCloseTo(2.5, 3)
     expectPosition(0, REST_HEIGHT, startZ - 2.5)
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
   })
 
   it('moves diagonally at the same speed', () => {
@@ -167,7 +167,7 @@ describe('Player', () => {
 
   it('walks in the direction it faces', () => {
     // A quarter turn to the right makes the player face +X.
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: Math.PI / 2 / MOUSE_SENSITIVITY }) // right-drag
     host.step(2)
     expect(player.facingYaw).toBeCloseTo(-Math.PI / 2, 3)
@@ -182,24 +182,24 @@ describe('Player', () => {
   })
 
   it('turns the view only while the right mouse button is held', () => {
-    mouse('mousedown', { button: MouseButton.Left, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.left, clientX: 0 })
     mouse('mousemove', { clientX: 100 }) // left-drag
     host.step(2)
     expect(player.facingYaw).toBeCloseTo(0, 3)
 
-    mouse('mouseup', { button: MouseButton.Left, clientX: 100 })
+    mouse('mouseup', { button: MouseButton.left, clientX: 100 })
     mouse('mousemove', { clientX: 200 }) // no button
     host.step(2)
     expect(player.facingYaw).toBeCloseTo(0, 3)
 
-    mouse('mousedown', { button: MouseButton.Right, clientX: 200 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 200 })
     mouse('mousemove', { clientX: 300 }) // right-drag by 100 px
     host.step(2)
     expect(player.facingYaw).toBeCloseTo(-100 * MOUSE_SENSITIVITY, 3)
   })
 
   it('clamps the view pitch', () => {
-    mouse('mousedown', { button: MouseButton.Right })
+    mouse('mousedown', { button: MouseButton.right })
     mouse('mousemove', { clientY: -1000 })
     host.step(2)
     expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-30), 3)
@@ -211,7 +211,7 @@ describe('Player', () => {
 
   it('wraps the view yaw into [-180°, 180°) while turning continuously', () => {
     // 1000 px of left-drag adds 5 rad of yaw — past the ±180° wrap point.
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: -1000 })
     host.step(2)
 
@@ -221,7 +221,7 @@ describe('Player', () => {
   })
 
   it('turns along the short arc once the yaw target is over half a lap ahead', () => {
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: -1000 }) // target yaw 5 rad, settles at ≈ -1.283
     host.step(2)
     mouse('mousemove', { clientX: -1100 }) // target yaw 5.5 rad, still stored unwrapped
@@ -234,11 +234,11 @@ describe('Player', () => {
 
   it('jumps off the ground and lands back on it', () => {
     jump()
-    expect(player.grounded).toBe(false)
+    expect(player.isGrounded).toBe(false)
 
     expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
 
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expectPosition(0, REST_HEIGHT, 0)
   })
 
@@ -250,7 +250,7 @@ describe('Player', () => {
     jump()
 
     expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
   })
 
   it('jumps on landing when the press came just before it', () => {
@@ -260,7 +260,7 @@ describe('Player', () => {
 
     host.step(6 * STEP) // lands, and the buffered jump fires
 
-    expect(player.grounded).toBe(false)
+    expect(player.isGrounded).toBe(false)
     expect(peakHeight(1)).toBeCloseTo(JUMP_APEX, 1)
   })
 
@@ -272,7 +272,7 @@ describe('Player', () => {
 
     host.step(0.5) // lands long after the press expired
 
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expectPosition(0, REST_HEIGHT, 0)
   })
 
@@ -366,7 +366,7 @@ describe('Player', () => {
       jump()
       host.step(0.1)
 
-      expect(player.grounded).toBe(false)
+      expect(player.isGrounded).toBe(false)
       expect(player.position.y).toBeGreaterThan(REST_HEIGHT)
     })
 
@@ -378,7 +378,7 @@ describe('Player', () => {
       jump()
       host.step(0.1)
 
-      expect(player.grounded).toBe(false)
+      expect(player.isGrounded).toBe(false)
       expect(player.position.y).toBeLessThan(before)
     })
   })
@@ -413,10 +413,10 @@ describe('Player', () => {
     /** Keep stepping until the next grounded step reports back. */
     function waitForLanding(): void {
       let steps = 0
-      while (!player.grounded && steps++ < 300) {
+      while (!player.isGrounded && steps++ < 300) {
         host.step(STEP)
       }
-      expect(player.grounded).toBe(true)
+      expect(player.isGrounded).toBe(true)
     }
 
     it('reports the jump arc height on a plain jump', () => {
@@ -519,7 +519,7 @@ describe('Player', () => {
 
     it('tilts the full first-person range, wider than the third-person one', () => {
       press('F5')
-      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousedown', { button: MouseButton.right })
       mouse('mousemove', { clientY: -1000 }) // past the third-person limit
       host.step(2)
       expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-85), 3)
@@ -531,7 +531,7 @@ describe('Player', () => {
 
     it('clamps the pitch back into the third-person range when leaving first person', () => {
       press('F5')
-      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousedown', { button: MouseButton.right })
       mouse('mousemove', { clientY: -1000 })
       host.step(2)
       expect(player.viewPitch).toBeCloseTo(THREE.MathUtils.degToRad(-85), 3)
@@ -543,10 +543,10 @@ describe('Player', () => {
 
     it('spawns with a level view in first person and keeps the mode', () => {
       press('F5')
-      mouse('mousedown', { button: MouseButton.Right })
+      mouse('mousedown', { button: MouseButton.right })
       mouse('mousemove', { clientY: -1000 })
       host.step(2)
-      mouse('mouseup', { button: MouseButton.Right, clientY: -1000 })
+      mouse('mouseup', { button: MouseButton.right, clientY: -1000 })
 
       player.spawn()
 
@@ -738,7 +738,7 @@ describe('Player', () => {
       body.updates.length = 0
       host.render(1, 1 / 60)
 
-      expect(player.grounded).toBe(true)
+      expect(player.isGrounded).toBe(true)
       const frame = body.updates.at(-1)!
       expect(frame.grounded).toBe(true)
       expect(frame.landingFallDistance).toBeGreaterThan(1.0)

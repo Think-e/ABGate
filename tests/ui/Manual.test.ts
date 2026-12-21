@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { eventBus } from '../../src/core/EventSystem'
+import { eventBus } from '../../src/core/EventBus'
 import { ACTIONS } from '../../src/core/InputManager'
 import type { ManualController } from '../../src/ui/Manual'
 import { Manual } from '../../src/ui/Manual'

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 import { uiConfig } from '../config/ui'
-import { eventBus } from '../core/EventSystem'
+import { eventBus } from '../core/EventBus'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 

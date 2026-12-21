@@ -2,15 +2,15 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
-import type { DamageSource } from '../../src/core/EventSystem'
-import { PhysicsWorld } from '../../src/systems/Physics'
-import type { SearchlightSpec } from '../../src/world/LevelData'
+import type { DamageSource } from '../../src/core/EventBus'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
+import type { LevelSearchlightSpec } from '../../src/world/LevelData'
 import { Searchlights } from '../../src/world/Searchlights'
 
 const FIXED_DT = 1 / 60
 
 // Lamp at the origin looking straight down -Z: a flat fan across the xz plane.
-const FLAT_BEAM: SearchlightSpec = {
+const FLAT_BEAM: LevelSearchlightSpec = {
   position: [0, 0, 0],
   halfAngle: 0.5,
   range: 10,
@@ -31,7 +31,7 @@ function recordingSink() {
 }
 
 /** A searchlight over an empty physics world, with its damage recorder. */
-function buildSystem(specs: readonly SearchlightSpec[] = [FLAT_BEAM]) {
+function buildSystem(specs: readonly LevelSearchlightSpec[] = [FLAT_BEAM]) {
   const physics = new PhysicsWorld()
   const sink = recordingSink()
   const searchlights = new Searchlights(physics, sink)
@@ -53,15 +53,15 @@ describe('Searchlights', () => {
     expect(searchlights.isSampleLit(light, new THREE.Vector3(0, 6, -5))).toBe(false)
   })
 
-  it('sweeps yaw by angular speed per tick and keeps the previous facing for blending', () => {
+  it('sweeps yaw by angular speed per step and keeps the previous facing for blending', () => {
     const { searchlights } = buildSystem([{ ...FLAT_BEAM, angularSpeed: 1 }])
     const light = searchlights.lights[0]
 
-    searchlights.tick(FIXED_DT, new THREE.Vector3(0, 0, -5))
+    searchlights.fixedUpdate(FIXED_DT, new THREE.Vector3(0, 0, -5))
     expect(light.previousYaw).toBe(0)
     expect(light.yaw).toBeCloseTo(FIXED_DT)
 
-    searchlights.tick(FIXED_DT, new THREE.Vector3(0, 0, -5))
+    searchlights.fixedUpdate(FIXED_DT, new THREE.Vector3(0, 0, -5))
     expect(light.previousYaw).toBeCloseTo(FIXED_DT)
     expect(light.yaw).toBeCloseTo(FIXED_DT * 2)
   })
@@ -88,7 +88,7 @@ describe('Searchlights', () => {
 
     expect(searchlights.isBodyLit(player)).toBe(false)
 
-    // Sliding the wall out of the beam re-lights the body on the same tick.
+    // Sliding the wall out of the beam re-lights the body on the same step.
     physics.setPose(wall, new THREE.Vector3(4, 0, -2.5), new THREE.Vector3(1, 1.5, 0.5), 0)
     expect(searchlights.isBodyLit(player)).toBe(true)
   })
@@ -151,15 +151,15 @@ describe('Searchlights', () => {
     const { searchlights, sink } = buildSystem()
     const litPosition = new THREE.Vector3(0, 0, -5)
 
-    searchlights.tick(FIXED_DT, litPosition)
+    searchlights.fixedUpdate(FIXED_DT, litPosition)
     expect(searchlights.isPlayerLit).toBe(true)
     expect(sink.calls).toHaveLength(1)
     expect(sink.calls[0].amount).toBeCloseTo((40 / 1) * FIXED_DT)
     expect(sink.calls[0].source).toBe('searchlight')
 
-    // Shade the body: the tick reports unlit and drains nothing.
+    // Shade the body: the step reports unlit and drains nothing.
     searchlights.lights[0].yaw = Math.PI / 2
-    searchlights.tick(FIXED_DT, litPosition)
+    searchlights.fixedUpdate(FIXED_DT, litPosition)
     expect(searchlights.isPlayerLit).toBe(false)
     expect(sink.calls).toHaveLength(1)
   })
@@ -169,7 +169,7 @@ describe('Searchlights', () => {
     const searchlights = new Searchlights(physics)
     searchlights.load([FLAT_BEAM])
 
-    expect(() => searchlights.tick(FIXED_DT, new THREE.Vector3(0, 0, -5))).not.toThrow()
+    expect(() => searchlights.fixedUpdate(FIXED_DT, new THREE.Vector3(0, 0, -5))).not.toThrow()
     expect(searchlights.isPlayerLit).toBe(true)
   })
 
@@ -180,7 +180,7 @@ describe('Searchlights', () => {
     searchlights.load([FLAT_BEAM])
     expect(searchlights.lights).toHaveLength(1)
     // A fresh load resets the facing to the spec's initial yaw.
-    searchlights.tick(FIXED_DT, new THREE.Vector3(0, 0, -5))
+    searchlights.fixedUpdate(FIXED_DT, new THREE.Vector3(0, 0, -5))
     expect(searchlights.lights[0].yaw).toBeCloseTo(0)
 
     searchlights.clear()
@@ -188,7 +188,7 @@ describe('Searchlights', () => {
     expect(searchlights.isPlayerLit).toBe(false)
   })
 
-  it('applyTuning replaces the damage rate for the ticks that follow', () => {
+  it('applyTuning replaces the damage rate for the steps that follow', () => {
     const { searchlights, sink } = buildSystem()
     const litPosition = new THREE.Vector3(0, 0, -5)
     const tuneTo = (damagePerSecond: number): void =>
@@ -197,12 +197,12 @@ describe('Searchlights', () => {
       )
 
     tuneTo(8)
-    searchlights.tick(FIXED_DT, litPosition)
+    searchlights.fixedUpdate(FIXED_DT, litPosition)
     expect(sink.calls).toHaveLength(1)
     expect(sink.calls[0].amount).toBeCloseTo(8 * FIXED_DT, 12)
 
     tuneTo(40)
-    searchlights.tick(FIXED_DT, litPosition)
+    searchlights.fixedUpdate(FIXED_DT, litPosition)
     expect(sink.calls).toHaveLength(2)
     expect(sink.calls[1].amount).toBeCloseTo(40 * FIXED_DT, 12)
   })

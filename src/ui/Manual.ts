@@ -1,6 +1,6 @@
-import type { GameFlowState } from '../core/EventSystem'
-import { eventBus } from '../core/EventSystem'
-import { keysOf, keysOfAll } from './keyLabels'
+import type { GameFlowState } from '../core/EventBus'
+import { eventBus } from '../core/EventBus'
+import { keysOf, keysOfAll } from './KeyLabels'
 
 /**
  * The slice of `GameSession` the manual drives; `GameSession` satisfies it

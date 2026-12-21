@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cameraConfig } from '../src/config/camera'
 import type { LevelTuning } from '../src/config/level'
-import { eventBus } from '../src/core/EventSystem'
+import { eventBus } from '../src/core/EventBus'
 import { input, MouseButton } from '../src/core/InputManager'
 import { CameraShake } from '../src/entities/camera/CameraShake'
 import type { CharacterBody } from '../src/entities/character/CharacterBody'
@@ -14,7 +14,7 @@ import { LEVELS } from '../src/levels'
 import type { Block } from '../src/systems/Blocks'
 import { DebugPanel } from '../src/ui/DebugPanel'
 import { Hud } from '../src/ui/Hud'
-import type { GoalSpec, LevelData, SearchlightSpec } from '../src/world/LevelData'
+import type { LevelData, LevelGoalSpec, LevelSearchlightSpec } from '../src/world/LevelData'
 import { FakeLoopHost } from './helpers/FakeLoopHost'
 import { key, mouse, press } from './helpers/inputEvents'
 
@@ -22,8 +22,8 @@ import { key, mouse, press } from './helpers/inputEvents'
 // well inside the interaction range, so a click through the camera grabs it.
 function makeLevel(
   id: string,
-  searchlights: readonly SearchlightSpec[] = [],
-  goal?: GoalSpec,
+  searchlights: readonly LevelSearchlightSpec[] = [],
+  goal?: LevelGoalSpec,
   tuning?: LevelTuning,
 ): LevelData {
   return {
@@ -40,8 +40,8 @@ function makeLevel(
       directionalPosition: [0, 1, 0],
     },
     blocks: [
-      { center: [0, -0.5, 0], size: [20, 1, 20] },
-      { center: [0, 0.5, -3], size: [1, 1, 1], movable: true },
+      { center: [0, -0.5, 0], size: [20, 1, 20], fixed: true },
+      { center: [0, 0.5, -3], size: [1, 1, 1] },
     ],
     searchlights,
     ...(goal ? { goal } : {}),
@@ -57,13 +57,13 @@ const TUNING: LevelTuning = {
   searchlights: { damagePerSecond: 8 },
 }
 
-function tunedLevel(id: string, searchlights: readonly SearchlightSpec[] = []): LevelData {
+function tunedLevel(id: string, searchlights: readonly LevelSearchlightSpec[] = []): LevelData {
   return makeLevel(id, searchlights, undefined, TUNING)
 }
 
 // One lamp whose beam only sweeps over the spawn after ~4 s, so a run that
 // stays under that length opens unlit and its facings still visibly advance.
-const LAMP: SearchlightSpec = {
+const LAMP: LevelSearchlightSpec = {
   position: [4, 9, -4],
   halfAngle: 0.3,
   range: 20,
@@ -74,8 +74,8 @@ const LAMP: SearchlightSpec = {
 
 // A goal beside the crate, with a lamp shining straight down onto it: anyone
 // standing there is lit for as long as the simulation runs.
-const GOAL: GoalSpec = { center: [6, 1.5, -3], size: [2, 3, 2] }
-const LAMP_OVER_GOAL: SearchlightSpec = {
+const GOAL: LevelGoalSpec = { center: [6, 1.5, -3], size: [2, 3, 2] }
+const LAMP_OVER_GOAL: LevelSearchlightSpec = {
   position: [6, 9, -3],
   halfAngle: 0.3,
   range: 20,
@@ -136,8 +136,8 @@ function onScreen(point: THREE.Vector3): { clientX: number; clientY: number } {
 function clickOn(point: THREE.Vector3): void {
   const { clientX, clientY } = onScreen(point)
   mouse('mousemove', { clientX, clientY })
-  mouse('mousedown', { button: MouseButton.Left, clientX, clientY })
-  mouse('mouseup', { button: MouseButton.Left, clientX, clientY })
+  mouse('mousedown', { button: MouseButton.left, clientX, clientY })
+  mouse('mouseup', { button: MouseButton.left, clientX, clientY })
   // The click is picked inside the fixed step; flush it at dt 0, so it costs
   // no time, upkeep, or lamp sweep of its own.
   game.manipulation.fixedUpdate(0)
@@ -443,9 +443,9 @@ describe('createGame', () => {
       // step's first call places it in the frame's sequence. The camera step
       // is marked by the shake it layers last onto the pose.
       const steps = [
-        ['blocks', vi.spyOn(game.blockRenderer, 'sync')],
-        ['searchlights', vi.spyOn(game.world.searchlightRenderer, 'sync')],
-        ['player', vi.spyOn(game.player, 'syncRender')],
+        ['blocks', vi.spyOn(game.blockRenderer, 'update')],
+        ['searchlights', vi.spyOn(game.world.searchlightRenderer, 'update')],
+        ['player', vi.spyOn(game.player, 'update')],
         ['camera', vi.spyOn(CameraShake.prototype, 'apply')],
         ['manipulation', vi.spyOn(game.manipulation, 'update')],
         ['hud', vi.spyOn(Hud.prototype, 'update')],

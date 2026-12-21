@@ -15,7 +15,7 @@ const EYE_HEIGHT_OFFSET = cameraConfig.eyeHeightOffset
  * class takes no physics world at all.
  */
 export class FirstPersonCamera extends PlayerCamera {
-  apply(): void {
+  update(): void {
     const target = this.target
     this.camera.position.set(
       target.position.x,

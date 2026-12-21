@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { SearchlightRenderer } from '../../src/world/SearchlightRenderer'
 import { Searchlights } from '../../src/world/Searchlights'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -27,7 +27,7 @@ function buildRenderer() {
   const renderer = new SearchlightRenderer(host.asEngine(), scene)
   // The renderer does not subscribe to the loop itself: the composition
   // root's per-frame pipeline calls sync(), which the test stands in for.
-  host.onUpdate(() => renderer.sync())
+  host.onUpdate(() => renderer.update())
   renderer.load(searchlights.lights)
   return { host, scene, searchlights, renderer }
 }
@@ -76,9 +76,9 @@ describe('SearchlightRenderer', () => {
     const { host, scene, searchlights, renderer } = buildRenderer()
     const player = new THREE.Vector3(0, 0, 0)
 
-    // One sim tick: yaw 0 -> angularSpeed * dt.
-    searchlights.tick(FIXED_DT, player)
-    renderer.sync()
+    // One sim step: yaw 0 -> angularSpeed * dt.
+    searchlights.fixedUpdate(FIXED_DT, player)
+    renderer.update()
     const spot = scene.children.find(
       (child): child is THREE.SpotLight => child instanceof THREE.SpotLight,
     )!

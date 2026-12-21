@@ -31,7 +31,7 @@ function expectCameraAt(x: number, y: number, z: number): void {
 
 describe('FirstPersonCamera', () => {
   it('stands at the eye over the target, looking along the level view', () => {
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, EYE_Y, 0)
     const direction = camera.getWorldDirection(new THREE.Vector3())
@@ -42,7 +42,7 @@ describe('FirstPersonCamera', () => {
 
   it('pitches around the eye without moving it', () => {
     target.viewPitch = -0.5 // looking up
-    rig.apply()
+    rig.update()
     expectCameraAt(0, EYE_Y, 0)
     const upward = camera.getWorldDirection(new THREE.Vector3())
     expect(upward.x).toBeCloseTo(0, 3)
@@ -50,7 +50,7 @@ describe('FirstPersonCamera', () => {
     expect(upward.z).toBeCloseTo(-Math.cos(0.5), 3)
 
     target.viewPitch = 0.5 // looking down
-    rig.apply()
+    rig.update()
     expectCameraAt(0, EYE_Y, 0)
     const downward = camera.getWorldDirection(new THREE.Vector3())
     expect(downward.x).toBeCloseTo(0, 3)
@@ -60,7 +60,7 @@ describe('FirstPersonCamera', () => {
 
   it('turns with the facing yaw', () => {
     target.facingYaw = Math.PI / 2 // facing -X
-    rig.apply()
+    rig.update()
 
     expectCameraAt(0, EYE_Y, 0)
     const direction = camera.getWorldDirection(new THREE.Vector3())

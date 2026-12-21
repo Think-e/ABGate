@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { BlockRenderer } from '../../src/world/BlockRenderer'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
@@ -65,7 +65,7 @@ describe('BlockRenderer', () => {
     const renderer = new BlockRenderer(host.asEngine(), scene)
     // The renderer does not subscribe to the loop itself: the composition
     // root's per-frame pipeline calls sync(), which the test stands in for.
-    host.onUpdate(() => renderer.sync())
+    host.onUpdate(() => renderer.update())
     const block = physics.addBlock({
       center: new THREE.Vector3(0, 1, 0),
       size: new THREE.Vector3(1, 1, 1),
@@ -108,7 +108,7 @@ describe('BlockRenderer', () => {
     const physics = new PhysicsWorld()
     const host = new FakeLoopHost()
     const renderer = new BlockRenderer(host.asEngine(), scene)
-    host.onUpdate(() => renderer.sync()) // as the composition root's pipeline does
+    host.onUpdate(() => renderer.update()) // as the composition root's pipeline does
 
     const first = physics.addBlock({
       center: new THREE.Vector3(0, 1, 0),

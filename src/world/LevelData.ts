@@ -11,8 +11,8 @@ export interface LevelBlockSpec {
   readonly size: Vec3
   /** Rotation about the vertical axis in radians (defaults to 0). */
   readonly yaw?: number
-  /** Player-operable block (defaults to false, i.e. fixed level geometry). */
-  readonly movable?: boolean
+  /** Fixed level geometry the player cannot operate (defaults to false, i.e. player-operable). */
+  readonly fixed?: boolean
   /** Collision-only block, never rendered (defaults to false). */
   readonly invisible?: boolean
   /** RGB hex color for visible blocks (defaults to 0xffffff). */
@@ -23,7 +23,7 @@ export interface LevelBlockSpec {
  * One searchlight as a level defines it: fixed position, constant-speed
  * rotation. `color` and `intensity` are read by the beam renderer only.
  */
-export interface SearchlightSpec {
+export interface LevelSearchlightSpec {
   /** Lamp origin. */
   readonly position: Vec3
   /** Cone half-angle in radians. */
@@ -43,14 +43,14 @@ export interface SearchlightSpec {
 }
 
 /** Player starting pose in a level. */
-export interface SpawnSpec {
+export interface LevelSpawnSpec {
   readonly position: Vec3
   /** Initial horizontal facing yaw in radians (defaults to 0, looking down -Z). */
   readonly yaw?: number
 }
 
 /** Target goal volume; entering it clears the level. */
-export interface GoalSpec {
+export interface LevelGoalSpec {
   readonly center: Vec3
   readonly size: Vec3
 }
@@ -95,14 +95,14 @@ export interface LevelData {
   readonly id: string
   readonly name: string
   readonly description?: string
-  readonly spawn: SpawnSpec
-  readonly goal?: GoalSpec
+  readonly spawn: LevelSpawnSpec
+  readonly goal?: LevelGoalSpec
   /** World Y below which falling is immediately lethal. */
   readonly fallDeathY: number
   readonly environment: LevelEnvironmentSpec
   readonly bounds?: LevelBoundsSpec
   readonly blocks: readonly LevelBlockSpec[]
-  readonly searchlights: readonly SearchlightSpec[]
+  readonly searchlights: readonly LevelSearchlightSpec[]
   /**
    * Per-level gameplay numbers (vitals pools, damage rules, mana costs,
    * searchlight damage), merged onto the config defaults when the level
@@ -135,28 +135,33 @@ export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
     {
       center: [midX, midY, bounds.minZ - thickness / 2],
       size: [width + thickness * 2, height, thickness],
+      fixed: true,
       invisible: true,
     },
     {
       center: [midX, midY, bounds.maxZ + thickness / 2],
       size: [width + thickness * 2, height, thickness],
+      fixed: true,
       invisible: true,
     },
     // East (+X) and west (-X) walls fit cleanly between north and south.
     {
       center: [bounds.maxX + thickness / 2, midY, midZ],
       size: [thickness, height, depth],
+      fixed: true,
       invisible: true,
     },
     {
       center: [bounds.minX - thickness / 2, midY, midZ],
       size: [thickness, height, depth],
+      fixed: true,
       invisible: true,
     },
     // Ceiling sits flush above the four side walls.
     {
       center: [midX, bounds.maxY + thickness / 2, midZ],
       size: [width + thickness * 2, thickness, depth + thickness * 2],
+      fixed: true,
       invisible: true,
     },
   ]
@@ -165,6 +170,7 @@ export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
     walls.push({
       center: [midX, bounds.minY - 0.1 - thickness / 2, midZ],
       size: [width + thickness * 2, thickness, depth + thickness * 2],
+      fixed: true,
       invisible: true,
     })
   }
@@ -180,7 +186,7 @@ export function isInsideGoal(
   position: THREE.Vector3,
   radius: number,
   halfHeight: number,
-  goal: GoalSpec,
+  goal: LevelGoalSpec,
 ): boolean {
   const hx = goal.size[0] / 2
   const hy = goal.size[1] / 2

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
-import { eventBus } from '../../src/core/EventSystem'
-import { LEVELS, SANDBOX_LEVEL } from '../../src/levels'
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { eventBus } from '../../src/core/EventBus'
+import { LEVELS, SANDBOX } from '../../src/levels'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import type { LevelData } from '../../src/world/LevelData'
 import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
 import { World } from '../../src/world/World'
@@ -22,7 +22,7 @@ const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
  * Build a world over `level`, by default the sandbox the block counts above
  * describe: constructed empty, then loaded the way the game boots.
  */
-function buildWorld(level: LevelData = SANDBOX_LEVEL) {
+function buildWorld(level: LevelData = SANDBOX) {
   const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
@@ -252,8 +252,8 @@ describe('World', () => {
       },
       bounds: { minX: -10, maxX: 10, minZ: -10, maxZ: 10, minY: -2, maxY: 12 },
       blocks: [
-        { center: [0, -0.5, 0], size: [20, 1, 20], color: 0x334455 },
-        { center: [0, 0.5, 0], size: [2, 1, 2], movable: true, color: 0x998877 },
+        { center: [0, -0.5, 0], size: [20, 1, 20], color: 0x334455, fixed: true },
+        { center: [0, 0.5, 0], size: [2, 1, 2], color: 0x998877 },
       ],
       searchlights: [],
     }

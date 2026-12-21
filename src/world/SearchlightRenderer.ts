@@ -28,18 +28,18 @@ interface SearchlightVisual {
  * a small lamp base and beam-aligned head, and a translucent additive cone
  * shell making the beam volume readable in the dark.
  *
- * Per frame `sync()` blends each lamp's facing between its last two fixed-step
+ * Per frame `update()` blends each lamp's facing between its last two fixed-step
  * yaws (the simulation sweeps in discrete steps) and re-aims the light target,
  * head, and cone. Visuals are rebuilt on `load()` and torn down on `clear()`,
  * mirroring the world's level lifecycle. The renderer does not subscribe to
  * the loop itself: the composition root's per-frame pipeline (see
- * `createGame`) calls `sync()`.
+ * `createGame`) calls `update()`.
  */
 export class SearchlightRenderer {
   private readonly engine: Engine
   private readonly scene: THREE.Scene
   private readonly visuals: SearchlightVisual[] = []
-  // Scratch state, so syncing allocates nothing per frame.
+  // Scratch state, so a frame allocates nothing.
   private readonly direction = new THREE.Vector3()
   private readonly downAxis = new THREE.Vector3(0, -1, 0)
   private readonly upAxis = new THREE.Vector3(0, 1, 0)
@@ -90,7 +90,7 @@ export class SearchlightRenderer {
         depthWrite: false,
         side: THREE.DoubleSide,
       })
-      // Apex at the lamp origin, shell opening toward -Y; sync() aims -Y along
+      // Apex at the lamp origin, shell opening toward -Y; update() aims -Y along
       // the interpolated beam, so the shell always wraps the simulated cone.
       const coneRadius = Math.tan(state.spec.halfAngle) * state.spec.range
       const cone = new THREE.Mesh(
@@ -119,7 +119,7 @@ export class SearchlightRenderer {
   }
 
   /** Blend every lamp between its last two fixed-step facings and re-aim it. */
-  sync(): void {
+  update(): void {
     if (this.isDisposed) return
 
     const alpha = this.engine.fixedAlpha

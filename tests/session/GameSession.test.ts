@@ -1,18 +1,18 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { eventBus, type GameEvents } from '../../src/core/EventSystem'
+import { eventBus, type GameEvents } from '../../src/core/EventBus'
 import { input } from '../../src/core/InputManager'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import type { GamePlayerView, GameWorldView } from '../../src/session/GameSession'
 import { GameSession } from '../../src/session/GameSession'
-import type { GoalSpec, LevelData } from '../../src/world/LevelData'
+import type { LevelData, LevelGoalSpec } from '../../src/world/LevelData'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
 // A goal far enough from the spawn that standing at spawn does not clear.
-const GOAL: GoalSpec = { center: [10, 1, -10], size: [2, 2, 2] }
+const GOAL: LevelGoalSpec = { center: [10, 1, -10], size: [2, 2, 2] }
 
-function makeLevel(id: string, goal?: GoalSpec): LevelData {
+function makeLevel(id: string, goal?: LevelGoalSpec): LevelData {
   return {
     id,
     name: `关卡 ${id}`,
@@ -224,7 +224,7 @@ describe('GameSession', () => {
 
     it('does not announce a fresh run on the death respawn', () => {
       // A respawn keeps the statistics, so it is not a new run; its reload
-      // announces through the world events and `player:spawn` instead.
+      // announces through the world events and `player:spawned` instead.
       const runs: GameEvents['game:runStarted'][] = []
       on('game:runStarted', (payload) => runs.push({ ...payload }))
 

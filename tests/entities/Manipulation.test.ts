@@ -3,12 +3,12 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
-import { eventBus } from '../../src/core/EventSystem'
+import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { Manipulation } from '../../src/entities/Manipulation'
 import { Player } from '../../src/entities/Player'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mouse, press, release } from '../helpers/inputEvents'
 
@@ -50,7 +50,7 @@ beforeEach(() => {
   // the same way.
   host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
   host.onFixedUpdate((deltaTime) => manipulation.fixedUpdate(deltaTime))
-  host.onUpdate((deltaTime) => player.syncRender(deltaTime))
+  host.onUpdate((deltaTime) => player.update(deltaTime))
   host.onUpdate(() => manipulation.update())
   host.step(0.5)
 
@@ -75,8 +75,8 @@ afterEach(() => {
  * stretch time, upkeep, or movement of its own.
  */
 function click(): void {
-  mouse('mousedown', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
-  mouse('mouseup', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
+  mouse('mousedown', { button: MouseButton.left, clientX: CENTER_X, clientY: CENTER_Y })
+  mouse('mouseup', { button: MouseButton.left, clientX: CENTER_X, clientY: CENTER_Y })
   manipulation.fixedUpdate(0)
 }
 
@@ -134,7 +134,7 @@ describe('Manipulation', () => {
     // Disabling input (as a pause does) releases everything held; the
     // synthetic mouseUp of that cleanup announces a release, not a click, so
     // nothing may be picked on the step after the resume.
-    mouse('mousedown', { button: MouseButton.Left, clientX: CENTER_X, clientY: CENTER_Y })
+    mouse('mousedown', { button: MouseButton.left, clientX: CENTER_X, clientY: CENTER_Y })
     input.setEnabled(false)
     input.setEnabled(true)
 
@@ -440,10 +440,10 @@ describe('Manipulation', () => {
 
     // Turn the player to face +x (right-drag right by π/2 of view angle) and
     // forward becomes +x.
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY) })
     mouse('mouseup', {
-      button: MouseButton.Right,
+      button: MouseButton.right,
       clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY),
     })
     host.step(2) // the view yaw damps toward the new facing
@@ -460,10 +460,10 @@ describe('Manipulation', () => {
     // Turn the view a quarter turn right, then advance exactly one fixed step:
     // the simulation yaw has started to turn, the render blend still shows the
     // old facing (the blend fraction is 0 between the steps).
-    mouse('mousedown', { button: MouseButton.Right, clientX: 0 })
+    mouse('mousedown', { button: MouseButton.right, clientX: 0 })
     mouse('mousemove', { clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY) })
     mouse('mouseup', {
-      button: MouseButton.Right,
+      button: MouseButton.right,
       clientX: Math.round(Math.PI / 2 / MOUSE_SENSITIVITY),
     })
     host.step(STEP)
@@ -663,7 +663,7 @@ describe('Manipulation', () => {
     host.step(0.6)
     release('KeyW')
 
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expect(player.position.y).toBeGreaterThan(1.9) // on the platform top
     expect(player.position.z).toBeGreaterThan(-4.2)
     expect(player.position.z).toBeLessThan(-0.8)
@@ -682,7 +682,7 @@ describe('Manipulation', () => {
 
     // The character, left behind, falls to the ground.
     host.step(0.5)
-    expect(player.grounded).toBe(true)
+    expect(player.isGrounded).toBe(true)
     expect(player.position.y).toBeCloseTo(1.15, 1)
 
     click() // deselect: it falls onto the ground below
@@ -769,7 +769,7 @@ describe('Manipulation', () => {
         return true
       }
 
-      deplete(): void {
+      depleteMana(): void {
         this.manaValue = 0
       }
 

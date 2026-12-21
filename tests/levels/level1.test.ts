@@ -2,13 +2,13 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { manipulationConfig } from '../../src/config/manipulation'
-import { LEVEL1_LEVEL } from '../../src/levels'
+import { LEVEL1 } from '../../src/levels'
 import type { Block } from '../../src/systems/Blocks'
-import { PhysicsWorld } from '../../src/systems/Physics'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
-// The trench band and the tutorial wall are read off LEVEL1_LEVEL itself, so
+// The trench band and the tutorial wall are read off LEVEL1 itself, so
 // a layout change cannot slip past these tests: the trench must beat every
 // jump, the plank must never bridge it unstretched, and the tutorial wall
 // must demand the stacked crates. The player figures are measured values
@@ -26,7 +26,7 @@ function buildLevel() {
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
   const world = new World(host.asEngine(), scene, physics)
-  world.load(LEVEL1_LEVEL)
+  world.load(LEVEL1)
   return { physics, world }
 }
 
@@ -39,8 +39,8 @@ function findPlank(physics: PhysicsWorld): Block {
 
 /** The two fixed slabs whose top sits at ground level frame the trench band. */
 function trenchBand(): { southEdge: number; northEdge: number } {
-  const slabs = LEVEL1_LEVEL.blocks
-    .filter((block) => !block.movable && block.center[1] + block.size[1] / 2 === 0)
+  const slabs = LEVEL1.blocks
+    .filter((block) => block.fixed && block.center[1] + block.size[1] / 2 === 0)
     .sort((a, b) => b.center[2] - a.center[2])
   expect(slabs, 'two ground slabs with their top at y = 0 should frame the trench').toHaveLength(2)
   return {
@@ -51,10 +51,10 @@ function trenchBand(): { southEdge: number; northEdge: number } {
 
 /** The tutorial wall: the fixed block spanning the full playable width above ground. */
 function tutorialWallTop(): number {
-  const bounds = LEVEL1_LEVEL.bounds!
+  const bounds = LEVEL1.bounds!
   const width = bounds.maxX - bounds.minX
-  const wall = LEVEL1_LEVEL.blocks.find(
-    (block) => !block.movable && block.size[0] === width && block.center[1] + block.size[1] / 2 > 0,
+  const wall = LEVEL1.blocks.find(
+    (block) => block.fixed && block.size[0] === width && block.center[1] + block.size[1] / 2 > 0,
   )
   expect(wall, 'the full-width tutorial wall should exist above the ground').toBeDefined()
   return wall!.center[1] + wall!.size[1] / 2
@@ -72,7 +72,7 @@ describe('level1 layout invariants', () => {
       const hit = physics.raycast(new THREE.Vector3(x, 10, (southEdge + northEdge) / 2), down, 30)
       expect(hit, `pit floor should exist at x = ${x}`).not.toBeNull()
       expect(hit!.block.position.y + hit!.block.halfExtents.y, `x = ${x}`).toBeLessThanOrEqual(
-        LEVEL1_LEVEL.fallDeathY,
+        LEVEL1.fallDeathY,
       )
     }
 

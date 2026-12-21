@@ -1,4 +1,4 @@
-import { eventBus } from './EventSystem'
+import { eventBus } from './EventBus'
 
 // Logical actions mapped to the physical KeyboardEvent.codes that trigger
 // them; rebinding a control means editing this table.
@@ -39,11 +39,11 @@ export function isActionKey(code: string, action: ActionName): boolean {
  * the numbers stored by the mousedown and mouseup handlers.
  */
 export const MouseButton = {
-  Left: 0,
-  Middle: 1,
-  Right: 2,
-  Back: 3,
-  Forward: 4,
+  left: 0,
+  middle: 1,
+  right: 2,
+  back: 3,
+  forward: 4,
 } as const
 
 export class InputManager {

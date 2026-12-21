@@ -1,8 +1,8 @@
 import type { ResolvedLevelTuning } from '../config/level'
 import type { VitalsConfig } from '../config/vitals'
 import { vitalsConfig } from '../config/vitals'
-import type { DamageSource } from '../core/EventSystem'
-import { eventBus } from '../core/EventSystem'
+import type { DamageSource } from '../core/EventBus'
+import { eventBus } from '../core/EventBus'
 
 /**
  * The character's health (red) and mana (blue) pools, simulated at the fixed
@@ -100,13 +100,13 @@ export class PlayerVitals {
   }
 
   /** Drop mana to zero; a selection whose upkeep failed drains the remainder. */
-  deplete(): void {
+  depleteMana(): void {
     this.manaValue = 0
     this.timeSinceManaSpend = 0
   }
 
   /** Regenerate mana once the delay since the last spend has passed. */
-  tick(deltaTime: number): void {
+  fixedUpdate(deltaTime: number): void {
     if (this.manaValue >= this.tuning.maxMana) {
       return
     }

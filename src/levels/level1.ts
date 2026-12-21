@@ -1,4 +1,4 @@
-import type { LevelBlockSpec, LevelData, SearchlightSpec } from '../world/LevelData'
+import type { LevelBlockSpec, LevelData, LevelSearchlightSpec } from '../world/LevelData'
 
 // The first real level: a ~60 m night course along -Z in three acts. Block
 // numbers lean on measured player figures (design.md): jump height ~1.09 m,
@@ -36,18 +36,23 @@ const PIT_TOP = -TRENCH_DEPTH
 
 const GROUND: readonly LevelBlockSpec[] = [
   // South ground under the first two acts, z in [-32, 8], top at y = 0.
-  { center: [0, -0.5, -12], size: [26, 1, 40], color: GROUND_COLOR },
+  { center: [0, -0.5, -12], size: [26, 1, 40], color: GROUND_COLOR, fixed: true },
   // Pit floor, visible but unreachable: top 6 m down, below the death line.
-  { center: [0, PIT_TOP - 0.5, -35], size: [26, 1, TRENCH_WIDTH], color: PIT_COLOR },
+  { center: [0, PIT_TOP - 0.5, -35], size: [26, 1, TRENCH_WIDTH], color: PIT_COLOR, fixed: true },
   // North ground with the goal, z in [-56, -38], top at y = 0.
-  { center: [0, -0.5, -47], size: [26, 1, 18], color: GROUND_COLOR },
+  { center: [0, -0.5, -47], size: [26, 1, 18], color: GROUND_COLOR, fixed: true },
 ]
 
 // Act 1 props: the full-width wall and the two free crates for the stack.
 const DARK_START: readonly LevelBlockSpec[] = [
-  { center: [0, TUTORIAL_WALL_TOP / 2, -4], size: [26, TUTORIAL_WALL_TOP, 1], color: WALL_COLOR },
-  { center: [3, 0.5, -1], size: [1, 1, 1], movable: true, color: CRATE_COLOR },
-  { center: [-3, 0.5, 0], size: [1, 1, 1], movable: true, color: CRATE_COLOR },
+  {
+    center: [0, TUTORIAL_WALL_TOP / 2, -4],
+    size: [26, TUTORIAL_WALL_TOP, 1],
+    color: WALL_COLOR,
+    fixed: true,
+  },
+  { center: [3, 0.5, -1], size: [1, 1, 1], color: CRATE_COLOR },
+  { center: [-3, 0.5, 0], size: [1, 1, 1], color: CRATE_COLOR },
 ]
 
 // Act 2, searchlight courtyard (z -12 .. -32): three 4 m pillars throw moving
@@ -55,20 +60,20 @@ const DARK_START: readonly LevelBlockSpec[] = [
 // stretched up to ~3 m and carried as a mobile shadow wall. Crossing unseen
 // is the mana-free route; making and hauling cover spends mana.
 const COURTYARD: readonly LevelBlockSpec[] = [
-  { center: [-5, 2, -16], size: [2, 4, 2], color: OBSTACLE_COLOR },
-  { center: [5, 2, -21], size: [2, 4, 2], color: OBSTACLE_COLOR },
-  { center: [-5, 2, -27], size: [2, 4, 2], color: OBSTACLE_COLOR },
-  { center: [2, 0.6, -18], size: [1.2, 1.2, 1.2], movable: true, color: CRATE_COLOR },
-  { center: [-2, 0.6, -29], size: [1.2, 1.2, 1.2], movable: true, color: CRATE_COLOR },
+  { center: [-5, 2, -16], size: [2, 4, 2], color: OBSTACLE_COLOR, fixed: true },
+  { center: [5, 2, -21], size: [2, 4, 2], color: OBSTACLE_COLOR, fixed: true },
+  { center: [-5, 2, -27], size: [2, 4, 2], color: OBSTACLE_COLOR, fixed: true },
+  { center: [2, 0.6, -18], size: [1.2, 1.2, 1.2], color: CRATE_COLOR },
+  { center: [-2, 0.6, -29], size: [1.2, 1.2, 1.2], color: CRATE_COLOR },
 ]
 
 // Act 3 props: the bridge plank parked on the south bank one meter from the
 // trench edge, and two fixed covers on the north bank to duck behind while
 // the high lamp rakes the landing zone.
 const ABYSS: readonly LevelBlockSpec[] = [
-  { center: [0, 0.5, -28.5], size: [1.5, 1, PLANK_LENGTH], movable: true, color: PLANK_COLOR },
-  { center: [-5, 1.5, -43], size: [3, 3, 3], color: OBSTACLE_COLOR },
-  { center: [5, 1.25, -47], size: [2, 2.5, 2], color: OBSTACLE_COLOR },
+  { center: [0, 0.5, -28.5], size: [1.5, 1, PLANK_LENGTH], color: PLANK_COLOR },
+  { center: [-5, 1.5, -43], size: [3, 3, 3], color: OBSTACLE_COLOR, fixed: true },
+  { center: [5, 1.25, -47], size: [2, 2.5, 2], color: OBSTACLE_COLOR, fixed: true },
 ]
 
 // Three lamps. The two courtyard lamps paint ~9 m sweep circles inside the
@@ -76,7 +81,7 @@ const ABYSS: readonly LevelBlockSpec[] = [
 // past the trench); the tall north-bank lamp rakes the plank landing and the
 // goal approach. Courtyard cones geometrically cannot touch the spawn (the
 // spawn sits far below their pitch), so the level always opens unlit.
-const SEARCHLIGHTS: readonly SearchlightSpec[] = [
+const SEARCHLIGHTS: readonly LevelSearchlightSpec[] = [
   {
     position: [3, 9, -18],
     halfAngle: 0.3,
@@ -104,7 +109,7 @@ const SEARCHLIGHTS: readonly SearchlightSpec[] = [
 ]
 
 /** The first playable level: dark start, searchlight courtyard, abyss bridge. */
-export const LEVEL1_LEVEL: LevelData = {
+export const LEVEL1: LevelData = {
   id: 'level1',
   name: '暗夜峡谷',
   description:

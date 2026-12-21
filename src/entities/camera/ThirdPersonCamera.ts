@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 import { cameraConfig } from '../../config/camera'
 import { lookDirection } from '../../core/math'
-import type { PhysicsWorld } from '../../systems/Physics'
+import type { PhysicsWorld } from '../../systems/PhysicsWorld'
 import type { Player } from '../Player'
 import { PlayerCamera } from './PlayerCamera'
 
@@ -40,7 +40,7 @@ export class ThirdPersonCamera extends PlayerCamera {
   }
 
   /** Position and orient the camera on the orbit for the current frame. */
-  apply(): void {
+  update(): void {
     // The eye sits `distance` back along the view direction: behind and above.
     lookDirection(this.target.facingYaw, this.target.viewPitch, this.offset)
     this.offset.multiplyScalar(-this.distance)

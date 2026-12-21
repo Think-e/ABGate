@@ -31,8 +31,15 @@ export interface ManipulationStepFeedback {
   blocked: boolean
 }
 
+/**
+ * Event names read as past tense — `player:landed` means the landing already
+ * happened (irregular forms included: in `player:hitWall`, "hit" is past
+ * tense). Two deliberate exceptions: a progressive name marks an event raised
+ * before its action, so listeners can still react (only `world:unloading`
+ * today), and `input:*` keeps the DOM event names it forwards.
+ */
 export interface GameEvents {
-  'player:spawn': { position: THREE.Vector3 }
+  'player:spawned': { position: THREE.Vector3 }
   /**
    * The character transitioned from airborne to grounded; fall damage is
    * derived from `fallDistance`.
@@ -94,7 +101,7 @@ export interface GameEvents {
    * of every `GameSession.startLevel`, including restarts that leave the flow
    * state at `playing` (those change nothing, so `game:stateChanged` stays
    * silent). Death respawns are not a new run — the statistics survive them —
-   * and announce through `player:spawn` / the world events instead.
+   * and announce through `player:spawned` / the world events instead.
    */
   'game:runStarted': { levelId: string; elapsedSeconds: number; deaths: number }
   'input:keyDown': { code: string }

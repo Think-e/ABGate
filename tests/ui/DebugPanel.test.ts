@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { eventBus } from '../../src/core/EventSystem'
+import { eventBus } from '../../src/core/EventBus'
 import type { Player } from '../../src/entities/Player'
 import { DebugPanel } from '../../src/ui/DebugPanel'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'

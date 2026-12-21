@@ -11,7 +11,7 @@ const GROUP_SIZE = 32
 // inserts amortize to an occasional buffer rebuild.
 const CAPACITY_GROWTH = 2
 
-const UP_AXIS = new THREE.Vector3(0, 1, 0)
+const upAxis = new THREE.Vector3(0, 1, 0)
 
 /** One rendered block and the render state used to skip unchanged uploads. */
 interface InstanceEntry {
@@ -37,11 +37,11 @@ interface BlockGroup {
  * never registered; the selection highlight is a separate wireframe and does
  * not touch instance colors.
  *
- * Per frame `sync()` blends every block between its last two fixed-step poses
+ * Per frame `update()` blends every block between its last two fixed-step poses
  * and uploads only the instance matrices that actually changed. Growing a
  * group re-allocates its instance buffer with doubled capacity. The renderer
  * does not subscribe to the loop itself: the composition root's per-frame
- * pipeline (see `createGame`) calls `sync()`.
+ * pipeline (see `createGame`) calls `update()`.
  */
 export class BlockRenderer {
   private readonly engine: Engine
@@ -51,11 +51,11 @@ export class BlockRenderer {
   private readonly groups = new Map<string, BlockGroup>()
   private readonly entries = new Map<Block, InstanceEntry>()
   private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
-  // Scratch state, so syncing allocates nothing per frame.
-  private readonly interpolatedPosition = new THREE.Vector3()
-  private readonly matrix = new THREE.Matrix4()
-  private readonly quaternion = new THREE.Quaternion()
-  private readonly scale = new THREE.Vector3()
+  // Scratch state, so a frame allocates nothing.
+  private readonly scratchInterpolatedPosition = new THREE.Vector3()
+  private readonly scratchMatrix = new THREE.Matrix4()
+  private readonly scratchQuaternion = new THREE.Quaternion()
+  private readonly scratchScale = new THREE.Vector3()
   private isDisposed = false
 
   constructor(engine: Engine, scene: THREE.Scene) {
@@ -119,7 +119,7 @@ export class BlockRenderer {
    * Blend every instance between its block's last two fixed-step poses and
    * upload only the matrices that changed since the previous frame.
    */
-  sync(): void {
+  update(): void {
     if (this.isDisposed) return
     const alpha = this.engine.fixedAlpha
     for (const entry of this.entries.values()) {
@@ -187,22 +187,26 @@ export class BlockRenderer {
    */
   private writeInstance(entry: InstanceEntry, alpha: number): void {
     const block = entry.block
-    this.interpolatedPosition.lerpVectors(block.previousPosition, block.position, alpha)
-    this.scale.set(block.halfExtents.x * 2, block.halfExtents.y * 2, block.halfExtents.z * 2)
+    this.scratchInterpolatedPosition.lerpVectors(block.previousPosition, block.position, alpha)
+    this.scratchScale.set(block.halfExtents.x * 2, block.halfExtents.y * 2, block.halfExtents.z * 2)
     const unchanged =
-      entry.lastPosition.distanceToSquared(this.interpolatedPosition) < 1e-12 &&
-      entry.lastScale.distanceToSquared(this.scale) < 1e-12 &&
+      entry.lastPosition.distanceToSquared(this.scratchInterpolatedPosition) < 1e-12 &&
+      entry.lastScale.distanceToSquared(this.scratchScale) < 1e-12 &&
       entry.lastYaw === block.yaw
     if (unchanged) {
       return
     }
-    entry.lastPosition.copy(this.interpolatedPosition)
-    entry.lastScale.copy(this.scale)
+    entry.lastPosition.copy(this.scratchInterpolatedPosition)
+    entry.lastScale.copy(this.scratchScale)
     entry.lastYaw = block.yaw
 
-    this.quaternion.setFromAxisAngle(UP_AXIS, block.yaw)
-    this.matrix.compose(this.interpolatedPosition, this.quaternion, this.scale)
-    entry.group.mesh.setMatrixAt(entry.index, this.matrix)
+    this.scratchQuaternion.setFromAxisAngle(upAxis, block.yaw)
+    this.scratchMatrix.compose(
+      this.scratchInterpolatedPosition,
+      this.scratchQuaternion,
+      this.scratchScale,
+    )
+    entry.group.mesh.setMatrixAt(entry.index, this.scratchMatrix)
     const matrixAttribute = entry.group.mesh.instanceMatrix
     matrixAttribute.addUpdateRange(entry.index * 16, 16)
     matrixAttribute.needsUpdate = true

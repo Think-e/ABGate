@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { audioConfig } from '../../src/config/audio'
 import type { AudioBus, AudioSink, PlayOptions } from '../../src/core/AudioSink'
-import { eventBus } from '../../src/core/EventSystem'
+import { eventBus } from '../../src/core/EventBus'
 import { input } from '../../src/core/InputManager'
 import type { Game } from '../../src/game'
 import { createGame } from '../../src/game'
-import type { BlockLanding } from '../../src/systems/Physics'
-import { PhysicsWorld } from '../../src/systems/Physics'
+import type { BlockLanding } from '../../src/systems/PhysicsWorld'
+import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import type { LevelData } from '../../src/world/LevelData'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { press, release } from '../helpers/inputEvents'
@@ -78,9 +78,9 @@ function makeLevel(id: string): LevelData {
       directionalPosition: [0, 1, 0],
     },
     blocks: [
-      { center: [0, -0.5, 0], size: [20, 1, 20] },
-      { center: [0, 0.5, -3], size: [1, 1, 1], movable: true },
-      { center: [3, 6, -3], size: [1, 1, 1], movable: true },
+      { center: [0, -0.5, 0], size: [20, 1, 20], fixed: true },
+      { center: [0, 0.5, -3], size: [1, 1, 1] },
+      { center: [3, 6, -3], size: [1, 1, 1] },
     ],
     searchlights: [],
     goal: { center: [6, 1.5, -3], size: [2, 3, 2] },

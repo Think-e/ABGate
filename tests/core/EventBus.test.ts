@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { EventBus } from '../../src/core/EventSystem'
+import { EventBus } from '../../src/core/EventBus'
 
 describe('EventBus', () => {
   afterEach(() => {
@@ -23,15 +23,15 @@ describe('EventBus', () => {
   it('unsubscribes through the returned function and through off()', () => {
     const bus = new EventBus()
     const handler = vi.fn()
-    const unsubscribe = bus.on('player:spawn', handler)
+    const unsubscribe = bus.on('player:spawned', handler)
 
     unsubscribe()
-    bus.emit('player:spawn', { position: new THREE.Vector3() })
+    bus.emit('player:spawned', { position: new THREE.Vector3() })
     expect(handler).not.toHaveBeenCalled()
 
-    bus.on('player:spawn', handler)
-    bus.off('player:spawn', handler)
-    bus.emit('player:spawn', { position: new THREE.Vector3() })
+    bus.on('player:spawned', handler)
+    bus.off('player:spawned', handler)
+    bus.emit('player:spawned', { position: new THREE.Vector3() })
     expect(handler).not.toHaveBeenCalled()
   })
 

@@ -5,7 +5,7 @@ import { resolveLevelTuning } from './config/level'
 import type { AudioSink } from './core/AudioSink'
 import { silentAudioSink } from './core/AudioSink'
 import type { Engine } from './core/Engine'
-import { eventBus } from './core/EventSystem'
+import { eventBus } from './core/EventBus'
 import { CameraDriver } from './entities/camera/CameraDriver'
 import type { CharacterBody } from './entities/character/CharacterBody'
 import { Manipulation } from './entities/Manipulation'
@@ -14,7 +14,7 @@ import { PlayerDamage } from './entities/PlayerDamage'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { DEFAULT_LEVEL } from './levels'
 import { GameSession } from './session/GameSession'
-import { PhysicsWorld } from './systems/Physics'
+import { PhysicsWorld } from './systems/PhysicsWorld'
 import { DebugPanel } from './ui/DebugPanel'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
@@ -101,7 +101,7 @@ export function createGame(
   const player = new Player(engine, physics)
   // The camera driver: pose first, then the shake rides on the finished pose
   // along the camera's own axes, so the two cannot fight over the camera. Its
-  // slot in the per-frame pipeline below is after Player.syncRender, before
+  // slot in the per-frame pipeline below is after Player.update, before
   // Manipulation's pointer pick; the shake's trauma inputs are its own bus
   // subscriptions.
   const cameraDriver = new CameraDriver(engine, camera, player, physics)
@@ -181,10 +181,10 @@ export function createGame(
     (deltaTime) => player.fixedUpdate(deltaTime),
     (deltaTime) => manipulation.fixedUpdate(deltaTime),
     (deltaTime) => {
-      searchlights.tick(deltaTime, player.simulationPosition)
+      searchlights.fixedUpdate(deltaTime, player.simulationPosition)
       audio.setSearchlightLit(searchlights.isPlayerLit)
     },
-    (deltaTime) => vitals.tick(deltaTime),
+    (deltaTime) => vitals.fixedUpdate(deltaTime),
     () => {
       const level = world.currentLevel
       if (level && player.feetY <= level.fallDeathY) {
@@ -217,9 +217,9 @@ export function createGame(
   // 8. the audio director writes the listener from the finished camera and
   //    ticks the footsteps against the rendered position.
   const frameSteps: ((deltaTime: number) => void)[] = [
-    () => blockRenderer.sync(),
-    () => world.searchlightRenderer.sync(),
-    (deltaTime) => player.syncRender(deltaTime),
+    () => blockRenderer.update(),
+    () => world.searchlightRenderer.update(),
+    (deltaTime) => player.update(deltaTime),
     (deltaTime) => cameraDriver.update(deltaTime),
     () => manipulation.update(),
     () => hud.update(),
