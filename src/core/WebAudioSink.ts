@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 
-import type { AudioBus } from '../config/audio'
+import type { AudioBus, AudioClipName } from '../config/audio'
 import { audioBuses, audioConfig } from '../config/audio'
 import type { AudioSink, PlayOptions } from './AudioSink'
 
@@ -13,20 +13,14 @@ const LOOP_STOP_MULTIPLIER = 4
 const PENDING_PLAYS_MAX = 8
 const PENDING_PLAY_TTL_MS = 3000
 
-/** The routing table entry of one bus inside the graph. */
-interface BusNodes {
-  node: GainNode
-}
-
 /** One sounding loop: a looping source behind its own gain node. */
 interface LoopVoice {
   source: AudioBufferSourceNode
   gainNode: GainNode
 }
 
-/** One declared loop: its clip, target loudness, and voice once started. */
+/** One declared loop: its target loudness, and its voice once started. */
 interface LoopEntry {
-  clip: string
   target: number
   voice: LoopVoice | null
   /**
@@ -39,7 +33,7 @@ interface LoopEntry {
 
 /** A play that arrived before the sink was ready, held until it is. */
 interface PendingPlay {
-  clip: string
+  clip: AudioClipName
   options?: PlayOptions
   at: number
 }
@@ -69,7 +63,7 @@ interface PendingPlay {
 export class WebAudioSink implements AudioSink {
   private context: AudioContext | null = null
   private master: GainNode | null = null
-  private readonly busNodes = new Map<AudioBus, BusNodes>()
+  private readonly busNodes = new Map<AudioBus, GainNode>()
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly raw = new Map<string, ArrayBuffer>()
   // Files whose decode failed: they count as settled for readiness (fail
@@ -78,12 +72,12 @@ export class WebAudioSink implements AudioSink {
   // Desired per-bus gains, remembered so calls that arrive before the context
   // exists (menu ducking at boot) land on the graph once it is built.
   private readonly desiredBusGains = new Map<AudioBus, number>()
-  private readonly lastStartedAt = new Map<string, number>()
-  private readonly nextVariant = new Map<string, number>()
+  private readonly lastStartedAt = new Map<AudioClipName, number>()
+  private readonly nextVariant = new Map<AudioClipName, number>()
   private readonly activeSources = new Set<AudioBufferSourceNode>()
   private readonly pendingPlays: PendingPlay[] = []
-  private readonly loops = new Map<string, LoopEntry>()
-  private readonly pendingLoops = new Map<string, { clip: string; gain: number }>()
+  private readonly loops = new Map<AudioClipName, LoopEntry>()
+  private readonly pendingLoops = new Map<AudioClipName, { gain: number }>()
   // The hearer's world position, remembered from the latest setListener call:
   // the hearability cutoff of positional plays is measured against it (and a
   // play that arrives before any listener update yet reads it as the origin).
@@ -109,7 +103,7 @@ export class WebAudioSink implements AudioSink {
     return this.ready
   }
 
-  play(clip: string, options?: PlayOptions): void {
+  play(clip: AudioClipName, options?: PlayOptions): void {
     if (!this.ready) {
       // Not ready yet: hold the request so the first click's chime still
       // sounds when the decode settles. Bounded, and stale entries are
@@ -124,9 +118,9 @@ export class WebAudioSink implements AudioSink {
   }
 
   /** The play path once ready; every gate (distance, interval, cap, missing buffer) is here. */
-  private playNow(clip: string, options?: PlayOptions): void {
+  private playNow(clip: AudioClipName, options?: PlayOptions): void {
+    // The name type guarantees this lookup hits: unknown clips cannot compile.
     const definition = audioConfig.clips[clip]
-    if (!definition) return
 
     // Positional: a source past hearing distance gets no voice at all — and
     // does not consume this clip's restart interval.
@@ -165,7 +159,7 @@ export class WebAudioSink implements AudioSink {
     } else {
       source.connect(voice)
     }
-    voice.connect(bus.node)
+    voice.connect(bus)
 
     this.lastStartedAt.set(clip, now)
     this.activeSources.add(source)
@@ -175,30 +169,22 @@ export class WebAudioSink implements AudioSink {
     source.start()
   }
 
-  setLoop(key: string, clip: string, gain: number, _position?: Vector3): void {
+  setLoop(clip: AudioClipName, gain: number): void {
     if (!this.ready) {
       // Remember the declaration; the graph materializes it on unlock. The
-      // latest declaration of a key wins.
-      this.pendingLoops.set(key, { clip, gain })
+      // latest declaration of a loop wins.
+      this.pendingLoops.set(clip, { gain })
       return
     }
 
     const context = this.context
     if (!context) return
-    const entry = this.loops.get(key) ?? { clip, target: 0, voice: null, stopAt: null }
-    this.loops.set(key, entry)
+    const entry = this.loops.get(clip) ?? { target: 0, voice: null, stopAt: null }
+    this.loops.set(clip, entry)
 
     // Housekeeping: a voice whose fade-out has run its course is stopped.
     if (entry.voice && entry.stopAt !== null && context.currentTime >= entry.stopAt) {
       this.stopLoopVoice(entry)
-    }
-
-    if (entry.clip !== clip) {
-      // Redeclared with a different clip: the old voice must not survive.
-      if (entry.voice) {
-        this.stopLoopVoice(entry)
-      }
-      entry.clip = clip
     }
 
     const target = Math.min(Math.max(gain, 0), 1)
@@ -207,12 +193,12 @@ export class WebAudioSink implements AudioSink {
 
     if (target > 0) {
       if (!entry.voice) {
-        entry.voice = this.startLoopVoice(entry.clip)
-        if (!entry.voice) return // missing buffer; the key stays silent
+        entry.voice = this.startLoopVoice(clip)
+        if (!entry.voice) return // missing buffer; the loop stays silent
       }
       entry.stopAt = null
       entry.voice.gainNode.gain.setTargetAtTime(
-        target * (audioConfig.clips[entry.clip]?.gain ?? 1),
+        target * audioConfig.clips[clip].gain,
         context.currentTime,
         audioConfig.loops.rampSeconds,
       )
@@ -251,7 +237,7 @@ export class WebAudioSink implements AudioSink {
 
   setBusGain(bus: AudioBus, gain: number): void {
     this.desiredBusGains.set(bus, gain)
-    const node = this.busNodes.get(bus)?.node
+    const node = this.busNodes.get(bus)
     const context = this.context
     if (node && context) {
       node.gain.setTargetAtTime(gain, context.currentTime, audioConfig.duckRampSeconds)
@@ -275,7 +261,7 @@ export class WebAudioSink implements AudioSink {
   }
 
   /** Start one looping voice of `clip` on its bus; null when there is no buffer. */
-  private startLoopVoice(clip: string): LoopVoice | null {
+  private startLoopVoice(clip: AudioClipName): LoopVoice | null {
     const context = this.context
     const definition = audioConfig.clips[clip]
     const bus = definition && this.busNodes.get(definition.bus)
@@ -290,7 +276,7 @@ export class WebAudioSink implements AudioSink {
     const gainNode = context.createGain()
     gainNode.gain.value = 0 // fades up from silence toward the target
     source.connect(gainNode)
-    gainNode.connect(bus.node)
+    gainNode.connect(bus)
     source.start()
     return { source, gainNode }
   }
@@ -377,7 +363,7 @@ export class WebAudioSink implements AudioSink {
       const node = context.createGain()
       node.gain.value = this.desiredBusGains.get(bus) ?? audioConfig.busGains[bus]
       node.connect(this.master)
-      this.busNodes.set(bus, { node })
+      this.busNodes.set(bus, node)
     }
 
     await Promise.all([...this.raw.keys()].map((file) => this.decodeFile(file)))
@@ -409,11 +395,11 @@ export class WebAudioSink implements AudioSink {
       }
     }
     // Loop declarations made before the graph existed: the latest of each
-    // key lands on the fresh graph.
+    // loop lands on the fresh graph.
     const pendingLoopDeclarations = [...this.pendingLoops.entries()]
     this.pendingLoops.clear()
-    for (const [key, declaration] of pendingLoopDeclarations) {
-      this.setLoop(key, declaration.clip, declaration.gain)
+    for (const [clip, declaration] of pendingLoopDeclarations) {
+      this.setLoop(clip, declaration.gain)
     }
   }
 }

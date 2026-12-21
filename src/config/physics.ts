@@ -1,5 +1,5 @@
 /** Character collision response and falling-block dynamics parameters. */
-export interface PhysicsConfig {
+interface PhysicsConfig {
   /** Gap kept between the character and a surface after a collision response,
    * so resting contact never registers as a face-to-face overlap. */
   readonly contactSkin: number

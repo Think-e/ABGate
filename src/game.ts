@@ -52,7 +52,7 @@ export interface Game {
 }
 
 /** Optional hooks for `createGame`, used for async assets and test injection. */
-export interface CreateGameOptions {
+interface CreateGameOptions {
   /**
    * Async factory producing the player's visible body. The default capsule
    * stays mounted while loading or on failure; if the game is already disposed

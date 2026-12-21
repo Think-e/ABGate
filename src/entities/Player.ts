@@ -9,7 +9,7 @@ import { input, isActionKey, MouseButton } from '../core/InputManager'
 import { wrapAngle, yawForward, yawRight } from '../core/math'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { CapsuleBody } from './character/CapsuleBody'
-import type { CharacterBody } from './character/CharacterBody'
+import type { CharacterBody, MutableCharacterFrameState } from './character/CharacterBody'
 
 /**
  * Player character with smoothed movement, gravity, and jumping, simulated at
@@ -79,17 +79,10 @@ export class Player {
   // smoothing.
   private readonly scratchTargetVelocity = new THREE.Vector3()
   // Reusable render-frame snapshot passed to body.update(), so rendering does
-  // not allocate and a body cannot mutate `simVelocity`.
+  // not allocate and a body cannot mutate `simVelocity`. The writable twin
+  // keeps this overwritable in place; bodies only ever see `CharacterFrameState`.
   private readonly frameVelocity = new THREE.Vector3()
-  private readonly frameState: {
-    velocity: THREE.Vector3
-    facingYaw: number
-    grounded: boolean
-    landingFallDistance: number
-    paused: boolean
-    heldBlock: boolean
-    heldBlockCenter: THREE.Vector3
-  } = {
+  private readonly frameState: MutableCharacterFrameState = {
     velocity: this.frameVelocity,
     facingYaw: 0,
     grounded: false,

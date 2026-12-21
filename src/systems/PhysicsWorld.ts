@@ -22,7 +22,7 @@ const SUPPORT_FACE_EPSILON = 0.001
 const HEAD_SUPPORT_EPSILON = 1e-6
 
 /** Contact flags produced by one character movement step. */
-export interface CharacterMoveResult {
+interface CharacterMoveResult {
   grounded: boolean
   hitCeiling: boolean
   /**
@@ -34,7 +34,7 @@ export interface CharacterMoveResult {
 }
 
 /** The closest hit of a ray against the block world. */
-export interface RaycastHit {
+interface RaycastHit {
   /** Distance from the ray origin in world units. */
   distance: number
   /** World-space outward normal of the entered face; null when the origin starts inside. */
@@ -208,8 +208,9 @@ export class PhysicsWorld {
     skipInvisible = false,
   ): RaycastHit | null {
     // Holder object: the closure writes it, and property narrowing survives
-    // the call, unlike narrowing on closure-assigned locals.
-    const best = { hit: null as BlockHit | null, distance: Infinity }
+    // the call, unlike narrowing on closure-assigned locals. The hash only
+    // holds full blocks, so the generic `raycastBlock` hands back a Block hit.
+    const best = { hit: null as BlockHit<Block> | null, distance: Infinity }
     this.hash.raycast(origin, direction, maxDistance, (block) => {
       if (skipInvisible && block.invisible) {
         return best.hit === null ? null : best.distance
@@ -225,8 +226,7 @@ export class PhysicsWorld {
     if (best.hit === null) {
       return null
     }
-    // The hash only holds full blocks, so the hit shape is really a Block.
-    return { distance: best.hit.distance, normal: best.hit.normal, block: best.hit.block as Block }
+    return { distance: best.hit.distance, normal: best.hit.normal, block: best.hit.block }
   }
 
   /**

@@ -10,7 +10,7 @@ export interface ShakeAmplitudes {
 }
 
 /** Camera shake numbers: a trauma value in [0, 1] drives offsets scaled by its square. */
-export interface CameraShakeConfig {
+interface CameraShakeConfig {
   /** How much trauma drains per second, in trauma units. */
   readonly decayPerSecond: number
   /** Trauma floor at full walking speed while grounded; airborne the floor is 0. */
@@ -34,7 +34,7 @@ export interface CameraShakeConfig {
 }
 
 /** Projection and third person orbit numbers shared by the camera modules. */
-export interface CameraConfig {
+interface CameraConfig {
   /** Vertical field of view of the game camera, in degrees. */
   readonly fovDegrees: number
   /** Distance of the near and far clipping planes, in world units. */

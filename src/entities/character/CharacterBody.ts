@@ -33,6 +33,15 @@ export interface CharacterFrameState {
 }
 
 /**
+ * The producer-side twin of `CharacterFrameState`: the same fields, writable,
+ * so the simulating side can overwrite its one reused snapshot in place.
+ * Bodies receive the plain read-only interface.
+ */
+export type MutableCharacterFrameState = {
+  -readonly [K in keyof CharacterFrameState]: CharacterFrameState[K]
+}
+
+/**
  * Narrow interface for the player's visible body. Mounted under the player's
  * transform root so implementations own only their visual hierarchy,
  * animation, and GPU resources — never simulation state or world placement.

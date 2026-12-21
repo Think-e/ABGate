@@ -20,7 +20,7 @@ export const REQUIRED_STATE_NAMES: CharacterStateName[] = [
 ]
 
 /** Visible character model and its Mixamo animation clips. */
-export interface CharacterConfig {
+interface CharacterConfig {
   /** Directory under `public/` the merged character GLB lives in, with trailing slash. */
   readonly baseUrl: string
   /**
@@ -46,12 +46,14 @@ export interface CharacterConfig {
   /** Horizontal speed below which the character counts as standing still, in m/s. */
   readonly idleSpeedThreshold: number
   /**
-   * Ground speed each movement clip was authored for, in m/s: the clip plays
-   * at actualSpeed / referenceSpeed so the feet track the ground. Values are
+   * Ground speed each locomotion clip was authored for, in m/s: the clip plays
+   * at actualSpeed / referenceSpeed so the feet track the ground. Only the
+   * four locomotion states carry one; idle, jump, air, and landing always play
+   * at 1× (see `clipPlaybackRate`), so they get no entry at all. Values are
    * measured from the clips' foot swing (see the literal below); switch the
    * Mixamo clip when the rate needed to match 5 m/s looks absurd.
    */
-  readonly referenceSpeeds: Readonly<Record<CharacterStateName, number>>
+  readonly referenceSpeeds: Readonly<Partial<Record<CharacterStateName, number>>>
   /**
    * Falls shorter than this (in meters) do not trigger the landing crouch —
    * filters tiny settle drops on spawn without hiding a step-down or jump.
@@ -133,14 +135,10 @@ export const characterConfig: CharacterConfig = {
   // ~3.4 m/s static swing plus flight phase; walk-backward ~1.44 m/s;
   // strafe-left/right ~2.17 m/s). Recalibrate in the browser if needed.
   referenceSpeeds: {
-    idle: 1,
     forward: 3.8,
     backward: 1.5,
     left: 2.2,
     right: 2.2,
-    jump: 1,
-    air: 1,
-    landing: 1,
   },
   // Ignore tiny (< 20 cm) settle drops while still catching step-downs (40 cm)
   // and jumps (~1.1 m). A plain jump holds ≈0.38 s; the fall-damage line 3.5 m

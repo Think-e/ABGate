@@ -5,7 +5,7 @@ import { fromLocal, toLocal } from '../../core/math'
 import type { CharacterFrameState } from './CharacterBody'
 
 /** Seconds in `deltaTime` it takes the reach weight to move toward its target. */
-export interface ArmReachTiming {
+interface ArmReachTiming {
   readonly riseSeconds: number
   readonly fallSeconds: number
 }
@@ -31,7 +31,7 @@ export function advanceArmReachWeight(
  * sweeps the whole front out to the side, but stops short of crossing the
  * chest on the left.
  */
-export interface ArmReachLimits {
+interface ArmReachLimits {
   readonly leftRadians: number
   readonly rightRadians: number
 }
@@ -76,18 +76,19 @@ export function aimReachDirection(
 
 /**
  * One bone the reach overlays. `animated` is the local quaternion as the
- * mixer wrote it this frame, `overlayed` what the overlay left in the
- * property. PropertyMixer skips setValue when a clip's result is unchanged
- * since the previous frame (constant segments, clamped landing/jump end
- * poses), so the property can still hold last frame's aimed value; the pair
- * detects that and restores the true pose before overlaying again, keeping
- * the overlay from compounding onto itself.
+ * mixer wrote it this frame, `overlayQuaternion` what the overlay left in
+ * the property. PropertyMixer skips setValue when a clip's result is
+ * unchanged since the previous frame (constant segments, clamped
+ * landing/jump end poses), so the property can still hold last frame's aimed
+ * value; `isOverlaid` plus that stored quaternion detect it and restore the
+ * true pose before overlaying again, keeping the overlay from compounding
+ * onto itself.
  */
 interface OverlaidBone {
   readonly bone: THREE.Bone
   readonly animated: THREE.Quaternion
-  readonly overlayed: THREE.Quaternion
-  overlaid: boolean
+  readonly overlayQuaternion: THREE.Quaternion
+  isOverlaid: boolean
 }
 
 /**
@@ -149,14 +150,14 @@ export class ArmReachOverlay {
               {
                 bone: arm,
                 animated: new THREE.Quaternion(),
-                overlayed: new THREE.Quaternion(),
-                overlaid: false,
+                overlayQuaternion: new THREE.Quaternion(),
+                isOverlaid: false,
               },
               {
                 bone: forearm,
                 animated: new THREE.Quaternion(),
-                overlayed: new THREE.Quaternion(),
-                overlaid: false,
+                overlayQuaternion: new THREE.Quaternion(),
+                isOverlaid: false,
               },
             ],
             hand,
@@ -189,10 +190,10 @@ export class ArmReachOverlay {
     // The property equals what the overlay wrote last frame exactly when the
     // mixer skipped the write; put the animated pose back before overlaying.
     for (const entry of chain.bones) {
-      if (entry.overlaid && entry.bone.quaternion.equals(entry.overlayed)) {
+      if (entry.isOverlaid && entry.bone.quaternion.equals(entry.overlayQuaternion)) {
         entry.bone.quaternion.copy(entry.animated)
       }
-      entry.overlaid = false
+      entry.isOverlaid = false
     }
     const [upper, forearm] = chain.bones
     const armBone = upper.bone
@@ -220,8 +221,8 @@ export class ArmReachOverlay {
     this.scratchLocalAim.copy(this.scratchParentWorldQuat).invert()
     this.scratchLocalAim.multiply(this.scratchAimRotation).multiply(this.scratchParentWorldQuat)
     armBone.quaternion.premultiply(this.scratchLocalAim)
-    upper.overlayed.copy(armBone.quaternion)
-    upper.overlaid = true
+    upper.overlayQuaternion.copy(armBone.quaternion)
+    upper.isOverlaid = true
 
     // Straighten the elbow: refresh the chain with the aimed arm, then turn
     // the forearm so it lines up with the upper arm (a fraction under full
@@ -240,8 +241,8 @@ export class ArmReachOverlay {
     this.scratchLocalAim.multiply(this.scratchAimRotation).multiply(this.scratchParentWorldQuat)
     forearm.animated.copy(forearmBone.quaternion)
     forearmBone.quaternion.premultiply(this.scratchLocalAim)
-    forearm.overlayed.copy(forearmBone.quaternion)
-    forearm.overlaid = true
+    forearm.overlayQuaternion.copy(forearmBone.quaternion)
+    forearm.isOverlaid = true
   }
 
   /**
@@ -258,9 +259,9 @@ export class ArmReachOverlay {
   /** Put the animated pose back on every bone the reach still overlays. */
   private restoreAnimatedPose(): void {
     for (const entry of this.chain?.bones ?? []) {
-      if (entry.overlaid) {
+      if (entry.isOverlaid) {
         entry.bone.quaternion.copy(entry.animated)
-        entry.overlaid = false
+        entry.isOverlaid = false
       }
     }
   }

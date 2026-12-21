@@ -124,11 +124,7 @@ export class GameSession {
     this.pendingDeathRestart = false
     this.clearedThisRun = false
     this.setState('playing')
-    eventBus.emit('game:runStarted', {
-      levelId: level.id,
-      elapsedSeconds: this.elapsedSecondsValue,
-      deaths: this.deathsValue,
-    })
+    eventBus.emit('game:runStarted', { levelId: level.id })
   }
 
   /** Restart the loaded level as a fresh run (restart buttons). */

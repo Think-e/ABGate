@@ -55,7 +55,7 @@ export function selectAnimationState(
 }
 
 /** Character-space speed readings, reusable like `CharacterAnimationInput`. */
-export interface CharacterSpeedComponents {
+interface CharacterSpeedComponents {
   speed: number
   forwardComponent: number
   lateralComponent: number
@@ -81,7 +81,7 @@ export function characterSpaceSpeeds(
 }
 
 /** Parameters shaping how long a landing holds its cushion clip. */
-export interface LandingHoldConfig {
+interface LandingHoldConfig {
   readonly landingMinFallDistance: number
   readonly landingHoldBaseSeconds: number
   readonly landingHoldPerMeter: number
@@ -104,16 +104,17 @@ export function landingHoldDuration(fallDistance: number, config: LandingHoldCon
 /**
  * Playback rate for `state` at horizontal ground `speed`: locomotion clips
  * scale proportionally to `speed / referenceSpeeds[state]` so feet track the
- * ground, while non-locomotion clips always play at 1×.
+ * ground, while non-locomotion clips — and locomotion clips with no measured
+ * reference — always play at 1×.
  */
 export function clipPlaybackRate(
   state: CharacterStateName,
   speed: number,
-  referenceSpeeds: Readonly<Record<CharacterStateName, number>>,
+  referenceSpeeds: Readonly<Partial<Record<CharacterStateName, number>>>,
 ): number {
   if (state === 'idle' || state === 'jump' || state === 'air' || state === 'landing') {
     return 1
   }
   const reference = referenceSpeeds[state]
-  return reference > 0 ? speed / reference : 1
+  return reference !== undefined && reference > 0 ? speed / reference : 1
 }

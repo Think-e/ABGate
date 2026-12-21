@@ -133,7 +133,7 @@ describe('GameSession', () => {
 
       session.startLevel(LEVEL_A)
 
-      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }])
+      expect(runs).toEqual([{ levelId: 'a' }])
     })
 
     it('announces the fresh run even when the flow state does not change', () => {
@@ -152,10 +152,7 @@ describe('GameSession', () => {
       session.startLevel(LEVEL_A) // the restart button while playing
 
       expect(transitions).toEqual([{ state: 'playing', previous: 'menu' }]) // the restart adds none
-      expect(runs).toEqual([
-        { levelId: 'a', elapsedSeconds: 0, deaths: 0 },
-        { levelId: 'a', elapsedSeconds: 0, deaths: 0 },
-      ])
+      expect(runs).toEqual([{ levelId: 'a' }, { levelId: 'a' }])
     })
 
     it('switches levels from any state and zeroes the statistics', () => {
@@ -233,7 +230,7 @@ describe('GameSession', () => {
       host.step(1 / 60)
 
       expect(world.loaded).toHaveLength(2) // the respawn did reload
-      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }]) // the start only
+      expect(runs).toEqual([{ levelId: 'a' }]) // the start only
     })
 
     it('ignores deaths while not playing', () => {
@@ -486,7 +483,7 @@ describe('GameSession', () => {
       session.openMenu()
       session.resume()
 
-      expect(runs).toEqual([{ levelId: 'a', elapsedSeconds: 0, deaths: 0 }])
+      expect(runs).toEqual([{ levelId: 'a' }])
     })
 
     it('openMenu() from cleared pauses over the finished level', () => {

@@ -1,10 +1,10 @@
 import type { Vector3 } from 'three'
 
-import type { AudioBus } from '../config/audio'
+import type { AudioBus, AudioClipName } from '../config/audio'
 
-// Re-exported for consumers of this interface: the type is defined in config
-// (the bottom layer).
-export type { AudioBus }
+// Re-exported for consumers of this interface: the types are defined in
+// config (the bottom layer).
+export type { AudioBus, AudioClipName }
 
 /** Optional modifiers of one play call. All fields are optional. */
 export interface PlayOptions {
@@ -30,17 +30,19 @@ export interface PlayOptions {
  */
 export interface AudioSink {
   /**
-   * Play one shot of `clip` (a key of `audioConfig.clips`). Silently dropped
-   * before the sink is ready or beyond its voice cap.
+   * Play one shot of `clip` — a manifest key (`AudioClipName`), so an unknown
+   * name cannot compile. Silently dropped before the sink is ready or beyond
+   * its voice cap.
    */
-  play(clip: string, options?: PlayOptions): void
+  play(clip: AudioClipName, options?: PlayOptions): void
   /**
-   * Declare a loop voice's target loudness in [0, 1] (0 = silent); the sink
-   * fades toward it and starts or stops the underlying source on its own.
-   * Declarations may arrive every frame — repeating the same value is free.
-   * `position` is reserved for future positional loops.
+   * Declare the loop voice `clip`'s target loudness in [0, 1] (0 = silent);
+   * the sink fades toward it and starts or stops the underlying source on its
+   * own. One loop voice per clip name: declaring the same clip again only
+   * retargets it. Declarations may arrive every frame — repeating the same
+   * value is free.
    */
-  setLoop(key: string, clip: string, gain: number, position?: Vector3): void
+  setLoop(clip: AudioClipName, gain: number): void
   /**
    * Place the hearer in the world: `position` in world units, `forward` the
    * unit view direction. Directional panning and distance attenuation of

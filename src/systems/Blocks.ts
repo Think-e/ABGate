@@ -12,7 +12,7 @@ import { fromLocal, rotationExpandedHalfExtents, toLocal } from '../core/math'
  * - `falling`: unsupported, moving straight down until it lands on a support
  *   (which may be the character's head).
  */
-export type BlockState = 'resting' | 'held' | 'falling'
+type BlockState = 'resting' | 'held' | 'falling'
 
 /** Creation parameters for one block. `size` is the full local size. */
 export interface BlockSpec {
@@ -55,10 +55,14 @@ export interface Block extends BlockShape {
   fallSpeed: number
 }
 
-/** The closest hit of a ray against one block. */
-export interface BlockHit {
-  /** The hit shape; a full Block when the ray came from the block world. */
-  readonly block: BlockShape
+/**
+ * The closest hit of a ray against one block. Generic over the block type so
+ * a caller raycasting full `Block`s gets them back as `Block`s, while the
+ * geometry helpers only ever need the pose.
+ */
+export interface BlockHit<T extends BlockShape = BlockShape> {
+  /** The hit shape; the same object that was passed in. */
+  readonly block: T
   /** Distance from the ray origin in world units; 0 when the origin starts inside the block. */
   readonly distance: number
   /** World-space outward normal of the entered face; null when the origin starts inside. */
@@ -243,12 +247,12 @@ export function closestFootprintPoint(
  * local frame. `direction` is normalized internally, so the distance is in
  * world units regardless of the direction's length.
  */
-export function raycastBlock(
+export function raycastBlock<T extends BlockShape>(
   origin: THREE.Vector3,
   direction: THREE.Vector3,
   maxDistance: number,
-  block: BlockShape,
-): BlockHit | null {
+  block: T,
+): BlockHit<T> | null {
   scratchDirection.copy(direction)
   if (scratchDirection.lengthSq() === 0) {
     return null

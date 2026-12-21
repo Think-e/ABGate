@@ -103,7 +103,7 @@ export interface GameEvents {
    * silent). Death respawns are not a new run — the statistics survive them —
    * and announce through `player:spawned` / the world events instead.
    */
-  'game:runStarted': { levelId: string; elapsedSeconds: number; deaths: number }
+  'game:runStarted': { levelId: string }
   'input:keyDown': { code: string }
   'input:keyUp': { code: string }
   'input:keyRepeat': { code: string }

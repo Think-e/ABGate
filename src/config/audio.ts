@@ -1,17 +1,17 @@
 /**
- * The three output buses of the audio system. Declared in config (the bottom
- * layer) so the core output layer and the director both reference it.
+ * The output buses of the audio system. Declared in config (the bottom layer)
+ * so the core output layer and the director both reference it.
  * - `sfx`: world and gameplay sounds.
  * - `ui`: flow and menu sounds; menu ducking never touches this bus.
- * - `ambience`: level-wide loops (currently unused; reserved for ambient sound).
+ * Ambient sound (a planned follow-up) adds its bus here when it lands.
  */
-export const audioBuses = ['sfx', 'ui', 'ambience'] as const
+export const audioBuses = ['sfx', 'ui'] as const
 
 /** One of the output buses in `audioBuses`. */
 export type AudioBus = (typeof audioBuses)[number]
 
 /** One playable entry of the manifest: a named sound and how it plays. */
-export interface AudioClip {
+interface AudioClip {
   /**
    * Files under `baseUrl`, played round-robin so repeated triggers do not
    * sound identical. Every file must exist under `public/audio/` (the asset
@@ -22,17 +22,10 @@ export interface AudioClip {
   readonly gain: number
   /** Which bus the clip plays through; menu ducking spares `ui`. */
   readonly bus: AudioBus
-  /**
-   * Play only [start, start + duration] seconds of each file (reserved for
-   * future trimmed clips); unset plays the whole file.
-   */
-  readonly trim?: readonly [number, number]
-  /** Seamless loop range in seconds; the whole file when omitted. */
-  readonly loop?: readonly [number, number]
 }
 
 /** Audio output configuration: routing, voice limits, and the manifest. */
-export interface AudioConfig {
+interface AudioConfig {
   /** Directory under `public/` the sound files live in, with trailing slash. */
   readonly baseUrl: string
   /** Master output gain applied after the three buses. */
@@ -107,10 +100,10 @@ export interface AudioConfig {
   readonly clips: Readonly<Record<string, AudioClip>>
 }
 
-export const audioConfig: AudioConfig = {
+export const audioConfig = {
   baseUrl: 'audio/',
   masterGain: 0.9,
-  busGains: { sfx: 1, ui: 0.9, ambience: 0.7 },
+  busGains: { sfx: 1, ui: 0.9 },
   duckFactor: 0.35,
   duckRampSeconds: 0.08,
   maxVoices: 24,
@@ -272,4 +265,10 @@ export const audioConfig: AudioConfig = {
       bus: 'sfx',
     },
   },
-}
+  // `satisfies` keeps every entry honest against `AudioConfig` while
+  // preserving the manifest's exact keys: they become `AudioClipName`, so the
+  // sink and the director can only name clips that exist.
+} satisfies AudioConfig
+
+/** One manifest key: the only valid `clip` argument of `AudioSink`. */
+export type AudioClipName = keyof typeof audioConfig.clips

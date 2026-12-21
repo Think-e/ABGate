@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { LevelTuning } from '../config/level'
 
 /** Plain three-component vector tuple so level definitions stay JSON-serializable. */
-export type Vec3 = readonly [number, number, number]
+type Vec3 = readonly [number, number, number]
 
 /** One solid block in a level definition. `size` is the full local size. */
 export interface LevelBlockSpec {
@@ -56,14 +56,14 @@ export interface LevelGoalSpec {
 }
 
 /** Optional reference grid drawn on the ground plane. */
-export interface LevelGridSpec {
+interface LevelGridSpec {
   readonly size: number
   readonly divisions: number
   readonly y?: number
 }
 
 /** Sky, base lighting, and optional ground grid for a level. */
-export interface LevelEnvironmentSpec {
+interface LevelEnvironmentSpec {
   readonly skyColor: number
   readonly ambientColor: number
   readonly ambientIntensity: number
@@ -77,7 +77,7 @@ export interface LevelEnvironmentSpec {
  * Playable interior bounds for auto-generating non-overlapping invisible air
  * walls around the level perimeter and overhead.
  */
-export interface LevelBoundsSpec {
+interface LevelBoundsSpec {
   readonly minX: number
   readonly maxX: number
   readonly minZ: number

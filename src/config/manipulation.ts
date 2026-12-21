@@ -1,5 +1,5 @@
 /** Block manipulation ranges, speeds, mana costs, and highlight visuals. */
-export interface ManipulationConfig {
+interface ManipulationConfig {
   /** Interaction range, from the character's center to the block's surface. */
   readonly reachDistance: number
   /** Hold range: a held block is released automatically once the character

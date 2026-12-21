@@ -81,7 +81,7 @@ describe('RiggedCharacterBody', () => {
 
     // Move at half the forward reference speed: finish the crossfade first, then step 0.2 s
     // so Hips rises by 0.2 * 0.5 * 10 = 1.0 m (instead of 2.0 m at 1x).
-    const halfSpeed = characterConfig.referenceSpeeds.forward * 0.5
+    const halfSpeed = (characterConfig.referenceSpeeds.forward ?? 1) * 0.5
     const forwardVel = new THREE.Vector3(0, 0, -halfSpeed)
     body.update(characterConfig.crossFadeSeconds + 0.05, frameState({ velocity: forwardVel }))
     expect(body.state).toBe('forward')

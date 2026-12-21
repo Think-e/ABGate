@@ -213,9 +213,9 @@ export class GameAudio {
       this.rotateActivity = 0
       this.carryActivity = 0
     }
-    this.sink.setLoop('rotateLoop', 'rotateLoop', this.rotateActivity)
-    this.sink.setLoop('carryLoop', 'carryLoop', this.carryActivity)
-    this.sink.setLoop('litLoop', 'litLoop', this.playing && this.lit ? 1 : 0)
+    this.sink.setLoop('rotateLoop', this.rotateActivity)
+    this.sink.setLoop('carryLoop', this.carryActivity)
+    this.sink.setLoop('litLoop', this.playing && this.lit ? 1 : 0)
   }
 
   /**

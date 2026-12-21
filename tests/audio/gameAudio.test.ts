@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { audioConfig } from '../../src/config/audio'
-import type { AudioBus, AudioSink, PlayOptions } from '../../src/core/AudioSink'
+import type { AudioBus, AudioClipName, AudioSink, PlayOptions } from '../../src/core/AudioSink'
 import { eventBus } from '../../src/core/EventBus'
 import { input } from '../../src/core/InputManager'
 import type { Game } from '../../src/game'
@@ -18,16 +18,16 @@ import { press, release } from '../helpers/inputEvents'
 class RecordingSink implements AudioSink {
   readonly played: Array<{ clip: string; options?: PlayOptions }> = []
   readonly busGains = new Map<AudioBus, number>()
-  readonly loopCalls: Array<{ key: string; gain: number }> = []
+  readonly loopCalls: Array<{ clip: AudioClipName; gain: number }> = []
   readonly listenerCalls: Array<{ position: THREE.Vector3; forward: THREE.Vector3 }> = []
   stopAllCalls = 0
 
-  play(clip: string, options?: PlayOptions): void {
+  play(clip: AudioClipName, options?: PlayOptions): void {
     this.played.push({ clip, options })
   }
 
-  setLoop(key: string, _clip: string, gain: number): void {
-    this.loopCalls.push({ key, gain })
+  setLoop(clip: AudioClipName, gain: number): void {
+    this.loopCalls.push({ clip, gain })
   }
 
   setListener(position: THREE.Vector3, forward: THREE.Vector3): void {
@@ -51,10 +51,10 @@ class RecordingSink implements AudioSink {
     return this.played.filter((play) => play.clip === clip)
   }
 
-  /** The latest target declared for one loop key. */
-  lastLoopTarget(key: string): number | undefined {
+  /** The latest target declared for one loop. */
+  lastLoopTarget(clip: AudioClipName): number | undefined {
     for (let i = this.loopCalls.length - 1; i >= 0; i--) {
-      if (this.loopCalls[i].key === key) return this.loopCalls[i].gain
+      if (this.loopCalls[i].clip === clip) return this.loopCalls[i].gain
     }
     return undefined
   }
@@ -202,7 +202,7 @@ describe('GameAudio through the real createGame wiring', () => {
 
     expect(sink.stopAllCalls).toBe(1)
     eventBus.emit('player:landed', { fallDistance: 2 })
-    eventBus.emit('game:runStarted', { levelId: 'a', elapsedSeconds: 0, deaths: 0 })
+    eventBus.emit('game:runStarted', { levelId: 'a' })
     expect(sink.playsOf('land')).toHaveLength(0)
     expect(sink.playsOf('runStart')).toHaveLength(1) // only the beforeEach one
   })

@@ -2,7 +2,7 @@ import type { CharacterShape } from './player'
 import { playerConfig } from './player'
 
 /** Searchlight simulation numbers plus the beam renderer's visual parameters. */
-export interface SearchlightsConfig {
+interface SearchlightsConfig {
   /** Health drained per second while the character stands in a beam. */
   readonly damagePerSecond: number
   /** Character collision cylinder the three body samples sit on. */

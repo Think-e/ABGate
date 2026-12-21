@@ -1,5 +1,5 @@
 /** Loop timing and render sizing numbers owned by `core/Engine`. */
-export interface EngineConfig {
+interface EngineConfig {
   /** Fixed simulation step length, in seconds (60 Hz). */
   readonly fixedDeltaTime: number
   /** Most fixed steps run per rendered frame; excess time is dropped. */

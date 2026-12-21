@@ -191,19 +191,19 @@ describe('CharacterLocomotion', () => {
 
     it('scales locomotion clips proportionally to speed / referenceSpeed', () => {
       expect(clipPlaybackRate('forward', 5, characterConfig.referenceSpeeds)).toBeCloseTo(
-        5 / characterConfig.referenceSpeeds.forward,
+        5 / (characterConfig.referenceSpeeds.forward ?? 1),
         5,
       )
       expect(clipPlaybackRate('backward', 2.5, characterConfig.referenceSpeeds)).toBeCloseTo(
-        2.5 / characterConfig.referenceSpeeds.backward,
+        2.5 / (characterConfig.referenceSpeeds.backward ?? 1),
         5,
       )
       expect(clipPlaybackRate('left', 4, characterConfig.referenceSpeeds)).toBeCloseTo(
-        4 / characterConfig.referenceSpeeds.left,
+        4 / (characterConfig.referenceSpeeds.left ?? 1),
         5,
       )
       expect(clipPlaybackRate('right', 4, characterConfig.referenceSpeeds)).toBeCloseTo(
-        4 / characterConfig.referenceSpeeds.right,
+        4 / (characterConfig.referenceSpeeds.right ?? 1),
         5,
       )
     })

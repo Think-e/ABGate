@@ -1,5 +1,5 @@
 /** Level dressing (start marker, goal pad) and level-wide shadow parameters. */
-export interface WorldConfig {
+interface WorldConfig {
   /** Vertical offset from the player cylinder center at rest (top + 1.15) to
    * just above the supporting ground face, avoiding z-fighting on the start
    * pad. Half height + contact skin − z-fight margin; keep in sync with

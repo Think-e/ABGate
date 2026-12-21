@@ -29,7 +29,7 @@ export interface ViewPitchSpec {
  * Character movement, view control, jumping, spawn point, collision shape,
  * and the default body's color.
  */
-export interface PlayerConfig {
+interface PlayerConfig {
   /** Target walking speed, in world units per second. */
   readonly moveSpeed: number
   /** How fast velocity approaches the input direction, as exponential damping per second. */
