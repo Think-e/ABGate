@@ -326,6 +326,14 @@ export class Player {
     return this.simPosition
   }
 
+  /**
+   * The simulation position's feet height — the cylinder's center minus its
+   * half height; the level's fall-death line is compared against this.
+   */
+  get feetY(): number {
+    return this.simPosition.y - CHARACTER_SHAPE.halfHeight
+  }
+
   /** The authoritative simulation facing yaw, in radians, wrapped to [-π, π). */
   get simulationYaw(): number {
     return this.currentYaw
@@ -421,9 +429,11 @@ export class Player {
     }
     // One impact per wall hit: only the first step into a wall removes near
     // full speed — afterwards the damped key re-applies a small residue the
-    // threshold ignores, so pushing along the wall stays silent.
+    // threshold ignores, so pushing along the wall stays silent. The payload
+    // is the removed speed beyond the threshold: the amount every reaction
+    // (shake, sound) scales with.
     if (contact.wallSpeed > WALL_HIT_MIN_SPEED) {
-      eventBus.emit('player:hitWall', { speed: contact.wallSpeed })
+      eventBus.emit('player:hitWall', { excessSpeed: contact.wallSpeed - WALL_HIT_MIN_SPEED })
     }
 
     // Track the fall for damage: the peak covers the whole airborne phase, so

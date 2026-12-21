@@ -19,7 +19,7 @@ const samplePoint = new THREE.Vector3()
 const offset = new THREE.Vector3()
 const direction = new THREE.Vector3()
 
-/** Narrow damage interface `PlayerVitals` satisfies structurally. */
+/** Narrow damage interface `PlayerDamage` satisfies structurally. */
 export interface DamageSink {
   damage(amount: number, source: DamageSource): void
 }

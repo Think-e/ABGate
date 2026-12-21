@@ -71,6 +71,16 @@ describe('CameraShake', () => {
     )
   })
 
+  it('adds trauma per meter of landing and per m/s of wall impact', () => {
+    shake.addLanding(0.5) // 0.6 trauma per meter × 0.5
+    shake.addWallHit(2) // + 0.25 per m/s × 2; the hit rewinds the clock again
+    shake.update(QUARTER_PERIOD, 0) // the quarter period drains 2/9 of full trauma
+    shake.apply(camera, SHAKE.thirdPerson)
+
+    const scale = (SHAKE.landingTraumaPerMeter * 0.5 + SHAKE.wallTraumaPerSpeed * 2 - 2 / 9) ** 2
+    expect(camera.position.x).toBeCloseTo(1 + SHAKE.thirdPerson.positionAmplitude * scale, 5)
+  })
+
   it('holds the trauma at the movement floor and scales offsets by its square', () => {
     // Full speed while grounded: the floor re-raises the trauma to moveTrauma
     // every frame even as the decay drains it.

@@ -3,7 +3,6 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { audioConfig } from '../../src/config/audio'
-import { playerConfig } from '../../src/config/player'
 import type { AudioBus, AudioSink, PlayOptions } from '../../src/core/AudioSink'
 import { eventBus } from '../../src/core/EventSystem'
 import { input } from '../../src/core/InputManager'
@@ -155,9 +154,9 @@ describe('GameAudio through the real createGame wiring', () => {
   })
 
   it('maps the wall-impact volume to the speed beyond the hit threshold', () => {
-    // Speeds past the director's threshold (read from the same player config).
-    eventBus.emit('player:hitWall', { speed: playerConfig.wallHitMinSpeed + 1 })
-    eventBus.emit('player:hitWall', { speed: playerConfig.wallHitMinSpeed + 6 })
+    // The payload is already the amount beyond the threshold.
+    eventBus.emit('player:hitWall', { excessSpeed: 1 })
+    eventBus.emit('player:hitWall', { excessSpeed: 6 })
 
     const plays = sink.playsOf('wallHit')
     expect(plays).toHaveLength(2)

@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import { audioBuses, audioConfig } from '../config/audio'
-import { playerConfig } from '../config/player'
 import type { AudioSink } from '../core/AudioSink'
 import type { Engine } from '../core/Engine'
 import type { GameFlowState, ManipulationStepFeedback } from '../core/EventSystem'
@@ -92,13 +91,16 @@ export class GameAudio {
         })
       }),
 
-      eventBus.on('player:hitWall', ({ speed }) => {
+      eventBus.on('player:hitWall', ({ excessSpeed }) => {
         const { wallHit } = audioConfig
-        // Loudness follows the speed the wall actually removed, past the
-        // threshold a graze stays silent under.
-        const excess = speed - playerConfig.wallHitMinSpeed
+        // Loudness follows the speed the wall actually removed: the payload
+        // is already the amount beyond the threshold a graze stays silent
+        // under.
         this.sink.play('wallHit', {
-          volume: Math.min(wallHit.maxVolume, wallHit.baseVolume + wallHit.volumePerSpeed * excess),
+          volume: Math.min(
+            wallHit.maxVolume,
+            wallHit.baseVolume + wallHit.volumePerSpeed * excessSpeed,
+          ),
         })
       }),
 

@@ -41,9 +41,11 @@ export interface GameEvents {
   /**
    * A wall removed more than the impact threshold of speed this step; raised
    * once per impact — a held key pressing into the wall keeps removing only a
-   * damped residue, below the threshold, so it does not re-raise this.
+   * damped residue, below the threshold, so it does not re-raise this. The
+   * payload is the removed speed beyond that threshold: the amount both
+   * reactions (camera shake, impact sound) scale with.
    */
-  'player:hitWall': { speed: number }
+  'player:hitWall': { excessSpeed: number }
   /**
    * The character launched into a jump this fixed step. Buffered jumps
    * (pressed slightly before landing) and coyote jumps (pressed shortly after

@@ -1,23 +1,16 @@
 import type { PerspectiveCamera } from 'three'
 
 import { GameAudio } from './audio/GameAudio'
-import type { ShakeAmplitudes, ViewMode } from './config/camera'
-import { cameraConfig } from './config/camera'
-import type { DamageConfig } from './config/damage'
-import { damageConfig } from './config/damage'
 import { resolveLevelTuning } from './config/level'
-import { playerConfig } from './config/player'
 import type { AudioSink } from './core/AudioSink'
 import { silentAudioSink } from './core/AudioSink'
 import type { Engine } from './core/Engine'
 import { eventBus } from './core/EventSystem'
-import { CameraShake } from './entities/camera/CameraShake'
-import { FirstPersonCamera } from './entities/camera/FirstPersonCamera'
-import type { PlayerCamera } from './entities/camera/PlayerCamera'
-import { ThirdPersonCamera } from './entities/camera/ThirdPersonCamera'
+import { CameraDriver } from './entities/camera/CameraDriver'
 import type { CharacterBody } from './entities/character/CharacterBody'
 import { Manipulation } from './entities/Manipulation'
 import { Player } from './entities/Player'
+import { PlayerDamage } from './entities/PlayerDamage'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { DEFAULT_LEVEL } from './levels'
 import { GameSession } from './session/GameSession'
@@ -32,10 +25,6 @@ import { toVector3 } from './world/LevelData'
 import { Searchlights } from './world/Searchlights'
 import { World } from './world/World'
 
-// The character cylinder's half height, to compare feet (not center) against
-// the level's fall-death line.
-const CHARACTER_HALF_HEIGHT = playerConfig.characterShape.halfHeight
-
 /**
  * A running game: every system plus the teardown matching its wiring. The
  * DEV-only `window.__game` handle is this object.
@@ -49,6 +38,7 @@ export interface Game {
   readonly manipulation: Manipulation
   readonly searchlights: Searchlights
   readonly vitals: PlayerVitals
+  readonly playerDamage: PlayerDamage
   readonly session: GameSession
   /** The audio director; sounds only through the sink `options.audio` provided. */
   readonly audio: GameAudio
@@ -92,12 +82,12 @@ export function createGame(
   initialLevel: LevelData = DEFAULT_LEVEL,
   options?: CreateGameOptions,
 ): Game {
-  // Settle-frame damage rules in effect for the loaded level: the config
-  // defaults, refreshed on every world load with the level's `tuning`.
-  let activeDamage: DamageConfig = { ...damageConfig }
-
   // Health and mana pools; the mana side is charged by the manipulation system.
   const vitals = new PlayerVitals()
+  // The settle-frame damage rules in effect for the loaded level: every
+  // damage source funnels through them into the pools, refreshed on every
+  // world load with the level's `tuning`.
+  const playerDamage = new PlayerDamage(vitals)
 
   const physics = new PhysicsWorld()
 
@@ -106,34 +96,15 @@ export function createGame(
   const blockRenderer = new BlockRenderer(engine, engine.getScene())
   // Searchlight beams drain health; occlusion is simulated with the same raycast
   // the shadow map renders, so hiding in a block's shadow stops the damage.
-  const searchlights = new Searchlights(physics, vitals)
+  const searchlights = new Searchlights(physics, playerDamage)
   const world = new World(engine, engine.getScene(), physics, blockRenderer, searchlights)
   const player = new Player(engine, physics)
-  // One pose writer per view mode; the camera step of the per-frame pipeline
-  // below is the only per-frame camera writer, so the two poses cannot fight
-  // over the camera. Its slot in that pipeline is after Player.syncRender,
-  // before Manipulation's pointer pick.
-  const cameraPoses: Readonly<Record<ViewMode, PlayerCamera>> = {
-    firstPerson: new FirstPersonCamera(camera, player),
-    thirdPerson: new ThirdPersonCamera(camera, player, physics),
-  }
-  // The shake rides on the finished pose inside the same step, so the poses
-  // and the shake still cannot fight over the camera: base pose first, then
-  // the offset along the camera's own axes. Paused, the shake's clock and
-  // decay freeze and the offset stays as drawn behind the menu.
-  const shakeAmplitudes: Readonly<Record<ViewMode, ShakeAmplitudes>> = {
-    firstPerson: cameraConfig.shake.firstPerson,
-    thirdPerson: cameraConfig.shake.thirdPerson,
-  }
-  const cameraShake = new CameraShake()
-  const unsubscribeShakeLanded = eventBus.on('player:landed', ({ fallDistance }) => {
-    cameraShake.add(cameraConfig.shake.landingTraumaPerMeter * fallDistance)
-  })
-  // Wall impact: the speed beyond the threshold sets the intensity, so a
-  // barely-too-fast graze shakes less than a full-speed crash.
-  const unsubscribeShakeWallHit = eventBus.on('player:hitWall', ({ speed }) => {
-    cameraShake.add(cameraConfig.shake.wallTraumaPerSpeed * (speed - playerConfig.wallHitMinSpeed))
-  })
+  // The camera driver: pose first, then the shake rides on the finished pose
+  // along the camera's own axes, so the two cannot fight over the camera. Its
+  // slot in the per-frame pipeline below is after Player.syncRender, before
+  // Manipulation's pointer pick; the shake's trauma inputs are its own bus
+  // subscriptions.
+  const cameraDriver = new CameraDriver(engine, camera, player, physics)
   const manipulation = new Manipulation(engine, physics, player, vitals)
   // The reach pose: the player's body reads the held block per rendered frame
   // to aim the right arm, so the wiring goes through a provider instead of
@@ -153,7 +124,7 @@ export function createGame(
   // load, after `world.currentLevel` is updated.
   const applyLevelTuning = (): void => {
     const tuning = resolveLevelTuning(world.currentLevel)
-    activeDamage = tuning.damage
+    playerDamage.applyTuning(tuning)
     vitals.applyTuning(tuning)
     // A level load is a run (re)start: full pools at the level's maxima. The
     // spawn path's own reset re-runs to the same effect.
@@ -166,13 +137,11 @@ export function createGame(
   // its `world:loaded` reaches every listener the way each later load does.
   world.load(initialLevel)
 
-  // Landing damage: the player reports how far it fell, the excess over the
-  // safe height is deducted.
+  // Landing damage: the player reports how far it fell; the safe height and
+  // per-meter rule live in `PlayerDamage`. (The camera shake reads the same
+  // report, wired inside `CameraDriver`.)
   const unsubscribeLanded = eventBus.on('player:landed', ({ fallDistance }) => {
-    const excess = fallDistance - activeDamage.safeFallHeight
-    if (excess > 0) {
-      vitals.damage(excess * activeDamage.fallDamagePerMeter, 'fall')
-    }
+    playerDamage.applyFall(fallDistance)
   })
 
   // Flow state machine. It starts paused in the level menu, with this default
@@ -206,9 +175,7 @@ export function createGame(
       const { headImpacts, landings } = physics.step(deltaTime)
       audio.blocksLanded(landings)
       for (const { impactSpeed } of headImpacts) {
-        if (impactSpeed >= activeDamage.headImpactMinSpeed) {
-          vitals.damage(impactSpeed * activeDamage.headImpactDamagePerSpeed, 'headImpact')
-        }
+        playerDamage.applyHeadImpact(impactSpeed)
       }
     },
     (deltaTime) => player.fixedUpdate(deltaTime),
@@ -220,8 +187,8 @@ export function createGame(
     (deltaTime) => vitals.tick(deltaTime),
     () => {
       const level = world.currentLevel
-      if (level && player.simulationPosition.y - CHARACTER_HALF_HEIGHT <= level.fallDeathY) {
-        vitals.depleteHealth('fall')
+      if (level && player.feetY <= level.fallDeathY) {
+        playerDamage.applyFallDeath()
       }
     },
     (deltaTime) => session.fixedUpdate(deltaTime),
@@ -240,8 +207,8 @@ export function createGame(
   // 1. block instances and 2. searchlight beams blend toward the frame; only
   //    the renderer reads them;
   // 3. the character blends its root and updates its body;
-  // 4. the camera pose is written from the blended character, then the shake
-  //    rides on it. Every later step that reads the camera — the pointer
+  // 4. the camera driver writes the pose from the blended character, then the
+  //    shake rides on it. Every later step that reads the camera — the pointer
   //    pick, the debug readout, the audio listener — reads this finished
   //    pose, never the previous frame's;
   // 5. the pointer pick casts through that pose, so it picks what this frame
@@ -253,20 +220,7 @@ export function createGame(
     () => blockRenderer.sync(),
     () => world.searchlightRenderer.sync(),
     (deltaTime) => player.syncRender(deltaTime),
-    (deltaTime) => {
-      cameraPoses[player.viewMode].apply()
-      // The movement floor reads the simulation truth: grounded horizontal
-      // speed over full walk speed, no floor while airborne. Its damped
-      // velocity is what makes the shake's start and stop smooth.
-      if (!engine.isSimulationPaused) {
-        const velocity = player.velocity
-        const moveRatio = player.grounded
-          ? Math.hypot(velocity.x, velocity.z) / playerConfig.moveSpeed
-          : 0
-        cameraShake.update(deltaTime, moveRatio)
-      }
-      cameraShake.apply(camera, shakeAmplitudes[player.viewMode])
-    },
+    (deltaTime) => cameraDriver.update(deltaTime),
     () => manipulation.update(),
     () => hud.update(),
     (deltaTime) => debugPanel.update(deltaTime),
@@ -315,6 +269,7 @@ export function createGame(
     manipulation,
     searchlights,
     vitals,
+    playerDamage,
     session,
     audio,
     dispose() {
@@ -336,8 +291,7 @@ export function createGame(
       debugPanel.dispose()
       hud.dispose()
       manipulation.dispose()
-      unsubscribeShakeLanded()
-      unsubscribeShakeWallHit()
+      cameraDriver.dispose()
       player.dispose()
       world.dispose()
     },

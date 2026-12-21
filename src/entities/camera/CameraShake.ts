@@ -14,18 +14,38 @@ const FREQUENCY_HZ = SHAKE.frequencyHz
 
 /**
  * Camera shake as a single trauma value with a sine oscillator per channel.
- * Events (`add`) push trauma up and rewind the clock so every channel starts
- * its swing from zero — a landing jumps straight to full intensity instead of
- * teleporting the eye to a random phase. `update` decays trauma linearly and
- * holds it above a movement floor (grounded speed; the caller passes 0 while
- * airborne), and `apply` layers the offset onto the finished pose along the
- * camera's own axes — right, up, then roll about the view axis. It knows
- * neither the player nor the view mode: amplitudes arrive per call.
+ * Events push trauma up and rewind the clock so every channel starts its
+ * swing from zero — a landing jumps straight to full intensity instead of
+ * teleporting the eye to a random phase. The intensity formulas live here:
+ * a landing adds trauma per meter of fall distance, a wall impact per m/s of
+ * the speed beyond the player's threshold (the payload arrives already
+ * reduced by it). `update` decays trauma linearly and holds it above a
+ * movement floor (grounded speed; the caller passes 0 while airborne), and
+ * `apply` layers the offset onto the finished pose along the camera's own
+ * axes — right, up, then roll about the view axis. It knows neither the
+ * player nor the view mode: amplitudes arrive per call.
  */
 export class CameraShake {
   // The whole state: intensity in [0, 1] and the oscillator clock in seconds.
   private trauma = 0
   private clock = 0
+
+  /**
+   * A landing after a fall of `fallDistance` meters: trauma per meter, every
+   * landing counts (the event only fires for real drops).
+   */
+  addLanding(fallDistance: number): void {
+    this.add(SHAKE.landingTraumaPerMeter * fallDistance)
+  }
+
+  /**
+   * A wall impact removing `excessSpeed` m/s beyond the player's hit
+   * threshold: trauma per m/s, so a barely-too-fast graze shakes less than a
+   * full-speed crash.
+   */
+  addWallHit(excessSpeed: number): void {
+    this.add(SHAKE.wallTraumaPerSpeed * excessSpeed)
+  }
 
   /**
    * Push the trauma up by `strength` (capped at 1) and rewind the clock, so

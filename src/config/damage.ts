@@ -1,7 +1,7 @@
 /**
- * Settle-frame damage rules, applied where the wiring turns physics events
- * into `PlayerVitals` calls (`src/game.ts`). Numbers were tuned with the
- * first real level.
+ * Settle-frame damage rules, applied by `PlayerDamage`
+ * (src/entities/PlayerDamage.ts), which the wiring feeds the events' numbers.
+ * Numbers were tuned with the first real level.
  */
 export interface DamageConfig {
   /** A fall shorter than this hurts nothing (a jump arc reaches ~1.1 m). */

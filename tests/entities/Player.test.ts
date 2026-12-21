@@ -469,34 +469,40 @@ describe('Player', () => {
 
     it('fires player:hitWall once on the impact, not while pushing along it', () => {
       spawnOn(GROUND, WALL)
-      const speeds: number[] = []
-      const unsubscribe = eventBus.on('player:hitWall', ({ speed }) => speeds.push(speed))
+      const excessSpeeds: number[] = []
+      const unsubscribe = eventBus.on('player:hitWall', ({ excessSpeed }) =>
+        excessSpeeds.push(excessSpeed),
+      )
 
       press('KeyW')
       host.step(2) // the impact, then a second and a half of pushing against it
       release('KeyW')
       unsubscribe()
 
-      expect(speeds).toHaveLength(1)
-      expect(speeds[0]).toBeGreaterThan(4.8) // near full walking speed
+      expect(excessSpeeds).toHaveLength(1)
+      // Near full walking speed, minus the threshold the report already
+      // subtracted (full speed ≈ 5, threshold 2).
+      expect(excessSpeeds[0]).toBeGreaterThan(2.8)
     })
 
     it('stays silent while sliding along a wall it is already touching', () => {
       spawnOn(GROUND, WALL)
-      const speeds: number[] = []
-      const unsubscribe = eventBus.on('player:hitWall', ({ speed }) => speeds.push(speed))
+      const excessSpeeds: number[] = []
+      const unsubscribe = eventBus.on('player:hitWall', ({ excessSpeed }) =>
+        excessSpeeds.push(excessSpeed),
+      )
 
       press('KeyW')
       host.step(1) // reach the wall; that impact is the other test's subject
       release('KeyW')
-      speeds.length = 0
+      excessSpeeds.length = 0
 
       press('KeyD') // slide along the face, half into and half off of it
       host.step(1.5)
       release('KeyD')
       unsubscribe()
 
-      expect(speeds).toEqual([])
+      expect(excessSpeeds).toEqual([])
     })
   })
 

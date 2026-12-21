@@ -299,7 +299,7 @@ describe('createGame', () => {
     })
 
     it('kicks on a wall impact with the speed beyond the threshold', () => {
-      eventBus.emit('player:hitWall', { speed: 5 }) // trauma 0.25 × (5 − 2) = 0.75
+      eventBus.emit('player:hitWall', { excessSpeed: 3 }) // trauma 0.25 × 3 = 0.75
       host.render() // the event frame: zero phase, no offset
       expectCameraAt(0, 4.15, 6)
 
