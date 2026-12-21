@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import { uiConfig } from '../config/ui'
-import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
@@ -34,7 +33,9 @@ function setText(element: HTMLElement, text: string): void {
 
 /**
  * Top-left HUD overlay displaying real-time FPS, player velocity and position,
- * view angles, and camera position. F3 toggles its visibility.
+ * view angles, and camera position. F3 toggles its visibility. The panel
+ * needs no engine: the composition root's per-frame pipeline (see
+ * `createGame`) calls `update()`.
  */
 export class DebugPanel {
   private readonly player: Player
@@ -47,7 +48,6 @@ export class DebugPanel {
   private readonly pitchValue: HTMLSpanElement
   private readonly cameraValue: HTMLSpanElement
   private readonly unsubscribeToggle: () => void
-  private readonly unsubscribeUpdate: () => void
 
   private frameCount = 0
   private fpsElapsed = 0
@@ -55,19 +55,12 @@ export class DebugPanel {
   private isDisposed = false
 
   /**
-   * Create the debug panel, mount it into `container`, and subscribe to frame updates.
-   * Register after `Player` and `PlayerCamera` so each readout reflects the current frame.
-   * @param engine The engine providing the per-frame update loop.
+   * Create the debug panel and mount it into `container`.
    * @param player The player whose position and view angles are displayed.
    * @param camera The camera whose position is displayed.
    * @param container DOM element that hosts the overlay (defaults to `document.body`).
    */
-  constructor(
-    engine: Engine,
-    player: Player,
-    camera: THREE.Camera,
-    container: HTMLElement = document.body,
-  ) {
+  constructor(player: Player, camera: THREE.Camera, container: HTMLElement = document.body) {
     this.player = player
     this.camera = camera
 
@@ -87,15 +80,13 @@ export class DebugPanel {
     this.unsubscribeToggle = eventBus.on('input:keyDown', ({ code }) => {
       if (isActionKey(code, 'toggleDebugPanel')) this.setVisible(!this.isVisible)
     })
-    this.unsubscribeUpdate = engine.onUpdate((deltaTime) => this.update(deltaTime))
   }
 
-  /** Unsubscribe from engine updates and remove the panel from the DOM. */
+  /** Stop listening for the toggle key and remove the panel from the DOM. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.unsubscribeToggle()
-    this.unsubscribeUpdate()
     this.root.remove()
     this.isDisposed = true
   }
@@ -125,7 +116,13 @@ export class DebugPanel {
     return valueElement
   }
 
-  private update(deltaTime: number): void {
+  /**
+   * One rendered frame: fold `deltaTime` into the FPS window and refresh the
+   * readouts. Driven by the composition root's per-frame pipeline (see
+   * `createGame`) after the player's and the camera's frame steps, so each
+   * readout reflects the current frame.
+   */
+  update(deltaTime: number): void {
     if (this.isDisposed || !this.isVisible) return
 
     if (Number.isFinite(deltaTime) && deltaTime > 0) {

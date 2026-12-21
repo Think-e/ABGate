@@ -25,6 +25,9 @@ function buildRenderer() {
   const searchlights = new Searchlights(physics)
   searchlights.load([SPEC])
   const renderer = new SearchlightRenderer(host.asEngine(), scene)
+  // The renderer does not subscribe to the loop itself: the composition
+  // root's per-frame pipeline calls sync(), which the test stands in for.
+  host.onUpdate(() => renderer.sync())
   renderer.load(searchlights.lights)
   return { host, scene, searchlights, renderer }
 }
@@ -104,15 +107,12 @@ describe('SearchlightRenderer', () => {
     expect(spots).toHaveLength(1)
   })
 
-  it('dispose() unsubscribes from the frame loop and is safe to repeat', () => {
-    const { host, scene, renderer } = buildRenderer()
-    const subscribersBefore = host.subscriberCount
-    expect(subscribersBefore).toBeGreaterThan(0)
+  it('dispose() removes every visual and is safe to repeat', () => {
+    const { scene, renderer } = buildRenderer()
 
     renderer.dispose()
     renderer.dispose()
 
     expect(scene.children).toHaveLength(0)
-    expect(host.subscriberCount).toBe(subscribersBefore - 1)
   })
 })

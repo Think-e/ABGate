@@ -364,7 +364,7 @@ describe('PhysicsWorld', () => {
     it('is stopped by the level boundary air walls', () => {
       const { physics, move } = createWorld()
       // The real level: ground plus invisible boundary walls at x = ±24.
-      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics, SANDBOX_LEVEL)
+      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics).load(SANDBOX_LEVEL)
       const position = vec(0, REST_HEIGHT, 0)
       const velocity = vec(0, 0, 0)
 
@@ -383,7 +383,7 @@ describe('PhysicsWorld', () => {
       const { physics, move } = createWorld()
       // The real level: the trench (pit floor top at y = -2.5) is capped at
       // both ends, so the player cannot walk out under the side air walls.
-      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics, SANDBOX_LEVEL)
+      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics).load(SANDBOX_LEVEL)
       const position = vec(0, REST_HEIGHT - 2.5, -8.5)
       const velocity = vec(0, 0, 0)
 

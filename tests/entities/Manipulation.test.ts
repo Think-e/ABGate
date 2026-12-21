@@ -42,10 +42,15 @@ beforeEach(() => {
   player = new Player(host.asEngine(), physics)
   player.spawn()
   manipulation = new Manipulation(host.asEngine(), physics, player)
-  // Neither system subscribes to the loop itself; their steps are driven by
-  // the composition root's pipeline, which the tests mirror in its order.
+  // Neither system subscribes to the loop itself; their fixed steps and frame
+  // steps are driven by the composition root's pipelines, which the tests
+  // mirror in its order. The manipulation callbacks read the current
+  // `manipulation`, so the variants built in the mana-pool cases are driven
+  // the same way.
   host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
   host.onFixedUpdate((deltaTime) => manipulation.fixedUpdate(deltaTime))
+  host.onUpdate((deltaTime) => player.syncRender(deltaTime))
+  host.onUpdate(() => manipulation.update())
   host.step(0.5)
 
   // Look straight at the target from above the player, pointer centered.
@@ -715,13 +720,14 @@ describe('Manipulation', () => {
     expect(physics.checkInvariants()).toEqual([])
   })
 
-  it('unsubscribe from everything on dispose()', () => {
+  it('holds no loop subscription of its own, so dispose() leaves the host as the test registered it', () => {
     const subscribers = host.subscriberCount
     manipulation.dispose()
 
-    // The only loop subscription left is the per-frame highlight update; the
-    // fixed step is driven by the composition root's pipeline.
-    expect(host.subscriberCount).toBe(subscribers - 1)
+    // Every registration on the host is the test's (the systems' two fixed
+    // steps and two frame steps): both of this system's are driven from
+    // outside.
+    expect(host.subscriberCount).toBe(subscribers)
   })
 
   describe('with a mana pool', () => {

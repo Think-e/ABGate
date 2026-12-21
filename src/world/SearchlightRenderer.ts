@@ -31,13 +31,14 @@ interface SearchlightVisual {
  * Per frame `sync()` blends each lamp's facing between its last two fixed-step
  * yaws (the simulation sweeps in discrete steps) and re-aims the light target,
  * head, and cone. Visuals are rebuilt on `load()` and torn down on `clear()`,
- * mirroring the world's level lifecycle.
+ * mirroring the world's level lifecycle. The renderer does not subscribe to
+ * the loop itself: the composition root's per-frame pipeline (see
+ * `createGame`) calls `sync()`.
  */
 export class SearchlightRenderer {
   private readonly engine: Engine
   private readonly scene: THREE.Scene
   private readonly visuals: SearchlightVisual[] = []
-  private readonly unsubscribeUpdate: () => void
   // Scratch state, so syncing allocates nothing per frame.
   private readonly direction = new THREE.Vector3()
   private readonly downAxis = new THREE.Vector3(0, -1, 0)
@@ -47,7 +48,6 @@ export class SearchlightRenderer {
   constructor(engine: Engine, scene: THREE.Scene) {
     this.engine = engine
     this.scene = scene
-    this.unsubscribeUpdate = engine.onUpdate(() => this.sync())
   }
 
   /** Rebuild the visuals for a loaded set of searchlight states. */
@@ -155,12 +155,11 @@ export class SearchlightRenderer {
     this.visuals.length = 0
   }
 
-  /** Remove all visuals and unsubscribe from the frame loop. */
+  /** Remove all visuals. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.clear()
-    this.unsubscribeUpdate()
     this.isDisposed = true
   }
 }

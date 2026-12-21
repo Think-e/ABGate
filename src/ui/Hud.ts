@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import { uiConfig } from '../config/ui'
-import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventSystem'
 import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
@@ -33,6 +32,9 @@ function setFillWidth(element: HTMLElement, ratio: number): void {
  * damage. Pure display: every element ignores pointer events so clicks pass
  * through to the canvas. The controls themselves are in the user manual
  * (`Manual`), reached from the bottom-right corner.
+ *
+ * The HUD needs no engine: the composition root's per-frame pipeline (see
+ * `createGame`) calls `update()`.
  */
 export class Hud {
   private readonly vitals: PlayerVitals
@@ -46,19 +48,16 @@ export class Hud {
   private readonly axisHint: HTMLDivElement
   private hurtFlashTimer: ReturnType<typeof setTimeout> | null = null
   private readonly unsubscribeDamaged: () => void
-  private readonly unsubscribeUpdate: () => void
   private isDisposed = false
 
   /**
    * Create the HUD and mount it into `container`.
-   * @param engine The engine providing the per-frame update loop.
    * @param vitals The pools displayed by the two bars.
    * @param manipulation Optional manipulation system; when present, the
    *   stretch-axis hint appears while a block is selected.
    * @param container DOM element that hosts the overlay (defaults to `document.body`).
    */
   constructor(
-    engine: Engine,
     vitals: PlayerVitals,
     manipulation?: Manipulation,
     container: HTMLElement = document.body,
@@ -84,12 +83,11 @@ export class Hud {
     container.appendChild(this.root)
 
     this.unsubscribeDamaged = eventBus.on('player:damaged', () => this.flashHurt())
-    this.unsubscribeUpdate = engine.onUpdate(() => this.update())
-    // Draw the initial bars before the first frame callback runs.
+    // Draw the initial bars before the first frame runs.
     this.update()
   }
 
-  /** Unsubscribe from events and updates, stop the flash timer, and remove the HUD. */
+  /** Unsubscribe from events, stop the flash timer, and remove the HUD. */
   dispose(): void {
     if (this.isDisposed) return
 
@@ -98,13 +96,15 @@ export class Hud {
       this.hurtFlashTimer = null
     }
     this.unsubscribeDamaged()
-    this.unsubscribeUpdate()
     this.root.remove()
     this.isDisposed = true
   }
 
-  /** Refresh the bars and the axis hint from the current simulation state. */
-  private update(): void {
+  /**
+   * Refresh the bars and the axis hint from the current simulation state.
+   * Driven by the composition root's per-frame pipeline (see `createGame`).
+   */
+  update(): void {
     if (this.isDisposed) return
 
     setFillWidth(this.healthFill, this.vitals.health / this.vitals.maxHealth)

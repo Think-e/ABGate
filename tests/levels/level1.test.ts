@@ -25,7 +25,8 @@ function buildLevel() {
   const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics, LEVEL1_LEVEL)
+  const world = new World(host.asEngine(), scene, physics)
+  world.load(LEVEL1_LEVEL)
   return { physics, world }
 }
 

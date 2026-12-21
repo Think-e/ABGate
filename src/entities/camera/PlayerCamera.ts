@@ -5,8 +5,8 @@ import type { Player } from '../Player'
 /**
  * Base of the two camera poses: both read the same player view state (the
  * blended position, facing yaw, and view pitch) and write one pose per frame.
- * `game.ts` holds one instance per view mode behind a single per-frame
- * subscription and dispatches on the player's view mode, so exactly one pose
+ * `game.ts` holds one instance per view mode behind its per-frame pipeline's
+ * camera step and dispatches on the player's view mode, so exactly one pose
  * writer runs per frame.
  */
 export abstract class PlayerCamera {

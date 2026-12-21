@@ -18,7 +18,11 @@ beforeEach(() => {
   vitals = new PlayerVitals()
   container = document.createElement('div')
   document.body.appendChild(container)
-  hud = new Hud(host.asEngine(), vitals, undefined, container)
+  hud = new Hud(vitals, undefined, container)
+  // The HUD takes no engine: its per-frame refresh is driven by the
+  // composition root's pipeline, which the test stands in for (whichever
+  // `hud` is current).
+  host.onUpdate(() => hud.update())
 })
 
 afterEach(() => {
@@ -105,7 +109,7 @@ describe('Hud', () => {
     // display-only instead of wiring a real Manipulation.
     const manipulation = { selectedBlock: {}, axis: 'x' } as unknown as Manipulation
     hud.dispose()
-    hud = new Hud(host.asEngine(), vitals, manipulation, container)
+    hud = new Hud(vitals, manipulation, container)
     host.render()
 
     const axis = container.querySelector<HTMLDivElement>('.hud__axis')!

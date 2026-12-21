@@ -53,10 +53,10 @@ export interface Game {
   /** The audio director; sounds only through the sink `options.audio` provided. */
   readonly audio: GameAudio
   /**
-   * Tear the game down: the fixed-step pipeline stops first, then the UI,
-   * audio, camera, and gameplay systems unwind before `world` unloads the
-   * level, so every system lets go of its blocks while its level is still
-   * loaded. The engine itself is left running.
+   * Tear the game down: both pipelines (fixed steps, then frames) stop first,
+   * then the UI, audio, camera, and gameplay systems unwind before `world`
+   * unloads the level, so every system lets go of its blocks while its level
+   * is still loaded. The engine itself is left running.
    */
   dispose(): void
 }
@@ -82,9 +82,10 @@ export interface CreateGameOptions {
  *
  * This is the only place systems are wired together, so the entry point
  * (`main.ts`) and the integration tests run the very same code; tests pass a
- * loop stand-in in place of the engine. The fixed-step pipeline near the end
- * of this function pins the steps' execution order in one array, instead of
- * leaving it to subscription order across the systems' constructors.
+ * loop stand-in in place of the engine. Each pipeline near the end of this
+ * function (fixed steps, then frames) pins its execution order in one array,
+ * instead of leaving it to subscription order across the systems'
+ * constructors: no system subscribes to either loop itself.
  */
 export function createGame(
   engine: Engine,
@@ -106,26 +107,19 @@ export function createGame(
   // Searchlight beams drain health; occlusion is simulated with the same raycast
   // the shadow map renders, so hiding in a block's shadow stops the damage.
   const searchlights = new Searchlights(physics, vitals)
-  const world = new World(
-    engine,
-    engine.getScene(),
-    physics,
-    initialLevel,
-    blockRenderer,
-    searchlights,
-  )
+  const world = new World(engine, engine.getScene(), physics, blockRenderer, searchlights)
   const player = new Player(engine, physics)
-  // One pose writer per view mode; the single subscription below is the only
-  // per-frame camera writer, so the two poses cannot fight over the camera.
-  // Its slot in the per-frame order is this construction position: after
-  // Player.syncRender, before Manipulation's pointer pick.
+  // One pose writer per view mode; the camera step of the per-frame pipeline
+  // below is the only per-frame camera writer, so the two poses cannot fight
+  // over the camera. Its slot in that pipeline is after Player.syncRender,
+  // before Manipulation's pointer pick.
   const cameraPoses: Readonly<Record<ViewMode, PlayerCamera>> = {
     firstPerson: new FirstPersonCamera(camera, player),
     thirdPerson: new ThirdPersonCamera(camera, player, physics),
   }
-  // The shake rides on the finished pose inside the same subscription, so the
-  // poses and the shake still cannot fight over the camera: base pose first,
-  // then the offset along the camera's own axes. Paused, the shake's clock and
+  // The shake rides on the finished pose inside the same step, so the poses
+  // and the shake still cannot fight over the camera: base pose first, then
+  // the offset along the camera's own axes. Paused, the shake's clock and
   // decay freeze and the offset stays as drawn behind the menu.
   const shakeAmplitudes: Readonly<Record<ViewMode, ShakeAmplitudes>> = {
     firstPerson: cameraConfig.shake.firstPerson,
@@ -140,27 +134,13 @@ export function createGame(
   const unsubscribeShakeWallHit = eventBus.on('player:hitWall', ({ speed }) => {
     cameraShake.add(cameraConfig.shake.wallTraumaPerSpeed * (speed - playerConfig.wallHitMinSpeed))
   })
-  const unsubscribeCameraPose = engine.onUpdate((deltaTime) => {
-    cameraPoses[player.viewMode].apply()
-    // The movement floor reads the simulation truth: grounded horizontal speed
-    // over full walk speed, no floor while airborne. Its damped velocity is
-    // what makes the shake's start and stop smooth.
-    if (!engine.isSimulationPaused) {
-      const velocity = player.velocity
-      const moveRatio = player.grounded
-        ? Math.hypot(velocity.x, velocity.z) / playerConfig.moveSpeed
-        : 0
-      cameraShake.update(deltaTime, moveRatio)
-    }
-    cameraShake.apply(camera, shakeAmplitudes[player.viewMode])
-  })
   const manipulation = new Manipulation(engine, physics, player, vitals)
   // The reach pose: the player's body reads the held block per rendered frame
   // to aim the right arm, so the wiring goes through a provider instead of
   // giving the player a whole-system dependency.
   player.setHeldBlockSource(() => manipulation.selectedBlock)
-  const hud = new Hud(engine, vitals, manipulation)
-  const debugPanel = new DebugPanel(engine, player, camera)
+  const hud = new Hud(vitals, manipulation)
+  const debugPanel = new DebugPanel(player, camera)
   // The audio director: subscribes to the bus, writes the listener pose and
   // the footstep cadence per rendered frame, drains its loops' activity, and
   // sounds through the injected sink (silent unless main.ts provided the Web
@@ -170,9 +150,7 @@ export function createGame(
   // Per-level tuning: on every world load, resolve the four gameplay parameter
   // groups (config defaults plus the loaded level's optional `tuning`) and hand
   // them to the systems. World.load emits `world:loaded` at the end of each
-  // load, after `world.currentLevel` is updated; the boot level loaded during
-  // World's construction, before this wiring existed, so it is applied once
-  // here as well.
+  // load, after `world.currentLevel` is updated.
   const applyLevelTuning = (): void => {
     const tuning = resolveLevelTuning(world.currentLevel)
     activeDamage = tuning.damage
@@ -184,7 +162,9 @@ export function createGame(
     manipulation.applyTuning(tuning.manaCosts)
   }
   const unsubscribeWorldLoaded = eventBus.on('world:loaded', applyLevelTuning)
-  applyLevelTuning()
+  // The boot level loads here, after the wiring above and the subscription, so
+  // its `world:loaded` reaches every listener the way each later load does.
+  world.load(initialLevel)
 
   // Landing damage: the player reports how far it fell, the excess over the
   // safe height is deducted.
@@ -252,6 +232,52 @@ export function createGame(
     }
   })
 
+  // The per-frame pipeline, in execution order. Like the fixed steps, it is
+  // one engine subscription over an ordered array, so what each step reads
+  // from the ones before it is written here rather than resting on the order
+  // the systems were constructed in. (Engine error isolation covers the
+  // pipeline as a whole, like the fixed steps.) The steps:
+  // 1. block instances and 2. searchlight beams blend toward the frame; only
+  //    the renderer reads them;
+  // 3. the character blends its root and updates its body;
+  // 4. the camera pose is written from the blended character, then the shake
+  //    rides on it. Every later step that reads the camera — the pointer
+  //    pick, the debug readout, the audio listener — reads this finished
+  //    pose, never the previous frame's;
+  // 5. the pointer pick casts through that pose, so it picks what this frame
+  //    draws, and the highlight follows the blended block;
+  // 6. the HUD and 7. the debug panel refresh from the current state;
+  // 8. the audio director writes the listener from the finished camera and
+  //    ticks the footsteps against the rendered position.
+  const frameSteps: ((deltaTime: number) => void)[] = [
+    () => blockRenderer.sync(),
+    () => world.searchlightRenderer.sync(),
+    (deltaTime) => player.syncRender(deltaTime),
+    (deltaTime) => {
+      cameraPoses[player.viewMode].apply()
+      // The movement floor reads the simulation truth: grounded horizontal
+      // speed over full walk speed, no floor while airborne. Its damped
+      // velocity is what makes the shake's start and stop smooth.
+      if (!engine.isSimulationPaused) {
+        const velocity = player.velocity
+        const moveRatio = player.grounded
+          ? Math.hypot(velocity.x, velocity.z) / playerConfig.moveSpeed
+          : 0
+        cameraShake.update(deltaTime, moveRatio)
+      }
+      cameraShake.apply(camera, shakeAmplitudes[player.viewMode])
+    },
+    () => manipulation.update(),
+    () => hud.update(),
+    (deltaTime) => debugPanel.update(deltaTime),
+    (deltaTime) => audio.update(deltaTime),
+  ]
+  const unsubscribeFrame = engine.onUpdate((deltaTime) => {
+    for (const step of frameSteps) {
+      step(deltaTime)
+    }
+  })
+
   player.spawn(toVector3(initialLevel.spawn.position), initialLevel.spawn.yaw)
 
   let isDisposed = false
@@ -295,10 +321,12 @@ export function createGame(
       if (isDisposed) return
       isDisposed = true
 
-      // Stop the whole pipeline first, so nothing simulates while the systems
-      // unwind; a hold still releases inside the loaded level, through the
-      // `world:unloading` announce in World.dispose() below.
+      // Stop both pipelines first, so nothing simulates or syncs a frame
+      // while the systems unwind; a hold still releases inside the loaded
+      // level, through the `world:unloading` announce in World.dispose()
+      // below.
       unsubscribeStep()
+      unsubscribeFrame()
       manual.dispose()
       levelMenu.dispose()
       session.dispose()
@@ -308,7 +336,6 @@ export function createGame(
       debugPanel.dispose()
       hud.dispose()
       manipulation.dispose()
-      unsubscribeCameraPose()
       unsubscribeShakeLanded()
       unsubscribeShakeWallHit()
       player.dispose()

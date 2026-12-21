@@ -6,11 +6,14 @@ import { cameraConfig } from '../src/config/camera'
 import type { LevelTuning } from '../src/config/level'
 import { eventBus } from '../src/core/EventSystem'
 import { input, MouseButton } from '../src/core/InputManager'
+import { CameraShake } from '../src/entities/camera/CameraShake'
 import type { CharacterBody } from '../src/entities/character/CharacterBody'
 import type { Game } from '../src/game'
 import { createGame } from '../src/game'
 import { LEVELS } from '../src/levels'
 import type { Block } from '../src/systems/Blocks'
+import { DebugPanel } from '../src/ui/DebugPanel'
+import { Hud } from '../src/ui/Hud'
 import type { GoalSpec, LevelData, SearchlightSpec } from '../src/world/LevelData'
 import { FakeLoopHost } from './helpers/FakeLoopHost'
 import { key, mouse, press } from './helpers/inputEvents'
@@ -102,6 +105,7 @@ afterEach(() => {
   // The session disables game input outside `playing`; restore for whoever
   // shares the singleton next.
   input.setEnabled(true)
+  vi.restoreAllMocks()
 })
 
 /** The level's only movable block: the crate in front of the spawn. */
@@ -428,6 +432,42 @@ describe('createGame', () => {
     })
   })
 
+  describe('per-frame pipeline', () => {
+    it('runs every frame step in the pinned order, from one loop subscription', () => {
+      // One fixed-step pipeline and one per-frame pipeline: no system
+      // subscribes to the loop by itself, so the order cannot drift with the
+      // construction order in createGame.
+      expect(host.subscriberCount).toBe(2)
+
+      // Each spy calls through, and vitest numbers every call globally, so a
+      // step's first call places it in the frame's sequence. The camera step
+      // is marked by the shake it layers last onto the pose.
+      const steps = [
+        ['blocks', vi.spyOn(game.blockRenderer, 'sync')],
+        ['searchlights', vi.spyOn(game.world.searchlightRenderer, 'sync')],
+        ['player', vi.spyOn(game.player, 'syncRender')],
+        ['camera', vi.spyOn(CameraShake.prototype, 'apply')],
+        ['manipulation', vi.spyOn(game.manipulation, 'update')],
+        ['hud', vi.spyOn(Hud.prototype, 'update')],
+        ['debug panel', vi.spyOn(DebugPanel.prototype, 'update')],
+        ['audio', vi.spyOn(game.audio, 'update')],
+      ] as const
+
+      host.render(0, 1 / 60)
+
+      const ran = steps
+        .map(([step, spy]) => ({
+          step,
+          calls: spy.mock.calls.length,
+          at: spy.mock.invocationCallOrder[0],
+        }))
+        .sort((a, b) => a.at - b.at)
+      expect(ran.map(({ step, calls }) => `${step} ×${calls}`)).toEqual(
+        steps.map(([step]) => `${step} ×1`),
+      )
+    })
+  })
+
   it('dispose() tears down every system, releasing what is held', () => {
     grabCrate()
 
@@ -443,15 +483,25 @@ describe('createGame', () => {
 
   describe('per-level tuning', () => {
     it('boots into a tuned level with its numbers applied', () => {
+      // A listener subscribed before the game exists, like any future
+      // `world:loaded` subscriber: the boot level has to reach it like each
+      // later load, instead of loading silently inside World's constructor.
+      let loads = 0
+      const unsubscribe = eventBus.on('world:loaded', () => {
+        loads += 1
+      })
       const bootHost = new FakeLoopHost()
       const bootGame = createGame(bootHost.asEngine(), tunedLevel('tuned-boot'))
       try {
-        // The menu backdrop level loaded during World's construction, before
-        // the wiring existed; the explicit first application covers it.
+        expect(loads).toBe(1)
         expect(bootGame.vitals.maxHealth).toBe(80)
         expect(bootGame.vitals.health).toBe(80) // fresh pools at the level's max
+
+        bootGame.session.startLevel(bootGame.world.currentLevel!)
+        expect(loads).toBe(2) // a level started from the menu is announced too
       } finally {
         bootGame.dispose()
+        unsubscribe()
       }
     })
 

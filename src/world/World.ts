@@ -75,13 +75,13 @@ export class World {
   private isDisposed = false
 
   /**
-   * Create the world manager and immediately load `level`.
-   * @param engine The engine providing the frame loop for the block renderer.
+   * Create the world manager, empty. Loading is left to the caller: it
+   * subscribes to `world:loaded` first and then calls `load()`, so the boot
+   * level reaches every listener like each later one. Loading here instead
+   * would announce it before any listener exists.
+   * @param engine The engine whose blend fraction the renderers interpolate with.
    * @param scene The scene to populate with level geometry and lighting.
    * @param physics The collision world receiving level blocks.
-   * @param level Initial level definition to load. Required: which level boots
-   *   is the composition root's choice (see `createGame`), so this loader
-   *   stays independent of the level registry.
    * @param blockRenderer Optional renderer for visible blocks; created on demand
    *   when omitted, and disposed together with the world.
    * @param searchlights Optional searchlight simulation; created without a
@@ -91,7 +91,6 @@ export class World {
     engine: Engine,
     scene: THREE.Scene,
     physics: PhysicsWorld,
-    level: LevelData,
     blockRenderer?: BlockRenderer,
     searchlights?: Searchlights,
   ) {
@@ -100,17 +99,19 @@ export class World {
     this.blockRenderer = blockRenderer ?? new BlockRenderer(engine, scene)
     this.searchlights = searchlights ?? new Searchlights(physics)
     this.searchlightRenderer = new SearchlightRenderer(engine, scene)
-    this.load(level)
   }
 
-  /** The currently loaded level definition, or null after `unload()` / `dispose()`. */
+  /**
+   * The currently loaded level definition, or null before the first `load()`
+   * and after `unload()` / `dispose()`.
+   */
   get currentLevel(): LevelData | null {
     return this.level
   }
 
   /**
    * Unload the current level (if any) and populate the scene, physics world,
-   * and block renderer from `level`.
+   * and block renderer from `level`. Ends by announcing `world:loaded`.
    */
   load(level: LevelData): void {
     if (this.isDisposed) return

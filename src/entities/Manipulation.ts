@@ -136,18 +136,18 @@ export class Manipulation {
   }
   private isDisposed = false
 
-  // Functions that remove this system's input and loop subscriptions.
+  // Functions that remove this system's input and world subscriptions.
   private readonly unsubscribeMouseUp: () => void
   private readonly unsubscribeWheel: () => void
   private readonly unsubscribeKeyDown: () => void
   private readonly unsubscribeWorldUnloading: () => void
-  private readonly unsubscribeUpdate: () => void
 
   /**
    * Create the manipulation system and its highlight wireframe in the scene.
-   * Drive `fixedUpdate` after `Player`'s in the composition root's fixed-step
-   * pipeline (see `createGame`), so the step sees the character's latest position.
-   * @param engine The engine providing the scene, camera, loops, and blend fraction.
+   * It subscribes to neither loop itself: the composition root's pipelines
+   * (see `createGame`) drive `fixedUpdate` after `Player`'s step, so the step
+   * sees the character's latest position, and `update` after the camera pose.
+   * @param engine The engine providing the scene, camera, and blend fraction.
    * @param physics The collision world whose blocks are operated.
    * @param player The player, for the interaction range and stretch-axis orientation.
    * @param mana Optional pool the upkeep and manipulation costs are charged to.
@@ -199,8 +199,6 @@ export class Manipulation {
       }
     })
 
-    this.unsubscribeUpdate = engine.onUpdate(() => this.update())
-
     // The world announces its teardown while its blocks are still in the
     // physics world, so the hold ends inside the level the block belongs to.
     // A selection that outlived its block would keep paying upkeep for a block
@@ -221,7 +219,7 @@ export class Manipulation {
     this.manaCosts = { ...manaCosts }
   }
 
-  /** Unsubscribe from input and loops, and remove the highlight from the scene. */
+  /** Unsubscribe from input and world events, and remove the highlight from the scene. */
   dispose(): void {
     if (this.isDisposed) return
 
@@ -231,7 +229,6 @@ export class Manipulation {
     this.unsubscribeWheel()
     this.unsubscribeKeyDown()
     this.unsubscribeWorldUnloading()
-    this.unsubscribeUpdate()
     this.highlight.removeFromParent()
     disposeObject3D(this.highlight)
     this.isDisposed = true
@@ -636,8 +633,13 @@ export class Manipulation {
     eventBus.emit('manipulation:rotated', this.rotatedPayload)
   }
 
-  /** Pick the hovered block and update the highlight wireframe. */
-  private update(): void {
+  /**
+   * One rendered frame: pick the block under the pointer and move the
+   * highlight onto it. Driven by the composition root's per-frame pipeline
+   * (see `createGame`) after the camera pose is written, so the pointer ray
+   * picks through the pose this frame draws.
+   */
+  update(): void {
     if (this.isDisposed) return
 
     this.hovered = input.hasPointer ? this.pickBlock() : null

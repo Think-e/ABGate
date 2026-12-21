@@ -18,12 +18,16 @@ const EXPECTED_COLLIDERS = 31
 // it.
 const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
 
-/** Build a world over `level`, by default the sandbox the block counts above describe. */
+/**
+ * Build a world over `level`, by default the sandbox the block counts above
+ * describe: constructed empty, then loaded the way the game boots.
+ */
 function buildWorld(level: LevelData = SANDBOX_LEVEL) {
   const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics, level)
+  const world = new World(host.asEngine(), scene, physics)
+  world.load(level)
   return { host, scene, physics, world }
 }
 
@@ -162,6 +166,42 @@ describe('World', () => {
     expect(position.y).toBeCloseTo(1.15)
   })
 
+  it('loads nothing on construction, so no load happens before a listener exists', () => {
+    const scene = new THREE.Scene()
+    const physics = new PhysicsWorld()
+    const world = new World(new FakeLoopHost().asEngine(), scene, physics)
+
+    expect(world.currentLevel).toBeNull()
+    expect(physics.blockCount).toBe(0)
+    expect(scene.children).toHaveLength(0)
+    expect(scene.background).toBeNull()
+  })
+
+  it('announces world:loaded once the new level is in place, the first load included', () => {
+    const scene = new THREE.Scene()
+    const physics = new PhysicsWorld()
+    const world = new World(new FakeLoopHost().asEngine(), scene, physics)
+    // What each announcement saw, in order: the level it belongs to, with its
+    // own colliders already registered.
+    const seenAtLoaded: Array<{ level: LevelData | null; blocks: number }> = []
+    const unsubscribe = eventBus.on('world:loaded', () => {
+      seenAtLoaded.push({ level: world.currentLevel, blocks: physics.blockCount })
+    })
+
+    world.load(LEVELS[0])
+    const firstBlocks = physics.blockCount
+    world.load(LEVELS[2])
+    const secondBlocks = physics.blockCount
+    unsubscribe()
+
+    expect(firstBlocks).toBeGreaterThan(0)
+    expect(secondBlocks).not.toBe(firstBlocks)
+    expect(seenAtLoaded).toEqual([
+      { level: LEVELS[0], blocks: firstBlocks },
+      { level: LEVELS[2], blocks: secondBlocks },
+    ])
+  })
+
   it('announces world:unloading while the outgoing level is still in the physics world', () => {
     const { physics, world } = buildWorld()
     const backdrop = physics.blockCount
@@ -181,7 +221,7 @@ describe('World', () => {
     expect(physics.blockCount).toBe(0)
   })
 
-  it('dispose() empties the scene, unsubscribes, and is safe to repeat', () => {
+  it('dispose() empties the scene, leaves no loop subscription, and is safe to repeat', () => {
     const { host, scene, physics, world } = buildWorld()
 
     world.dispose()

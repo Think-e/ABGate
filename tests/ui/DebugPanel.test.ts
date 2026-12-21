@@ -37,7 +37,10 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
 
-  panel = new DebugPanel(host.asEngine(), player as unknown as Player, camera, container)
+  panel = new DebugPanel(player as unknown as Player, camera, container)
+  // The panel takes no engine: its per-frame update is driven by the
+  // composition root's pipeline, which the test stands in for.
+  host.onUpdate((deltaTime) => panel.update(deltaTime))
 })
 
 afterEach(() => {
@@ -110,13 +113,10 @@ describe('DebugPanel', () => {
     expect(fieldText('fps')).toBe('--')
   })
 
-  it('unsubscribes and removes its DOM node on dispose()', () => {
-    expect(host.subscriberCount).toBe(1)
-
+  it('removes its DOM node on dispose() and is safe to repeat', () => {
     panel.dispose()
     panel.dispose()
 
-    expect(host.subscriberCount).toBe(0)
     expect(container.querySelector('.debug-panel')).toBeNull()
   })
 

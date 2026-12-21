@@ -39,7 +39,9 @@ interface BlockGroup {
  *
  * Per frame `sync()` blends every block between its last two fixed-step poses
  * and uploads only the instance matrices that actually changed. Growing a
- * group re-allocates its instance buffer with doubled capacity.
+ * group re-allocates its instance buffer with doubled capacity. The renderer
+ * does not subscribe to the loop itself: the composition root's per-frame
+ * pipeline (see `createGame`) calls `sync()`.
  */
 export class BlockRenderer {
   private readonly engine: Engine
@@ -49,7 +51,6 @@ export class BlockRenderer {
   private readonly groups = new Map<string, BlockGroup>()
   private readonly entries = new Map<Block, InstanceEntry>()
   private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
-  private readonly unsubscribeUpdate: () => void
   // Scratch state, so syncing allocates nothing per frame.
   private readonly interpolatedPosition = new THREE.Vector3()
   private readonly matrix = new THREE.Matrix4()
@@ -60,7 +61,6 @@ export class BlockRenderer {
   constructor(engine: Engine, scene: THREE.Scene) {
     this.engine = engine
     this.scene = scene
-    this.unsubscribeUpdate = engine.onUpdate(() => this.sync())
   }
 
   /** Add a visible block to its 32 m group and material pool. */
@@ -139,12 +139,11 @@ export class BlockRenderer {
     this.entries.clear()
   }
 
-  /** Remove all pools and subscriptions, releasing geometry, materials, and GPU buffers. */
+  /** Remove all pools, releasing geometry, materials, and GPU buffers. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.clear()
-    this.unsubscribeUpdate()
     this.geometry.dispose()
     for (const material of this.materials.values()) {
       material.dispose()

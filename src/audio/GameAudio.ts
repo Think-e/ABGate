@@ -45,7 +45,6 @@ export class GameAudio {
   private readonly player: Player
   private readonly sink: AudioSink
   private readonly unsubscribes: (() => void)[] = []
-  private readonly unsubscribeUpdate: () => void
   // Whether the flow is `playing`; the loop voices only sound then.
   private playing = false
   // Per-loop activity in [0, 1]: raised to 1 by each step event, drained by
@@ -162,30 +161,27 @@ export class GameAudio {
         this.footsteps.reset(position)
       }),
     )
-
-    // The loops' activity drains per rendered frame; paused frames keep
-    // running this (only fixed steps pause), and `playing` is false there,
-    // so the loops read zero and fall silent.
-    this.unsubscribeUpdate = engine.onUpdate((deltaTime) => this.update(deltaTime))
   }
 
-  /** Unsubscribe from the bus and the frame loop, and cut every sounding voice. */
+  /** Unsubscribe from the bus and cut every sounding voice. */
   dispose(): void {
     for (const unsubscribe of this.unsubscribes) {
       unsubscribe()
     }
     this.unsubscribes.length = 0
-    this.unsubscribeUpdate()
     this.sink.stopAll()
   }
 
   /**
    * One rendered frame: move the listener with the camera's finished pose
-   * (this subscription runs after the camera pose writers, so what is heard
-   * matches what is on screen), tick the footstep cadence against the
-   * rendered position, and pull every loop toward its target loudness.
+   * (the composition root's per-frame pipeline runs this after its camera
+   * step, so what is heard matches what is on screen), tick the footstep
+   * cadence against the rendered position, and pull every loop toward its
+   * target loudness. Paused frames keep running this (only fixed steps
+   * pause), and `playing` is false there, so the loops read zero and fall
+   * silent.
    */
-  private update(deltaTime: number): void {
+  update(deltaTime: number): void {
     this.clockSeconds += deltaTime
 
     const camera = this.engine.getCamera()
@@ -266,9 +262,9 @@ export class GameAudio {
 
   /**
    * The fixed-step pipeline's searchlight report: one alarm on the dark→lit
-   * edge, and (through the update loop's target) the current hum while lit
-   * and playing. Both go silent together when the player leaves the beam or
-   * the flow leaves `playing`.
+   * edge, and (through the per-frame `update` loop target) the current hum
+   * while lit and playing. Both go silent together when the player leaves the
+   * beam or the flow leaves `playing`.
    */
   setSearchlightLit(lit: boolean): void {
     if (lit && !this.lit) {

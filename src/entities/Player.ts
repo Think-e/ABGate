@@ -147,19 +147,20 @@ export class Player {
   // in tests) means no block source, so bodies never see a held block.
   private heldBlockSource: (() => { readonly position: THREE.Vector3 } | null) | null = null
 
-  // Functions that remove this player's input and loop subscriptions.
+  // Functions that remove this player's input subscriptions.
   private readonly unsubscribeKeyDown: () => void
   private readonly unsubscribeMouseMove: () => void
-  private readonly unsubscribeUpdate: () => void
 
-  // Set by dispose(); the loop callbacks check it in case one is still queued
-  // for the current frame.
+  // Set by dispose(); the step and the frame callback check it in case the
+  // composition root's pipeline still runs them once.
   private isDisposed = false
 
   /**
    * Create the player and add its transform root (with the default capsule
-   * body unless overridden) to the scene.
-   * @param engine The engine providing the scene, fixed-step loop, and update loop.
+   * body unless overridden) to the scene. The player subscribes to neither
+   * loop itself: the composition root's pipelines (see `createGame`) drive
+   * `fixedUpdate` and `syncRender`.
+   * @param engine The engine providing the scene, the render blend fraction, and the pause flag.
    * @param physics The collision world the player is simulated against.
    * @param body Initial visible body; defaults to a green capsule matching `characterShape`.
    */
@@ -195,8 +196,6 @@ export class Player {
         this.setViewMode(this.viewModeValue === 'firstPerson' ? 'thirdPerson' : 'firstPerson')
       }
     })
-
-    this.unsubscribeUpdate = engine.onUpdate((deltaTime) => this.syncRender(deltaTime))
   }
 
   /**
@@ -280,14 +279,13 @@ export class Player {
     eventBus.emit('player:spawn', { position: this.root.position.clone() })
   }
 
-  /** Unsubscribe from input and loops, remove the root and body, and release GPU resources. */
+  /** Unsubscribe from input, remove the root and body, and release GPU resources. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.isDisposed = true
     this.unsubscribeKeyDown()
     this.unsubscribeMouseMove()
-    this.unsubscribeUpdate()
     this.body.object.removeFromParent()
     this.root.removeFromParent()
     this.body.dispose()
@@ -446,8 +444,12 @@ export class Player {
     this.isGrounded = contact.grounded
   }
 
-  /** Blend the last two simulation states into the root, then update the visible body. */
-  private syncRender(deltaTime: number): void {
+  /**
+   * Blend the last two simulation states into the root, then update the
+   * visible body. Driven by the composition root's per-frame pipeline (see
+   * `createGame`), before the camera pose reads the blended transform.
+   */
+  syncRender(deltaTime: number): void {
     if (this.isDisposed) return
 
     const alpha = this.engine.fixedAlpha

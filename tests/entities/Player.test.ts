@@ -24,8 +24,8 @@ const LEDGE = { center: new THREE.Vector3(0, -0.5, 1.5), size: new THREE.Vector3
 
 let host: FakeLoopHost
 let player: Player
-// The player no longer subscribes to the loop itself; its step is driven by
-// the composition root's pipeline, which the tests mirror here.
+// The player subscribes to neither loop itself; its step and its frame are
+// driven by the composition root's pipelines, which the tests mirror here.
 let unsubscribePlayerStep: () => void
 
 /** Spawn the player on a world made of the given solids, and let it settle. */
@@ -36,6 +36,7 @@ function spawnOn(...solids: Array<{ center: THREE.Vector3; size: THREE.Vector3 }
   }
   player = new Player(host.asEngine(), physics)
   unsubscribePlayerStep = host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
+  host.onUpdate((deltaTime) => player.syncRender(deltaTime))
   player.spawn()
   host.step(0.5)
 }
@@ -286,15 +287,15 @@ describe('Player', () => {
     expect(midway).toBeCloseTo((REST_HEIGHT + player.position.y) / 2, 5)
   })
 
-  it('dispose() unsubscribes from the loop and removes its model', () => {
-    // Two subscriptions: the test-registered step and the player's own render sync.
+  it('dispose() removes its model and leaves no subscription of its own behind', () => {
+    // Both loop subscriptions are the test's registrations (step and frame):
+    // the player never subscribes by itself, so its dispose leaves them be.
     expect(host.subscriberCount).toBe(2)
 
     player.dispose()
     player.dispose()
 
-    // Only the test's own step registration is left.
-    expect(host.subscriberCount).toBe(1)
+    expect(host.subscriberCount).toBe(2)
     expect(host.getScene().children).toHaveLength(0)
   })
 
