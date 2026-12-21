@@ -66,3 +66,12 @@ export type ManaCosts = Pick<
   | 'manaMovePerSecondPerVolume'
   | 'manaStretchPerVolume'
 >
+
+/** The category's costs as their own set: what a level tunes onto, and what
+ * the manipulation system runs on until a level tunes them. */
+export const defaultManaCosts: ManaCosts = {
+  manaSelectionPerSecond: manipulationConfig.manaSelectionPerSecond,
+  manaRotationPerSecondPerVolume: manipulationConfig.manaRotationPerSecondPerVolume,
+  manaMovePerSecondPerVolume: manipulationConfig.manaMovePerSecondPerVolume,
+  manaStretchPerVolume: manipulationConfig.manaStretchPerVolume,
+}

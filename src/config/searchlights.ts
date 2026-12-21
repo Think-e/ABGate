@@ -32,3 +32,6 @@ export const searchlightsConfig: SearchlightsConfig = {
   coneOpacity: 0.1,
   headOffset: 0.3,
 }
+
+/** The slice of the category a level may tune. */
+export type SearchlightTuning = Pick<SearchlightsConfig, 'damagePerSecond'>

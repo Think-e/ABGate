@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resolveLevelTuning } from '../../src/config/level'
 import { eventBus } from '../../src/core/EventSystem'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { Manipulation } from '../../src/entities/Manipulation'
@@ -802,24 +803,19 @@ describe('Manipulation', () => {
       expect(pool.mana).toBeCloseTo(10 - 60 * UPKEEP, 6)
     })
 
-    it('takes per-constructor mana costs and replaces them wholesale with applyTuning', () => {
-      manipulation.dispose()
-      pool = new FakeManaPool(10)
-      manipulation = new Manipulation(host.asEngine(), physics, player, pool, {
-        manaSelectionPerSecond: 6,
-      })
+    it('applyTuning replaces the mana costs wholesale for the steps that follow', () => {
+      manipulation.applyTuning(
+        resolveLevelTuning({ tuning: { manaCosts: { manaSelectionPerSecond: 6 } } }),
+      )
 
       click()
       expect(manipulation.selectedBlock).toBe(target)
       host.step(1) // 60 steps × (1/60)·6
       expect(pool.mana).toBeCloseTo(10 - 6, 6)
 
-      manipulation.applyTuning({
-        manaSelectionPerSecond: 1.2,
-        manaRotationPerSecondPerVolume: 1.2,
-        manaMovePerSecondPerVolume: 1.5,
-        manaStretchPerVolume: 0.5,
-      })
+      manipulation.applyTuning(
+        resolveLevelTuning({ tuning: { manaCosts: { manaSelectionPerSecond: 1.2 } } }),
+      )
       host.step(1) // 60 steps × (1/60)·1.2
       expect(pool.mana).toBeCloseTo(10 - 6 - 1.2, 6)
     })

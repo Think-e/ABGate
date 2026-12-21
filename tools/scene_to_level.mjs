@@ -48,8 +48,8 @@
  *                                 when no meta file sets `name`).
  *   angularSpeed                  rad/s for every lamp whose userData states none.
  *   tuning                        LevelTuning overrides (vitals, damage,
- *                                 manaCosts, searchlightDamagePerSecond),
- *                                 merged onto the config defaults on load.
+ *                                 manaCosts, searchlights), merged onto the
+ *                                 config defaults on load.
  *
  * Blocks are movable by default (--fixed flips that). Unless the scene draws
  * its own floor (--no-ground), the first block is a ground slab with its top at

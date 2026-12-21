@@ -1,9 +1,8 @@
+import type { ResolvedLevelTuning } from '../config/level'
 import type { VitalsConfig } from '../config/vitals'
 import { vitalsConfig } from '../config/vitals'
 import type { DamageSource } from '../core/EventSystem'
 import { eventBus } from '../core/EventSystem'
-
-const DEFAULT_OPTIONS: VitalsConfig = { ...vitalsConfig }
 
 /**
  * The character's health (red) and mana (blue) pools, simulated at the fixed
@@ -18,18 +17,19 @@ const DEFAULT_OPTIONS: VitalsConfig = { ...vitalsConfig }
  * once on the bus; resetting the level back to full pools is `reset()`.
  */
 export class PlayerVitals {
-  // Replaced wholesale by `applyTuning` when a level with its own numbers loads.
-  private options: VitalsConfig
+  // The vitals numbers in effect: the config defaults, replaced wholesale by
+  // `applyTuning` when a level with its own numbers loads.
+  private tuning: VitalsConfig
   private healthValue: number
   private manaValue: number
   // Time since the last mana spend; seeded past the delay so a pool that
   // starts below its cap regenerates immediately.
   private timeSinceManaSpend = Infinity
 
-  constructor(options: Partial<VitalsConfig> = {}) {
-    this.options = { ...DEFAULT_OPTIONS, ...options }
-    this.healthValue = this.options.maxHealth
-    this.manaValue = this.options.maxMana
+  constructor() {
+    this.tuning = vitalsConfig
+    this.healthValue = this.tuning.maxHealth
+    this.manaValue = this.tuning.maxMana
   }
 
   /** Current health, in [0, maxHealth]. */
@@ -39,7 +39,7 @@ export class PlayerVitals {
 
   /** Maximum health. */
   get maxHealth(): number {
-    return this.options.maxHealth
+    return this.tuning.maxHealth
   }
 
   /** Current mana, in [0, maxMana]. */
@@ -49,7 +49,7 @@ export class PlayerVitals {
 
   /** Maximum mana. */
   get maxMana(): number {
-    return this.options.maxMana
+    return this.tuning.maxMana
   }
 
   /** Whether health has reached zero. */
@@ -107,34 +107,34 @@ export class PlayerVitals {
 
   /** Regenerate mana once the delay since the last spend has passed. */
   tick(deltaTime: number): void {
-    if (this.manaValue >= this.options.maxMana) {
+    if (this.manaValue >= this.tuning.maxMana) {
       return
     }
 
     this.timeSinceManaSpend += deltaTime
-    if (this.timeSinceManaSpend >= this.options.manaRegenDelay) {
+    if (this.timeSinceManaSpend >= this.tuning.manaRegenDelay) {
       this.manaValue = Math.min(
-        this.manaValue + this.options.manaRegenPerSecond * deltaTime,
-        this.options.maxMana,
+        this.manaValue + this.tuning.manaRegenPerSecond * deltaTime,
+        this.tuning.maxMana,
       )
     }
   }
 
   /** Restore both pools to full; used when a level (re)starts. */
   reset(): void {
-    this.healthValue = this.options.maxHealth
-    this.manaValue = this.options.maxMana
+    this.healthValue = this.tuning.maxHealth
+    this.manaValue = this.tuning.maxMana
     this.timeSinceManaSpend = Infinity
   }
 
   /**
-   * Replace the whole options set with a resolved tuning (config defaults plus
-   * one level's overrides; see `resolveLevelTuning` in src/config/level.ts).
-   * Full replacement, not a merge, so re-applying is idempotent. The pools are
-   * not resized; a level (re)start follows up with `reset()`, which fills them
-   * to the new maxima.
+   * Replace the tuning with a resolved set's vitals group (config defaults
+   * plus one level's overrides; see `resolveLevelTuning` in
+   * src/config/level.ts). Full replacement, not a merge, so re-applying is
+   * idempotent. The pools are not resized; a level (re)start follows up with
+   * `reset()`, which fills them to the new maxima.
    */
-  applyTuning(options: VitalsConfig): void {
-    this.options = { ...options }
+  applyTuning(tuning: ResolvedLevelTuning): void {
+    this.tuning = tuning.vitals
   }
 }

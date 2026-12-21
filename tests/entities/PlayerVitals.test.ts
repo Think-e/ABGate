@@ -1,11 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { resolveLevelTuning } from '../../src/config/level'
+import type { VitalsConfig } from '../../src/config/vitals'
 import type { DamageSource } from '../../src/core/EventSystem'
 import { eventBus } from '../../src/core/EventSystem'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 
 // Slightly above the fixed step, so a single tick registers as elapsed time.
 const STEP = 1 / 60 + 1e-9
+
+/**
+ * Fresh pools running on custom vitals numbers: `applyTuning` with a resolved
+ * set, then `reset()` to fill the pools to the new maxima — the same path a
+ * level load takes.
+ */
+function vitalsWith(tuning: Partial<VitalsConfig>): PlayerVitals {
+  const vitals = new PlayerVitals()
+  vitals.applyTuning(resolveLevelTuning({ tuning: { vitals: tuning } }))
+  vitals.reset()
+  return vitals
+}
 
 interface DamageRecord {
   amount: number
@@ -41,22 +55,23 @@ describe('PlayerVitals', () => {
   })
 
   it('accepts custom pool sizes', () => {
-    const vitals = new PlayerVitals({ maxHealth: 50, maxMana: 20 })
+    const vitals = vitalsWith({ maxHealth: 50, maxMana: 20 })
     expect(vitals.health).toBe(50)
     expect(vitals.mana).toBe(20)
   })
 
-  it('applyTuning replaces the whole options set; pools follow on reset', () => {
+  it('applyTuning replaces the whole tuning; pools follow on reset', () => {
     const vitals = new PlayerVitals()
     vitals.damage(40, 'fall')
     vitals.spend(30)
 
-    vitals.applyTuning({
-      maxHealth: 80,
-      maxMana: 60,
-      manaRegenDelay: 1,
-      manaRegenPerSecond: 5,
-    })
+    vitals.applyTuning(
+      resolveLevelTuning({
+        tuning: {
+          vitals: { maxHealth: 80, maxMana: 60, manaRegenDelay: 1, manaRegenPerSecond: 5 },
+        },
+      }),
+    )
 
     // The getters and regeneration use the new numbers right away…
     expect(vitals.maxHealth).toBe(80)
@@ -134,7 +149,7 @@ describe('PlayerVitals', () => {
 
   describe('mana', () => {
     it('spends only what is affordable, leaving the pool untouched otherwise', () => {
-      const vitals = new PlayerVitals({ maxMana: 10 })
+      const vitals = vitalsWith({ maxMana: 10 })
       expect(vitals.spend(4)).toBe(true)
       expect(vitals.mana).toBe(6)
       expect(vitals.spend(7)).toBe(false)
@@ -144,20 +159,20 @@ describe('PlayerVitals', () => {
     })
 
     it('spends the exact remaining mana', () => {
-      const vitals = new PlayerVitals({ maxMana: 10 })
+      const vitals = vitalsWith({ maxMana: 10 })
       expect(vitals.spend(10)).toBe(true)
       expect(vitals.mana).toBe(0)
     })
 
     it('deplete drops mana to zero', () => {
-      const vitals = new PlayerVitals({ maxMana: 10 })
+      const vitals = vitalsWith({ maxMana: 10 })
       vitals.spend(3)
       vitals.deplete()
       expect(vitals.mana).toBe(0)
     })
 
     it('does not regenerate before the delay passes', () => {
-      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(10)
 
       vitals.tick(STEP)
@@ -167,7 +182,7 @@ describe('PlayerVitals', () => {
     })
 
     it('regenerates at the configured rate once the delay has passed', () => {
-      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(10)
 
       vitals.tick(0.3)
@@ -181,7 +196,7 @@ describe('PlayerVitals', () => {
     })
 
     it('restarts the delay on every spend, so an active hold never regenerates', () => {
-      const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+      const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
       vitals.spend(6) // mana 4; the remaining upkeep spends stand in for a held block
 
       vitals.tick(0.3)
@@ -194,14 +209,14 @@ describe('PlayerVitals', () => {
     })
 
     it('does not tick while the pool is full', () => {
-      const vitals = new PlayerVitals({ maxMana: 10 })
+      const vitals = vitalsWith({ maxMana: 10 })
       vitals.tick(10)
       expect(vitals.mana).toBe(10)
     })
   })
 
   it('reset restores both pools and the regen delay', () => {
-    const vitals = new PlayerVitals({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
+    const vitals = vitalsWith({ maxMana: 10, manaRegenDelay: 0.4, manaRegenPerSecond: 12 })
     vitals.damage(40, 'fall')
     vitals.spend(8)
     vitals.tick(0.3)

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 
+import type { ResolvedLevelTuning } from '../config/level'
 import type { ManaCosts } from '../config/manipulation'
-import { manipulationConfig } from '../config/manipulation'
+import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
 import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
 import type { ManipulationStepFeedback } from '../core/EventSystem'
@@ -84,9 +85,9 @@ export class Manipulation {
   private readonly physics: PhysicsWorld
   private readonly player: Player
   private readonly mana: ManaPool | undefined
-  // The level-tunable mana costs; config defaults plus any constructor
-  // overrides, replaced wholesale on each level load.
-  private manaCosts: ManaCosts
+  // The mana costs in effect: the config defaults, replaced wholesale by
+  // `applyTuning` on each level load.
+  private tuning: ManaCosts
   private readonly camera: THREE.Camera
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointerNDC = new THREE.Vector2()
@@ -152,19 +153,12 @@ export class Manipulation {
    * @param player The player, for the interaction range and stretch-axis orientation.
    * @param mana Optional pool the upkeep and manipulation costs are charged to.
    */
-  constructor(
-    engine: Engine,
-    physics: PhysicsWorld,
-    player: Player,
-    mana?: ManaPool,
-    options: Partial<ManaCosts> = {},
-  ) {
+  constructor(engine: Engine, physics: PhysicsWorld, player: Player, mana?: ManaPool) {
     this.engine = engine
     this.physics = physics
     this.player = player
     this.mana = mana
-    const configCosts: ManaCosts = manipulationConfig
-    this.manaCosts = { ...configCosts, ...options }
+    this.tuning = defaultManaCosts
     this.camera = engine.getCamera()
 
     this.highlightMaterial = new THREE.LineBasicMaterial({ color: COLOR_OPERABLE })
@@ -211,12 +205,12 @@ export class Manipulation {
   }
 
   /**
-   * Replace the per-level mana costs with a resolved set (see
+   * Replace the mana costs with a resolved set's group (see
    * `resolveLevelTuning` in src/config/level.ts). Full replacement, not a
    * merge, so re-applying is idempotent.
    */
-  applyTuning(manaCosts: ManaCosts): void {
-    this.manaCosts = { ...manaCosts }
+  applyTuning(tuning: ResolvedLevelTuning): void {
+    this.tuning = tuning.manaCosts
   }
 
   /** Unsubscribe from input and world events, and remove the highlight from the scene. */
@@ -317,7 +311,7 @@ export class Manipulation {
     // for this step drains to zero and the hold drops at once.
     if (
       this.mana !== undefined &&
-      !this.mana.spend(deltaTime * this.manaCosts.manaSelectionPerSecond)
+      !this.mana.spend(deltaTime * this.tuning.manaSelectionPerSecond)
     ) {
       this.mana.deplete()
       this.releaseSelected()
@@ -393,7 +387,7 @@ export class Manipulation {
     let frameCost = 0
     if (this.mana !== undefined) {
       frameCost =
-        deltaTime * blockVolume(block.halfExtents) * this.manaCosts.manaMovePerSecondPerVolume
+        deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
       if (!this.mana.canAfford(frameCost)) {
         return // the pool cannot pay for even one step of carrying
       }
@@ -465,7 +459,7 @@ export class Manipulation {
       }
       if (
         this.mana !== undefined &&
-        !this.mana.spend(blockVolume(this.scratchHalfExtents) * this.manaCosts.manaStretchPerVolume)
+        !this.mana.spend(blockVolume(this.scratchHalfExtents) * this.tuning.manaStretchPerVolume)
       ) {
         break // not enough mana for this notch's new size
       }
@@ -612,7 +606,7 @@ export class Manipulation {
     let frameCost = 0
     if (this.mana !== undefined) {
       frameCost =
-        deltaTime * blockVolume(block.halfExtents) * this.manaCosts.manaRotationPerSecondPerVolume
+        deltaTime * blockVolume(block.halfExtents) * this.tuning.manaRotationPerSecondPerVolume
       if (!this.mana.canAfford(frameCost)) {
         return // the pool cannot pay for even one step of turning
       }

@@ -154,12 +154,12 @@ export function createGame(
   const applyLevelTuning = (): void => {
     const tuning = resolveLevelTuning(world.currentLevel)
     activeDamage = tuning.damage
-    vitals.applyTuning(tuning.vitals)
+    vitals.applyTuning(tuning)
     // A level load is a run (re)start: full pools at the level's maxima. The
     // spawn path's own reset re-runs to the same effect.
     vitals.reset()
-    searchlights.applyTuning({ damagePerSecond: tuning.searchlightDamagePerSecond })
-    manipulation.applyTuning(tuning.manaCosts)
+    searchlights.applyTuning(tuning)
+    manipulation.applyTuning(tuning)
   }
   const unsubscribeWorldLoaded = eventBus.on('world:loaded', applyLevelTuning)
   // The boot level loads here, after the wiring above and the subscription, so

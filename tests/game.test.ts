@@ -54,7 +54,7 @@ const TUNING: LevelTuning = {
   vitals: { maxHealth: 80 },
   damage: { safeFallHeight: 1, fallDamagePerMeter: 20 },
   manaCosts: { manaSelectionPerSecond: 10 },
-  searchlightDamagePerSecond: 8,
+  searchlights: { damagePerSecond: 8 },
 }
 
 function tunedLevel(id: string, searchlights: readonly SearchlightSpec[] = []): LevelData {

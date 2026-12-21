@@ -1,7 +1,8 @@
 import type { DamageConfig } from './damage'
 import { damageConfig } from './damage'
 import type { ManaCosts } from './manipulation'
-import { manipulationConfig } from './manipulation'
+import { defaultManaCosts } from './manipulation'
+import type { SearchlightTuning } from './searchlights'
 import { searchlightsConfig } from './searchlights'
 import type { VitalsConfig } from './vitals'
 import { vitalsConfig } from './vitals'
@@ -20,8 +21,8 @@ export interface LevelTuning {
   damage?: Partial<DamageConfig>
   /** Manipulation mana costs for this level. */
   manaCosts?: Partial<ManaCosts>
-  /** Health drained per second while the character stands in a beam. */
-  searchlightDamagePerSecond?: number
+  /** The searchlight numbers for this level. */
+  searchlights?: Partial<SearchlightTuning>
 }
 
 /** The four gameplay parameter groups resolved against one level. */
@@ -29,7 +30,7 @@ export interface ResolvedLevelTuning {
   vitals: VitalsConfig
   damage: DamageConfig
   manaCosts: ManaCosts
-  searchlightDamagePerSecond: number
+  searchlights: SearchlightTuning
 }
 
 /**
@@ -41,25 +42,12 @@ export interface ResolvedLevelTuning {
  */
 export function resolveLevelTuning(level: { tuning?: LevelTuning } | null): ResolvedLevelTuning {
   const tuning = level?.tuning
-  // Pick the four costs out of the category: the resolved set must carry only
-  // them, not the rest of the manipulation config.
-  const {
-    manaSelectionPerSecond,
-    manaRotationPerSecondPerVolume,
-    manaMovePerSecondPerVolume,
-    manaStretchPerVolume,
-  } = manipulationConfig
   return {
     vitals: { ...vitalsConfig, ...tuning?.vitals },
     damage: { ...damageConfig, ...tuning?.damage },
-    manaCosts: {
-      manaSelectionPerSecond,
-      manaRotationPerSecondPerVolume,
-      manaMovePerSecondPerVolume,
-      manaStretchPerVolume,
-      ...tuning?.manaCosts,
+    manaCosts: { ...defaultManaCosts, ...tuning?.manaCosts },
+    searchlights: {
+      damagePerSecond: tuning?.searchlights?.damagePerSecond ?? searchlightsConfig.damagePerSecond,
     },
-    searchlightDamagePerSecond:
-      tuning?.searchlightDamagePerSecond ?? searchlightsConfig.damagePerSecond,
   }
 }

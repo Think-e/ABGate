@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
-import type { SearchlightsConfig } from '../config/searchlights'
+import type { ResolvedLevelTuning } from '../config/level'
+import type { SearchlightTuning } from '../config/searchlights'
 import { searchlightsConfig } from '../config/searchlights'
 import type { DamageSource } from '../core/EventSystem'
 import { lookDirection } from '../core/math'
@@ -21,16 +22,6 @@ const direction = new THREE.Vector3()
 /** Narrow damage interface `PlayerVitals` satisfies structurally. */
 export interface DamageSink {
   damage(amount: number, source: DamageSource): void
-}
-
-/** Tunable searchlight numbers: the slice of `SearchlightsConfig` the
- * simulation reads (the beam renderer reads the rest of the category
- * directly). */
-export type SearchlightsOptions = Pick<SearchlightsConfig, 'damagePerSecond' | 'shape'>
-
-const DEFAULT_OPTIONS: SearchlightsOptions = {
-  damagePerSecond: searchlightsConfig.damagePerSecond,
-  shape: searchlightsConfig.shape,
 }
 
 /** One live searchlight: its immutable spec plus the mutable facing. */
@@ -63,29 +54,25 @@ export interface SearchlightState {
 export class Searchlights {
   private readonly physics: PhysicsWorld
   private readonly sink: DamageSink | undefined
-  // Replaced wholesale by `applyTuning` when a level with its own numbers loads.
-  private options: SearchlightsOptions
+  // The level-tunable numbers in effect: the config default, replaced
+  // wholesale by `applyTuning` when a level with its own numbers loads.
+  private tuning: SearchlightTuning
   private readonly states: SearchlightState[] = []
   private playerLit = false
 
-  constructor(
-    physics: PhysicsWorld,
-    sink?: DamageSink,
-    options: Partial<SearchlightsOptions> = {},
-  ) {
+  constructor(physics: PhysicsWorld, sink?: DamageSink) {
     this.physics = physics
     this.sink = sink
-    this.options = { ...DEFAULT_OPTIONS, ...options }
+    this.tuning = { damagePerSecond: searchlightsConfig.damagePerSecond }
   }
 
   /**
-   * Replace the level-tunable numbers with a resolved set (see
-   * `resolveLevelTuning` in src/config/level.ts). `damagePerSecond` is the
-   * only searchlight number a level tunes; the sample shape stays the shared
-   * character config.
+   * Replace the level-tunable numbers with a resolved set's group (see
+   * `resolveLevelTuning` in src/config/level.ts). Full replacement, not a
+   * merge, so re-applying is idempotent.
    */
-  applyTuning(options: { damagePerSecond: number }): void {
-    this.options = { ...this.options, damagePerSecond: options.damagePerSecond }
+  applyTuning(tuning: ResolvedLevelTuning): void {
+    this.tuning = tuning.searchlights
   }
 
   /** The live searchlights, in load order; read by the renderer. */
@@ -132,7 +119,7 @@ export class Searchlights {
 
     this.playerLit = this.isBodyLit(playerPosition)
     if (this.playerLit && this.sink) {
-      this.sink.damage(this.options.damagePerSecond * deltaTime, 'searchlight')
+      this.sink.damage(this.tuning.damagePerSecond * deltaTime, 'searchlight')
     }
   }
 
@@ -141,7 +128,7 @@ export class Searchlights {
    * axis) sits inside an unblocked beam. One lit sample means lit body.
    */
   isBodyLit(playerPosition: THREE.Vector3): boolean {
-    const { shape } = this.options
+    const { shape } = searchlightsConfig
     for (const offsetY of [-shape.halfHeight, 0, shape.halfHeight]) {
       samplePoint.set(playerPosition.x, playerPosition.y + offsetY, playerPosition.z)
       for (const light of this.states) {

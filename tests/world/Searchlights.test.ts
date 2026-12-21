@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { resolveLevelTuning } from '../../src/config/level'
 import type { DamageSource } from '../../src/core/EventSystem'
 import { PhysicsWorld } from '../../src/systems/Physics'
 import type { SearchlightSpec } from '../../src/world/LevelData'
@@ -190,13 +191,17 @@ describe('Searchlights', () => {
   it('applyTuning replaces the damage rate for the ticks that follow', () => {
     const { searchlights, sink } = buildSystem()
     const litPosition = new THREE.Vector3(0, 0, -5)
+    const tuneTo = (damagePerSecond: number): void =>
+      searchlights.applyTuning(
+        resolveLevelTuning({ tuning: { searchlights: { damagePerSecond } } }),
+      )
 
-    searchlights.applyTuning({ damagePerSecond: 8 })
+    tuneTo(8)
     searchlights.tick(FIXED_DT, litPosition)
     expect(sink.calls).toHaveLength(1)
     expect(sink.calls[0].amount).toBeCloseTo(8 * FIXED_DT, 12)
 
-    searchlights.applyTuning({ damagePerSecond: 40 })
+    tuneTo(40)
     searchlights.tick(FIXED_DT, litPosition)
     expect(sink.calls).toHaveLength(2)
     expect(sink.calls[1].amount).toBeCloseTo(40 * FIXED_DT, 12)

@@ -27,7 +27,7 @@ const TUNED_LEVEL: LevelData = {
     vitals: { maxHealth: 80 },
     damage: { safeFallHeight: 1 },
     manaCosts: { manaSelectionPerSecond: 10 },
-    searchlightDamagePerSecond: 8,
+    searchlights: { damagePerSecond: 8 },
   },
 }
 
@@ -42,7 +42,7 @@ describe('resolveLevelTuning', () => {
       manaMovePerSecondPerVolume: manipulationConfig.manaMovePerSecondPerVolume,
       manaStretchPerVolume: manipulationConfig.manaStretchPerVolume,
     })
-    expect(tuning.searchlightDamagePerSecond).toBe(searchlightsConfig.damagePerSecond)
+    expect(tuning.searchlights).toEqual({ damagePerSecond: searchlightsConfig.damagePerSecond })
   })
 
   it('merges a level tuning key by key onto the defaults', () => {
@@ -58,6 +58,6 @@ describe('resolveLevelTuning', () => {
       },
       manaSelectionPerSecond: 10,
     })
-    expect(tuning.searchlightDamagePerSecond).toBe(8)
+    expect(tuning.searchlights).toEqual({ damagePerSecond: 8 })
   })
 })
