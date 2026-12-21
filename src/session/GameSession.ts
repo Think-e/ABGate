@@ -9,11 +9,6 @@ import type { PlayerVitals } from '../entities/PlayerVitals'
 import type { LevelData } from '../world/LevelData'
 import { isInsideGoal, toVector3 } from '../world/LevelData'
 
-// Character collision cylinder, shared through src/config/player.ts and
-// matching the Player's shape; the goal check tests the cylinder (feet to
-// head) against the goal volume.
-const CHARACTER_SHAPE = playerConfig.characterShape
-
 /**
  * The slice of `World` the session drives: load a level, read what is loaded.
  * Narrow on purpose, so tests can stub the world without building a scene.
@@ -274,12 +269,14 @@ export class GameSession {
     }
 
     const level = this.world.currentLevel
+    // The goal check tests the character cylinder (feet to head) against the
+    // goal volume, on the same shape the Player simulates with.
     if (
       level?.goal &&
       isInsideGoal(
         this.player.simulationPosition,
-        CHARACTER_SHAPE.radius,
-        CHARACTER_SHAPE.halfHeight,
+        playerConfig.characterShape.radius,
+        playerConfig.characterShape.halfHeight,
         level.goal,
       )
     ) {

@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import { audioConfig } from '../config/audio'
-import { characterConfig } from '../config/character'
 
 /**
  * Footstep cadence as pure logic: accumulates the horizontal distance covered
@@ -43,7 +42,7 @@ export class Footsteps {
     const distance = Math.hypot(deltaX, deltaZ)
     // Slow drift below the idle threshold reads as standing: not counted, and
     // not carried toward the next step.
-    if (distance / deltaTime < characterConfig.idleSpeedThreshold) {
+    if (distance / deltaTime < audioConfig.footsteps.idleSpeedThreshold) {
       return 0
     }
 

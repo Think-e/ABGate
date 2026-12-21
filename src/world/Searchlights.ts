@@ -8,9 +8,6 @@ import { lookDirection } from '../core/math'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import type { LevelSearchlightSpec } from './LevelData'
 
-// Raycasts stop this short of the sample point, so a block face flush with the
-// point (a plank resting on the head) counts as blocking instead of borderline.
-const OCCLUSION_SKIN = searchlightsConfig.occlusionSkin
 // A sample this close to the lamp origin has no meaningful beam direction.
 const MIN_SAMPLE_DISTANCE = 1e-6
 
@@ -159,7 +156,12 @@ export class Searchlights {
     }
     // The point itself is not a blocker; shrink the probe past it.
     return (
-      this.physics.raycast(light.position, scratchOffset, distance - OCCLUSION_SKIN, true) === null
+      this.physics.raycast(
+        light.position,
+        scratchOffset,
+        distance - searchlightsConfig.occlusionSkin,
+        true,
+      ) === null
     )
   }
 }

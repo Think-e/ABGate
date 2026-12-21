@@ -36,7 +36,7 @@ export interface CameraShakeConfig {
 /** Projection and third person orbit numbers shared by the camera modules. */
 export interface CameraConfig {
   /** Vertical field of view of the game camera, in degrees. */
-  readonly fov: number
+  readonly fovDegrees: number
   /** Distance of the near and far clipping planes, in world units. */
   readonly near: number
   readonly far: number
@@ -62,7 +62,7 @@ export interface CameraConfig {
 }
 
 export const cameraConfig: CameraConfig = {
-  fov: 75,
+  fovDegrees: 75,
   near: 0.1,
   far: 1000,
   orbitUp: 3,

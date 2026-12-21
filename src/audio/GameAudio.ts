@@ -35,7 +35,8 @@ import { Footsteps } from './Footsteps'
  * target. The fixed-step pipeline hands it the rest directly (`blocksLanded`,
  * `setSearchlightLit`): no bus events for what only one step produces. Block
  * landings are ranked by landing speed as heard at the listener and only the
- * loudest three sound, so a collapsing stack stays a thud instead of a blast;
+ * loudest `blockLand.maxLandingsPerStep` sound, so a collapsing stack stays a
+ * thud instead of a blast;
  * the searchlight loop follows the lit state while playing, with a one-shot
  * alarm on the dark→lit edge.
  */
@@ -66,13 +67,13 @@ export class GameAudio {
   // kept as the hearer for the blocksLanded ranking.
   private readonly listenerPosition = new THREE.Vector3()
   private readonly listenerForward = new THREE.Vector3()
-  // The at-most-three landings of one step that get a voice, ranked loudest
-  // first; cleared again at the end of every blocksLanded call.
-  private readonly heard: Array<{ landing: BlockLanding; score: number } | null> = [
-    null,
-    null,
-    null,
-  ]
+  // The at-most-`blockLand.maxLandingsPerStep` landings of one step that get
+  // a voice, ranked loudest first; cleared again at the end of every
+  // blocksLanded call.
+  private readonly heard: Array<{ landing: BlockLanding; score: number } | null> = Array.from(
+    { length: audioConfig.blockLand.maxLandingsPerStep },
+    () => null,
+  )
 
   constructor(engine: Engine, player: Player, sink: AudioSink) {
     this.engine = engine
@@ -221,10 +222,10 @@ export class GameAudio {
    * Sound this step's landed blocks (the fixed-step pipeline hands the physics
    * result straight over instead of emitting per-block bus events). Ranked by
    * landing speed as heard at the listener — speed attenuated by inverse
-   * distance — with only the loudest three sounding, so a collapsing stack
-   * reads as heavy rather than clipping; blocks past hearing distance get no
-   * voice at all. Loudness follows the landing speed, pitch follows the
-   * block's volume, and the voice is positional at the block.
+   * distance — with only the loudest `blockLand.maxLandingsPerStep` sounding,
+   * so a collapsing stack reads as heavy rather than clipping; blocks past
+   * hearing distance get no voice at all. Loudness follows the landing speed,
+   * pitch follows the block's volume, and the voice is positional at the block.
    */
   blocksLanded(landings: readonly BlockLanding[]): void {
     if (landings.length === 0) return

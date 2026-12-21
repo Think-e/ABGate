@@ -16,21 +16,10 @@ import {
 } from './Blocks'
 import { cellKeysForAabb, SpatialHash } from './SpatialHash'
 
-// Collision-response skins, tolerances, and falling-block dynamics come from
-// src/config/physics.ts.
-const CONTACT_SKIN = physicsConfig.contactSkin
-const GROUND_PROBE_DEPTH = physicsConfig.groundProbeDepth
-const SUPPORT_UP_TOLERANCE = physicsConfig.supportUpTolerance
-const MAX_PUSHOUT_ITERATIONS = physicsConfig.maxPushoutIterations
 // Tolerance for a face-to-face support match: |block bottom − surface top|.
 const SUPPORT_FACE_EPSILON = 0.001
 // Tolerance for "the block's bottom sits on the character's head".
 const HEAD_SUPPORT_EPSILON = 1e-6
-const FALL_GRAVITY = physicsConfig.fallGravity
-const FALL_TERMINAL_SPEED = physicsConfig.fallTerminalSpeed
-// How far below a falling block the landing search looks.
-const LANDING_SEARCH_DEPTH = physicsConfig.landingSearchDepth
-const FALL_FLOOR_Y = physicsConfig.fallFloorY
 
 /** Contact flags produced by one character movement step. */
 export interface CharacterMoveResult {
@@ -268,7 +257,7 @@ export class PhysicsWorld {
     const supportTop = this.findSupportTop(position, shape)
     if (supportTop !== null && velocity.y <= 0) {
       velocity.y = 0
-      position.y = supportTop + shape.halfHeight + CONTACT_SKIN
+      position.y = supportTop + shape.halfHeight + physicsConfig.contactSkin
       result.grounded = true
     }
 
@@ -291,19 +280,22 @@ export class PhysicsWorld {
     const bottom = position.y - shape.halfHeight
     scratchBox.min.set(
       position.x - shape.radius,
-      bottom - GROUND_PROBE_DEPTH,
+      bottom - physicsConfig.groundProbeDepth,
       position.z - shape.radius,
     )
     scratchBox.max.set(
       position.x + shape.radius,
-      bottom + SUPPORT_UP_TOLERANCE,
+      bottom + physicsConfig.supportUpTolerance,
       position.z + shape.radius,
     )
 
     let supportTop: number | null = null
     this.hash.query(scratchBox, (block) => {
       const top = block.aabb.max.y
-      if (top > bottom + SUPPORT_UP_TOLERANCE || top < bottom - GROUND_PROBE_DEPTH) {
+      if (
+        top > bottom + physicsConfig.supportUpTolerance ||
+        top < bottom - physicsConfig.groundProbeDepth
+      ) {
         return
       }
       if (distanceToFootprint(block, position.x, position.z) >= shape.radius) {
@@ -364,7 +356,7 @@ export class PhysicsWorld {
       if (falling) {
         if (bottomBefore >= top && bottomAfter < top && headAfter > bottomFace && top > bestTop) {
           bestTop = top
-          resolvedY = top + shape.halfHeight + CONTACT_SKIN
+          resolvedY = top + shape.halfHeight + physicsConfig.contactSkin
         }
       } else if (
         headBefore <= bottomFace &&
@@ -373,7 +365,7 @@ export class PhysicsWorld {
         bottomFace < bestBottomFace
       ) {
         bestBottomFace = bottomFace
-        resolvedY = bottomFace - shape.halfHeight - CONTACT_SKIN
+        resolvedY = bottomFace - shape.halfHeight - physicsConfig.contactSkin
       }
     })
 
@@ -392,7 +384,7 @@ export class PhysicsWorld {
    * Push the character cylinder out of every wall-like block it overlaps,
    * sliding along the surface. Floor-like tops (at or below foot level) are
    * steppable and left alone. Corners can push the character back into a
-   * neighbor, so the pass repeats up to MAX_PUSHOUT_ITERATIONS times.
+   * neighbor, so the pass repeats up to physicsConfig.maxPushoutIterations times.
    */
   private resolveHorizontal(
     position: THREE.Vector3,
@@ -400,24 +392,24 @@ export class PhysicsWorld {
     shape: CharacterShape,
     result: CharacterMoveResult,
   ): void {
-    for (let iteration = 0; iteration < MAX_PUSHOUT_ITERATIONS; iteration++) {
+    for (let iteration = 0; iteration < physicsConfig.maxPushoutIterations; iteration++) {
       const feet = position.y - shape.halfHeight
       const head = position.y + shape.halfHeight
       scratchBox.min.set(
-        position.x - shape.radius - CONTACT_SKIN,
-        feet - CONTACT_SKIN,
-        position.z - shape.radius - CONTACT_SKIN,
+        position.x - shape.radius - physicsConfig.contactSkin,
+        feet - physicsConfig.contactSkin,
+        position.z - shape.radius - physicsConfig.contactSkin,
       )
       scratchBox.max.set(
-        position.x + shape.radius + CONTACT_SKIN,
-        head + CONTACT_SKIN,
-        position.z + shape.radius + CONTACT_SKIN,
+        position.x + shape.radius + physicsConfig.contactSkin,
+        head + physicsConfig.contactSkin,
+        position.z + shape.radius + physicsConfig.contactSkin,
       )
 
       // Holder object, for the same narrowing reason as in raycast().
       const nearest = { block: null as Block | null, distance: shape.radius }
       this.hash.query(scratchBox, (block) => {
-        if (block.aabb.max.y <= feet + SUPPORT_UP_TOLERANCE) {
+        if (block.aabb.max.y <= feet + physicsConfig.supportUpTolerance) {
           return // floor-like: standing height or a steppable ledge
         }
         if (block.aabb.min.y >= head - TOUCH_EPSILON) {
@@ -459,7 +451,7 @@ export class PhysicsWorld {
     if (distance > 1e-9) {
       normalX /= distance
       normalZ /= distance
-      const push = shape.radius - distance + CONTACT_SKIN
+      const push = shape.radius - distance + physicsConfig.contactSkin
       position.x += normalX * push
       position.z += normalZ * push
     } else {
@@ -473,7 +465,7 @@ export class PhysicsWorld {
       )
       const lx = this.scratchLocal.x
       const lz = this.scratchLocal.z
-      const margin = shape.radius + CONTACT_SKIN
+      const margin = shape.radius + physicsConfig.contactSkin
       // Distance to shift along each local axis (with its sign) to clear the face.
       const exits = [
         { shift: block.halfExtents.x + margin - lx, axisX: 1, axisZ: 0 },
@@ -667,7 +659,7 @@ export class PhysicsWorld {
               'the level is missing ground under its footprint.',
           )
         }
-        if (block.position.y <= FALL_FLOOR_Y) {
+        if (block.position.y <= physicsConfig.fallFloorY) {
           // Stop descending at the safety floor so an escaped block never leaves
           // the indexed volume and freezes other falling blocks.
           block.previousPosition.copy(block.position)
@@ -677,10 +669,13 @@ export class PhysicsWorld {
       }
 
       block.previousPosition.copy(block.position)
-      block.fallSpeed = Math.min(block.fallSpeed + FALL_GRAVITY * deltaTime, FALL_TERMINAL_SPEED)
+      block.fallSpeed = Math.min(
+        block.fallSpeed + physicsConfig.fallGravity * deltaTime,
+        physicsConfig.fallTerminalSpeed,
+      )
       let nextY = block.position.y - block.fallSpeed * deltaTime
-      if (landingTop === -Infinity && nextY < FALL_FLOOR_Y) {
-        nextY = FALL_FLOOR_Y
+      if (landingTop === -Infinity && nextY < physicsConfig.fallFloorY) {
+        nextY = physicsConfig.fallFloorY
         block.fallSpeed = 0
       }
       block.position.y = nextY
@@ -951,7 +946,11 @@ export class PhysicsWorld {
    * or -Infinity when the search finds nothing.
    */
   private findLandingTop(block: Block): number {
-    scratchBox.min.set(block.aabb.min.x, block.aabb.min.y - LANDING_SEARCH_DEPTH, block.aabb.min.z)
+    scratchBox.min.set(
+      block.aabb.min.x,
+      block.aabb.min.y - physicsConfig.landingSearchDepth,
+      block.aabb.min.z,
+    )
     scratchBox.max.set(block.aabb.max.x, block.aabb.min.y, block.aabb.max.z)
 
     let best = -Infinity

@@ -21,6 +21,16 @@ export interface SearchlightsConfig {
   readonly coneOpacity: number
   /** How far in front of the lamp origin the lamp head sits, along the beam. */
   readonly headOffset: number
+  /** Lamp body look: one shared standard material and the two cylinders. */
+  readonly lamp: {
+    readonly color: number
+    readonly roughness: number
+    readonly metalness: number
+    /** Base cylinder as [top radius, bottom radius, height], in meters. */
+    readonly base: readonly [number, number, number]
+    /** Head cylinder in the same order. */
+    readonly head: readonly [number, number, number]
+  }
 }
 
 export const searchlightsConfig: SearchlightsConfig = {
@@ -31,6 +41,13 @@ export const searchlightsConfig: SearchlightsConfig = {
   edgePenumbra: 0.15,
   coneOpacity: 0.1,
   headOffset: 0.3,
+  lamp: {
+    color: 0x2a2d33,
+    roughness: 0.6,
+    metalness: 0.4,
+    base: [0.35, 0.45, 0.6],
+    head: [0.3, 0.22, 0.5],
+  },
 }
 
 /** The slice of the category a level may tune. */

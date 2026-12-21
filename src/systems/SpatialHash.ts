@@ -2,7 +2,11 @@ import * as THREE from 'three'
 
 import type { Block } from './Blocks'
 
-/** Cell edge length in world units. */
+/**
+ * Cell edge length in world units — an internal parameter of the grid, not
+ * gameplay tuning: it trades memory and candidate count, and nothing outside
+ * the grid's behavior depends on its value.
+ */
 export const CELL_SIZE = 4
 
 // Cell coordinates are biased into unsigned 17-bit integers and packed into

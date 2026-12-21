@@ -1,3 +1,6 @@
+import { MathUtils } from 'three'
+
+import type { ViewMode } from './camera'
 import { cameraConfig } from './camera'
 
 /**
@@ -10,38 +13,43 @@ export interface CharacterShape {
   readonly halfHeight: number
 }
 
-/** Character movement, view control, jumping, spawn point, and collision shape. */
+/**
+ * The pitch limits and spawn pitch of one view mode, all in radians (negative
+ * looks up, positive looks down). Third person looks down its orbit, so it
+ * starts tilted and may not look far up; the first person eye looks around
+ * itself, so it starts level and sweeps the full range.
+ */
+export interface ViewPitchSpec {
+  readonly initialPitchRadians: number
+  readonly minPitchRadians: number
+  readonly maxPitchRadians: number
+}
+
+/**
+ * Character movement, view control, jumping, spawn point, collision shape,
+ * and the default body's color.
+ */
 export interface PlayerConfig {
   /** Target walking speed, in world units per second. */
   readonly moveSpeed: number
-  /** How fast velocity approaches the input direction, as exponential damping. */
-  readonly movementSmoothing: number
+  /** How fast velocity approaches the input direction, as exponential damping per second. */
+  readonly movementSmoothingPerSecond: number
   /** Radians of view angle per pixel of right-drag movement. */
-  readonly mouseSensitivity: number
-  /** How fast yaw and pitch damp toward the mouse-driven targets. */
-  readonly viewSmoothing: number
-  /**
-   * View pitch per mode, same sign convention (negative looks up, positive
-   * looks down). Third person looks down its orbit, so it starts tilted and
-   * may not look far up; the first person eye looks around itself, so it
-   * starts level and sweeps the full range.
-   */
-  readonly thirdPersonInitialPitch: number
-  readonly thirdPersonMinPitchDegrees: number
-  readonly thirdPersonMaxPitchDegrees: number
-  readonly firstPersonInitialPitch: number
-  readonly firstPersonMinPitchDegrees: number
-  readonly firstPersonMaxPitchDegrees: number
+  readonly mouseSensitivityRadiansPerPixel: number
+  /** How fast yaw and pitch damp toward the mouse-driven targets, as exponential damping per second. */
+  readonly viewSmoothingPerSecond: number
+  /** View pitch per mode, grouped by `ViewMode` so consumers index, not reassemble. */
+  readonly views: Record<ViewMode, ViewPitchSpec>
   /** Downward acceleration, in world units per second squared. */
-  readonly gravity: number
+  readonly gravityPerSecondSquared: number
   /** Fall speed cap, in world units per second. */
   readonly terminalFallSpeed: number
   /** Upward launch speed of a jump, in world units per second. */
   readonly jumpSpeed: number
   /** Window after a jump press, in seconds, in which landing still triggers it. */
-  readonly jumpBufferTime: number
+  readonly jumpBufferSeconds: number
   /** Window after leaving ground, in seconds, in which a jump is still allowed. */
-  readonly coyoteTime: number
+  readonly coyoteSeconds: number
   /**
    * A wall collision that removes more than this much speed, in world units
    * per second, counts as an impact and fires `player:hitWall` once — the
@@ -49,6 +57,8 @@ export interface PlayerConfig {
    * far below it.
    */
   readonly wallHitMinSpeed: number
+  /** Color of the default capsule body, shown until a character model loads. */
+  readonly capsuleColor: number
   /** World position the player falls back to when no spawn point is given, as [x, y, z]. */
   readonly spawnPosition: readonly [number, number, number]
   /**
@@ -60,21 +70,28 @@ export interface PlayerConfig {
 
 export const playerConfig: PlayerConfig = {
   moveSpeed: 5,
-  movementSmoothing: 8,
-  mouseSensitivity: 0.005,
-  viewSmoothing: 8,
-  thirdPersonInitialPitch: Math.atan2(cameraConfig.orbitUp, cameraConfig.orbitBack),
-  thirdPersonMinPitchDegrees: -30,
-  thirdPersonMaxPitchDegrees: 60,
-  firstPersonInitialPitch: 0,
-  firstPersonMinPitchDegrees: -85,
-  firstPersonMaxPitchDegrees: 85,
-  gravity: 20,
+  movementSmoothingPerSecond: 8,
+  mouseSensitivityRadiansPerPixel: 0.005,
+  viewSmoothingPerSecond: 8,
+  views: {
+    thirdPerson: {
+      initialPitchRadians: Math.atan2(cameraConfig.orbitUp, cameraConfig.orbitBack),
+      minPitchRadians: MathUtils.degToRad(-30),
+      maxPitchRadians: MathUtils.degToRad(60),
+    },
+    firstPerson: {
+      initialPitchRadians: 0,
+      minPitchRadians: MathUtils.degToRad(-85),
+      maxPitchRadians: MathUtils.degToRad(85),
+    },
+  },
+  gravityPerSecondSquared: 20,
   terminalFallSpeed: 30,
   jumpSpeed: 6.6,
-  jumpBufferTime: 0.12,
-  coyoteTime: 0.1,
+  jumpBufferSeconds: 0.12,
+  coyoteSeconds: 0.1,
   wallHitMinSpeed: 2,
+  capsuleColor: 0x00ff88,
   spawnPosition: [0, 1.15, 0],
   characterShape: { radius: 0.5, halfHeight: 1.1 },
 }

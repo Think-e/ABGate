@@ -3,14 +3,13 @@ import { describe, expect, it } from 'vitest'
 
 import { Footsteps } from '../../src/audio/Footsteps'
 import { audioConfig } from '../../src/config/audio'
-import { characterConfig } from '../../src/config/character'
 
 const DT = 1 / 60
 const STEP = audioConfig.footsteps.stepDistance
 // Movement per frame at a brisk walk: 0.3 m per 1/60 s = 18 m/s, far above
 // the idle threshold, so every walking frame counts.
 const WALK_DELTA = 0.3
-const IDLE_SPEED = characterConfig.idleSpeedThreshold
+const IDLE_SPEED = audioConfig.footsteps.idleSpeedThreshold
 
 /** Feed `frames` frames of straight-line movement of `perFrame` meters. */
 function walk(footsteps: Footsteps, frames: number, perFrame: number): number {

@@ -6,12 +6,6 @@ import type { Engine } from '../core/Engine'
 import { lookDirection, wrapAngle } from '../core/math'
 import type { SearchlightState } from './Searchlights'
 
-// Beam visual parameters come from src/config/searchlights.ts.
-const SHADOW_MAP_SIZE = searchlightsConfig.shadowMapSize
-const EDGE_PENUMBRA = searchlightsConfig.edgePenumbra
-const CONE_OPACITY = searchlightsConfig.coneOpacity
-const HEAD_OFFSET = searchlightsConfig.headOffset
-
 /** One searchlight's rendered pieces: real light, lamp body, volumetric shell. */
 interface SearchlightVisual {
   state: SearchlightState
@@ -64,12 +58,12 @@ export class SearchlightRenderer {
         intensity,
         state.spec.range,
         state.spec.halfAngle,
-        EDGE_PENUMBRA,
+        searchlightsConfig.edgePenumbra,
         0,
       )
       light.position.copy(state.position)
       light.castShadow = true
-      light.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
+      light.shadow.mapSize.set(searchlightsConfig.shadowMapSize, searchlightsConfig.shadowMapSize)
       light.shadow.camera.near = 0.5
       light.shadow.camera.far = state.spec.range
       // No depth bias. three renders back faces into the shadow map, so the
@@ -85,7 +79,7 @@ export class SearchlightRenderer {
       const coneMaterial = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: CONE_OPACITY,
+        opacity: searchlightsConfig.coneOpacity,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -100,18 +94,19 @@ export class SearchlightRenderer {
       cone.geometry.translate(0, -state.spec.range / 2, 0)
       cone.position.copy(state.position)
 
+      const { lamp } = searchlightsConfig
       const bodyMaterial = new THREE.MeshStandardMaterial({
-        color: 0x2a2d33,
-        roughness: 0.6,
-        metalness: 0.4,
+        color: lamp.color,
+        roughness: lamp.roughness,
+        metalness: lamp.metalness,
       })
       // Lamp body never casts shadows: the head sits on the beam axis inside
       // the shadow camera's near-to-far span and subtends wider than the cone
       // half-angle, so a casting head would shade the light's entire frustum
       // and the spotlight would illuminate nothing (browser-verified bug).
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.6, 12), bodyMaterial)
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(...lamp.base, 12), bodyMaterial)
       base.position.copy(state.position)
-      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.5, 12), bodyMaterial)
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(...lamp.head, 12), bodyMaterial)
 
       this.scene.add(light, target, cone, base, head)
       this.visuals.push({ state, light, target, cone, base, head })
@@ -133,7 +128,9 @@ export class SearchlightRenderer {
       // cone shell rotate to wrap it exactly.
       visual.target.position.copy(position).addScaledVector(this.direction, 10)
       visual.cone.quaternion.setFromUnitVectors(this.downAxis, this.direction)
-      visual.head.position.copy(position).addScaledVector(this.direction, HEAD_OFFSET)
+      visual.head.position
+        .copy(position)
+        .addScaledVector(this.direction, searchlightsConfig.headOffset)
       visual.head.quaternion.setFromUnitVectors(this.upAxis, this.direction)
     }
   }

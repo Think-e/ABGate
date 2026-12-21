@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 import type { ViewMode } from '../config/camera'
-import type { CharacterShape } from '../config/player'
+import type { ViewPitchSpec } from '../config/player'
 import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventBus'
@@ -10,50 +10,6 @@ import { wrapAngle, yawForward, yawRight } from '../core/math'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { CapsuleBody } from './character/CapsuleBody'
 import type { CharacterBody } from './character/CharacterBody'
-
-// Tuning constants come from src/config/player.ts.
-
-// Horizontal movement.
-const MOVE_SPEED = playerConfig.moveSpeed
-const MOVEMENT_SMOOTHING = playerConfig.movementSmoothing
-
-// View angles, driven by the mouse and followed by the camera. Each mode
-// brings its own pitch limits and spawn pitch: third person looks down its
-// orbit, first person sweeps the full range around the eye.
-const MOUSE_SENSITIVITY = playerConfig.mouseSensitivity
-const VIEW_SMOOTHING = playerConfig.viewSmoothing
-
-/** The pitch limits and spawn pitch of one view mode, in radians. */
-interface ViewSpec {
-  readonly initialPitch: number
-  readonly minPitch: number
-  readonly maxPitch: number
-}
-
-const THIRD_PERSON_VIEW: ViewSpec = {
-  initialPitch: playerConfig.thirdPersonInitialPitch,
-  minPitch: THREE.MathUtils.degToRad(playerConfig.thirdPersonMinPitchDegrees),
-  maxPitch: THREE.MathUtils.degToRad(playerConfig.thirdPersonMaxPitchDegrees),
-}
-
-const FIRST_PERSON_VIEW: ViewSpec = {
-  initialPitch: playerConfig.firstPersonInitialPitch,
-  minPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMinPitchDegrees),
-  maxPitch: THREE.MathUtils.degToRad(playerConfig.firstPersonMaxPitchDegrees),
-}
-// Gravity and jumping.
-const GRAVITY = playerConfig.gravity
-const TERMINAL_FALL_SPEED = playerConfig.terminalFallSpeed
-const JUMP_SPEED = playerConfig.jumpSpeed
-const JUMP_BUFFER_TIME = playerConfig.jumpBufferTime
-const COYOTE_TIME = playerConfig.coyoteTime
-// A wall removing more than this much speed is one impact.
-const WALL_HIT_MIN_SPEED = playerConfig.wallHitMinSpeed
-
-// Spawn point and collision shape.
-const SPAWN_POSITION = new THREE.Vector3(...playerConfig.spawnPosition)
-// Shared with CapsuleBody and PhysicsWorld so visuals and collision agree.
-const CHARACTER_SHAPE: CharacterShape = playerConfig.characterShape
 
 /**
  * Player character with smoothed movement, gravity, and jumping, simulated at
@@ -78,8 +34,8 @@ export class Player {
   private readonly simVelocity = new THREE.Vector3()
   // The authoritative position (center of the collision cylinder) and its value
   // before the latest fixed step; update() blends between the two.
-  private readonly simPosition = SPAWN_POSITION.clone()
-  private readonly previousSimPosition = SPAWN_POSITION.clone()
+  private readonly simPosition = new THREE.Vector3(...playerConfig.spawnPosition)
+  private readonly previousSimPosition = new THREE.Vector3(...playerConfig.spawnPosition)
 
   // Simulation state: view angles in radians, where yaw 0 looks down -Z and
   // positive pitch looks down from above.
@@ -88,11 +44,11 @@ export class Player {
   private previousYaw = 0
   // The facing requested through mouse input; currentYaw damps toward it.
   private targetYaw = 0
-  private currentPitch = THIRD_PERSON_VIEW.initialPitch
+  private currentPitch = playerConfig.views.thirdPerson.initialPitchRadians
   // currentPitch before the latest fixed step, saved for blending.
-  private previousPitch = THIRD_PERSON_VIEW.initialPitch
+  private previousPitch = playerConfig.views.thirdPerson.initialPitchRadians
   // The pitch requested through mouse input; currentPitch damps toward it.
-  private targetPitch = THIRD_PERSON_VIEW.initialPitch
+  private targetPitch = playerConfig.views.thirdPerson.initialPitchRadians
   // The view mode: the camera reads it each frame; the view spec (pitch
   // limits and spawn pitch) and the visible body's visibility follow it.
   private viewModeValue: ViewMode = 'thirdPerson'
@@ -110,7 +66,7 @@ export class Player {
   // Simulation state: fall damage. The highest feet height since the last
   // grounded step; landing compares it against the feet height to get the
   // fall distance (a jump arc counts, so jumps off ledges drop farther).
-  private peakFeetY = SPAWN_POSITION.y - CHARACTER_SHAPE.halfHeight
+  private peakFeetY = playerConfig.spawnPosition[1] - playerConfig.characterShape.halfHeight
   // Fall distance of the latest landing, handed to the visible body through
   // the frame snapshot (the landing hold scales with it).
   private landingFallDistance = 0
@@ -167,13 +123,13 @@ export class Player {
   constructor(
     engine: Engine,
     physics: PhysicsWorld,
-    body: CharacterBody = new CapsuleBody(CHARACTER_SHAPE),
+    body: CharacterBody = new CapsuleBody(playerConfig.characterShape),
   ) {
     this.engine = engine
     this.physics = physics
 
     this.root = new THREE.Group()
-    this.root.position.copy(SPAWN_POSITION)
+    this.root.position.set(...playerConfig.spawnPosition)
     this.body = body
     this.root.add(this.body.object)
     engine.getScene().add(this.root)
@@ -181,17 +137,17 @@ export class Player {
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
       if (!input.isButtonDown(MouseButton.right)) return
 
-      this.targetYaw -= deltaX * MOUSE_SENSITIVITY
+      this.targetYaw -= deltaX * playerConfig.mouseSensitivityRadiansPerPixel
       this.targetPitch = THREE.MathUtils.clamp(
-        this.targetPitch + deltaY * MOUSE_SENSITIVITY,
-        this.viewSpec.minPitch,
-        this.viewSpec.maxPitch,
+        this.targetPitch + deltaY * playerConfig.mouseSensitivityRadiansPerPixel,
+        this.viewSpec.minPitchRadians,
+        this.viewSpec.maxPitchRadians,
       )
     })
 
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
       if (isActionKey(code, 'jump')) {
-        this.jumpBufferTimer = JUMP_BUFFER_TIME
+        this.jumpBufferTimer = playerConfig.jumpBufferSeconds
       } else if (isActionKey(code, 'toggleViewMode')) {
         this.setViewMode(this.viewModeValue === 'firstPerson' ? 'thirdPerson' : 'firstPerson')
       }
@@ -242,8 +198,16 @@ export class Player {
 
     this.viewModeValue = mode
     const spec = this.viewSpec
-    this.targetPitch = THREE.MathUtils.clamp(this.targetPitch, spec.minPitch, spec.maxPitch)
-    this.currentPitch = THREE.MathUtils.clamp(this.currentPitch, spec.minPitch, spec.maxPitch)
+    this.targetPitch = THREE.MathUtils.clamp(
+      this.targetPitch,
+      spec.minPitchRadians,
+      spec.maxPitchRadians,
+    )
+    this.currentPitch = THREE.MathUtils.clamp(
+      this.currentPitch,
+      spec.minPitchRadians,
+      spec.maxPitchRadians,
+    )
     this.body.object.visible = mode === 'thirdPerson'
   }
 
@@ -256,7 +220,7 @@ export class Player {
   spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
 
-    const target = position ?? SPAWN_POSITION
+    const target = position ?? new THREE.Vector3(...playerConfig.spawnPosition)
     // Reset the history too, so blending cannot streak across the teleport.
     this.simPosition.copy(target)
     this.previousSimPosition.copy(target)
@@ -265,12 +229,12 @@ export class Player {
     this.grounded = false
     this.timeSinceGrounded = 0
     this.jumpBufferTimer = 0
-    this.peakFeetY = target.y - CHARACTER_SHAPE.halfHeight
+    this.peakFeetY = target.y - playerConfig.characterShape.halfHeight
     const wrapped = wrapAngle(yaw)
     this.currentYaw = wrapped
     this.previousYaw = wrapped
     this.targetYaw = wrapped
-    const initialPitch = this.viewSpec.initialPitch
+    const initialPitch = this.viewSpec.initialPitchRadians
     this.currentPitch = initialPitch
     this.previousPitch = initialPitch
     this.targetPitch = initialPitch
@@ -317,8 +281,8 @@ export class Player {
   }
 
   /** The current mode's view spec: pitch limits and spawn pitch. */
-  private get viewSpec(): ViewSpec {
-    return this.viewModeValue === 'firstPerson' ? FIRST_PERSON_VIEW : THIRD_PERSON_VIEW
+  private get viewSpec(): ViewPitchSpec {
+    return playerConfig.views[this.viewModeValue]
   }
 
   /** The authoritative simulation position; fixed-step logic reads this, not `position`. */
@@ -331,7 +295,7 @@ export class Player {
    * half height; the level's fall-death line is compared against this.
    */
   get feetY(): number {
-    return this.simPosition.y - CHARACTER_SHAPE.halfHeight
+    return this.simPosition.y - playerConfig.characterShape.halfHeight
   }
 
   /** The authoritative simulation facing yaw, in radians, wrapped to [-π, π). */
@@ -367,20 +331,28 @@ export class Player {
       this.jumpBufferTimer -= deltaTime
     }
 
-    this.simVelocity.y = Math.max(this.simVelocity.y - GRAVITY * deltaTime, -TERMINAL_FALL_SPEED)
+    this.simVelocity.y = Math.max(
+      this.simVelocity.y - playerConfig.gravityPerSecondSquared * deltaTime,
+      -playerConfig.terminalFallSpeed,
+    )
 
     // Chase the yaw target along the shortest arc so the wrapped view angle
     // never swings the long way around, and keep the blend endpoints on that
     // same short arc.
     this.targetYaw = this.currentYaw + wrapAngle(this.targetYaw - this.currentYaw)
     this.currentYaw = wrapAngle(
-      THREE.MathUtils.damp(this.currentYaw, this.targetYaw, VIEW_SMOOTHING, deltaTime),
+      THREE.MathUtils.damp(
+        this.currentYaw,
+        this.targetYaw,
+        playerConfig.viewSmoothingPerSecond,
+        deltaTime,
+      ),
     )
     this.previousYaw = this.currentYaw - wrapAngle(this.currentYaw - this.previousYaw)
     this.currentPitch = THREE.MathUtils.damp(
       this.currentPitch,
       this.targetPitch,
-      VIEW_SMOOTHING,
+      playerConfig.viewSmoothingPerSecond,
       deltaTime,
     )
     yawForward(this.currentYaw, this.scratchForward)
@@ -393,28 +365,31 @@ export class Player {
     if (input.isActionPressed('moveLeft')) this.scratchTargetVelocity.sub(this.scratchRight)
 
     if (this.scratchTargetVelocity.lengthSq() > 0) {
-      this.scratchTargetVelocity.normalize().multiplyScalar(MOVE_SPEED)
+      this.scratchTargetVelocity.normalize().multiplyScalar(playerConfig.moveSpeed)
     }
 
     this.simVelocity.x = THREE.MathUtils.damp(
       this.simVelocity.x,
       this.scratchTargetVelocity.x,
-      MOVEMENT_SMOOTHING,
+      playerConfig.movementSmoothingPerSecond,
       deltaTime,
     )
     this.simVelocity.z = THREE.MathUtils.damp(
       this.simVelocity.z,
       this.scratchTargetVelocity.z,
-      MOVEMENT_SMOOTHING,
+      playerConfig.movementSmoothingPerSecond,
       deltaTime,
     )
 
     // Consume a buffered jump while grounded or inside the coyote window left
     // by recently leaving ground; spend the window so one jump cannot chain.
-    if (this.jumpBufferTimer > 0 && (this.grounded || this.timeSinceGrounded <= COYOTE_TIME)) {
-      this.simVelocity.y = JUMP_SPEED
+    if (
+      this.jumpBufferTimer > 0 &&
+      (this.grounded || this.timeSinceGrounded <= playerConfig.coyoteSeconds)
+    ) {
+      this.simVelocity.y = playerConfig.jumpSpeed
       this.jumpBufferTimer = 0
-      this.timeSinceGrounded = COYOTE_TIME + 1
+      this.timeSinceGrounded = playerConfig.coyoteSeconds + 1
       eventBus.emit('player:jumped', {})
     }
 
@@ -422,7 +397,7 @@ export class Player {
       this.simPosition,
       this.simVelocity,
       deltaTime,
-      CHARACTER_SHAPE,
+      playerConfig.characterShape,
     )
     if (contact.grounded) {
       this.timeSinceGrounded = 0
@@ -432,13 +407,15 @@ export class Player {
     // threshold ignores, so pushing along the wall stays silent. The payload
     // is the removed speed beyond the threshold: the amount every reaction
     // (shake, sound) scales with.
-    if (contact.wallSpeed > WALL_HIT_MIN_SPEED) {
-      eventBus.emit('player:hitWall', { excessSpeed: contact.wallSpeed - WALL_HIT_MIN_SPEED })
+    if (contact.wallSpeed > playerConfig.wallHitMinSpeed) {
+      eventBus.emit('player:hitWall', {
+        excessSpeed: contact.wallSpeed - playerConfig.wallHitMinSpeed,
+      })
     }
 
     // Track the fall for damage: the peak covers the whole airborne phase, so
     // the reported distance includes any jump arc on the way down.
-    const feetY = this.simPosition.y - CHARACTER_SHAPE.halfHeight
+    const feetY = this.simPosition.y - playerConfig.characterShape.halfHeight
     if (contact.grounded) {
       if (!this.grounded) {
         const fallDistance = this.peakFeetY - feetY

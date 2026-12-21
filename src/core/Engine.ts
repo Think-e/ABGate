@@ -42,7 +42,7 @@ export class Engine {
   constructor() {
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(
-      cameraConfig.fov,
+      cameraConfig.fovDegrees,
       window.innerWidth / window.innerHeight,
       cameraConfig.near,
       cameraConfig.far,

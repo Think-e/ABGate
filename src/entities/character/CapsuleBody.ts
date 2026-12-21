@@ -24,7 +24,7 @@ export class CapsuleBody implements CharacterBody {
       8,
       32,
     )
-    this.material = new THREE.MeshStandardMaterial({ color: 0x00ff88 })
+    this.material = new THREE.MeshStandardMaterial({ color: playerConfig.capsuleColor })
     this.object = new THREE.Mesh(this.geometry, this.material)
     this.object.castShadow = true
     this.object.receiveShadow = true

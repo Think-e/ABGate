@@ -14,36 +14,9 @@ import { blockVolume, distanceToFootprint } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import type { Player } from './Player'
 
-// Tuning constants come from src/config/manipulation.ts. The mana costs are
-// instance state instead: a level tunes them (see `applyTuning`, wired to
-// `world:loaded` in game.ts).
-
-// Interaction range, from the character's center to the block's surface.
-const REACH_DISTANCE = manipulationConfig.reachDistance
-// Hold range: a held block is released automatically once the character walks
-// farther than this from it; larger than the interaction range, so normal
-// carrying never trips it.
-const HOLD_DISTANCE = manipulationConfig.holdDistance
-// Stretch per wheel notch, in meters.
-const STRETCH_NOTCH = manipulationConfig.stretchNotch
-// Half-extent clamp, so blocks stay 0.5–12 m per side.
-const HALF_EXTENT_MIN = manipulationConfig.halfExtentMin
-const HALF_EXTENT_MAX = manipulationConfig.halfExtentMax
-// Largest pose change applied at once, in meters; larger changes are split
-// into validated sub-steps so the block stops at the first obstruction. Also
-// used as the rotation sub-step's arc length.
-const STRETCH_SUB_STEP = manipulationConfig.stretchSubStep
-// Rotation speed while Q / E is held, in radians per second.
-const ROTATION_SPEED = THREE.MathUtils.degToRad(manipulationConfig.rotationSpeedDegreesPerSecond)
-// Block movement speed while an arrow key is held, in meters per second.
-const BLOCK_MOVE_SPEED = manipulationConfig.blockMoveSpeed
-// Wireframe grown by this much per axis, so it does not z-fight with the block.
-const HIGHLIGHT_INFLATE = manipulationConfig.highlightInflate
-
-// Highlight colors: operable, not operable, and currently selected.
-const COLOR_OPERABLE = manipulationConfig.colorOperable
-const COLOR_BLOCKED = manipulationConfig.colorBlocked
-const COLOR_SELECTED = manipulationConfig.colorSelected
+// The mana costs are instance state: a level tunes them (see `applyTuning`,
+// wired to `world:loaded` in game.ts); every other number comes from
+// src/config/manipulation.ts, read directly at its use site.
 
 /**
  * The pool manipulation costs are charged to, kept narrow so any vitals
@@ -161,7 +134,9 @@ export class Manipulation {
     this.tuning = defaultManaCosts
     this.camera = engine.getCamera()
 
-    this.highlightMaterial = new THREE.LineBasicMaterial({ color: COLOR_OPERABLE })
+    this.highlightMaterial = new THREE.LineBasicMaterial({
+      color: manipulationConfig.colorOperable,
+    })
     this.highlight = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
       this.highlightMaterial,
@@ -183,7 +158,7 @@ export class Manipulation {
     this.unsubscribeWheel = eventBus.on('input:wheel', ({ deltaY }) => {
       if (!this.selected) return
 
-      this.pendingStretch += (deltaY < 0 ? 1 : -1) * STRETCH_NOTCH
+      this.pendingStretch += (deltaY < 0 ? 1 : -1) * manipulationConfig.stretchNotch
     })
 
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
@@ -325,7 +300,7 @@ export class Manipulation {
     const held = this.selected
     if (
       this.reachDistance(held, held.position, held.halfExtents, this.player.simulationPosition) >
-      HOLD_DISTANCE
+      manipulationConfig.holdDistance
     ) {
       this.releaseSelected()
       return
@@ -383,7 +358,7 @@ export class Manipulation {
       return
     }
 
-    const stepDistance = BLOCK_MOVE_SPEED * deltaTime
+    const stepDistance = manipulationConfig.blockMoveSpeed * deltaTime
     let stepCost = 0
     if (this.mana !== undefined) {
       stepCost = deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
@@ -394,7 +369,7 @@ export class Manipulation {
 
     const delta = this.scratchMoveDelta.copy(direction).normalize().multiplyScalar(stepDistance)
     const distance = delta.length()
-    const subSteps = Math.ceil(distance / STRETCH_SUB_STEP)
+    const subSteps = Math.ceil(distance / manipulationConfig.stretchSubStep)
     delta.multiplyScalar(1 / subSteps)
     // Reach limits only pushing the block further out: once the character has
     // walked away from a held block, any move that shrinks its distance —
@@ -408,7 +383,8 @@ export class Manipulation {
       const candidateReach = this.reachDistance(block, candidate, block.halfExtents, playerPosition)
       const allowed =
         this.physics.canPose(block, candidate, block.halfExtents, block.yaw) &&
-        (candidateReach <= REACH_DISTANCE + 1e-9 || candidateReach <= currentReach + 1e-9)
+        (candidateReach <= manipulationConfig.reachDistance + 1e-9 ||
+          candidateReach <= currentReach + 1e-9)
       if (!allowed) {
         break // stopped against a neighbor, the character, or the reach limit
       }
@@ -451,7 +427,7 @@ export class Manipulation {
     const sign = Math.sign(total)
     let remaining = Math.abs(total)
     while (remaining > 1e-9) {
-      const wanted = Math.min(STRETCH_NOTCH, remaining) * sign
+      const wanted = Math.min(manipulationConfig.stretchNotch, remaining) * sign
       const applied = this.planStretch(wanted)
       if (applied === null) {
         break // fully stopped by the size limits, a neighbor, or the character
@@ -494,7 +470,10 @@ export class Manipulation {
         : this.stretchAxis === 'y'
           ? halfExtents.y
           : halfExtents.z
-    const allowance = delta > 0 ? HALF_EXTENT_MAX - current : current - HALF_EXTENT_MIN
+    const allowance =
+      delta > 0
+        ? manipulationConfig.halfExtentMax - current
+        : current - manipulationConfig.halfExtentMin
     const wanted = THREE.MathUtils.clamp(delta, -allowance, allowance)
     if (Math.abs(wanted) < 1e-9) {
       return null
@@ -510,7 +489,7 @@ export class Manipulation {
     let remaining = Math.abs(wanted)
     let applied = 0
     while (remaining > 1e-9) {
-      const step = Math.min(STRETCH_SUB_STEP, remaining) * sign
+      const step = Math.min(manipulationConfig.stretchSubStep, remaining) * sign
       if (this.stretchAxis === 'x') {
         halfExtents.x += step
       } else if (this.stretchAxis === 'y') {
@@ -553,7 +532,7 @@ export class Manipulation {
     // Split the turn into sub-steps whose outer-edge arc stays under the
     // sub-step length, so the sweep cannot skip past an obstruction.
     const circumradius = Math.hypot(block.halfExtents.x, block.halfExtents.z)
-    const maxAngle = STRETCH_SUB_STEP / Math.max(circumradius, 1e-6)
+    const maxAngle = manipulationConfig.stretchSubStep / Math.max(circumradius, 1e-6)
     const sign = Math.sign(angle)
     let remaining = Math.abs(angle)
     let applied = 0
@@ -601,7 +580,8 @@ export class Manipulation {
       return
     }
 
-    const stepAngle = ROTATION_SPEED * deltaTime
+    const stepAngle =
+      THREE.MathUtils.degToRad(manipulationConfig.rotationSpeedDegreesPerSecond) * deltaTime
     let stepCost = 0
     if (this.mana !== undefined) {
       stepCost =
@@ -644,10 +624,12 @@ export class Manipulation {
     }
 
     if (this.selected) {
-      this.highlightMaterial.color.setHex(COLOR_SELECTED)
+      this.highlightMaterial.color.setHex(manipulationConfig.colorSelected)
     } else {
       this.highlightMaterial.color.setHex(
-        this.isOperable(target, this.player.position) ? COLOR_OPERABLE : COLOR_BLOCKED,
+        this.isOperable(target, this.player.position)
+          ? manipulationConfig.colorOperable
+          : manipulationConfig.colorBlocked,
       )
     }
     this.highlight.visible = true
@@ -656,9 +638,9 @@ export class Manipulation {
     this.highlight.position.lerpVectors(target.previousPosition, target.position, alpha)
     this.highlight.rotation.y = target.yaw
     this.highlight.scale.set(
-      target.halfExtents.x * 2 + HIGHLIGHT_INFLATE,
-      target.halfExtents.y * 2 + HIGHLIGHT_INFLATE,
-      target.halfExtents.z * 2 + HIGHLIGHT_INFLATE,
+      target.halfExtents.x * 2 + manipulationConfig.highlightInflate,
+      target.halfExtents.y * 2 + manipulationConfig.highlightInflate,
+      target.halfExtents.z * 2 + manipulationConfig.highlightInflate,
     )
   }
 
@@ -680,7 +662,12 @@ export class Manipulation {
     const ray = this.getPointerRay()
     // Invisible blocks are not operable, so skip them instead of flashing a
     // highlight on an air wall whenever the pointer crosses the map edge.
-    const hit = this.physics.raycast(ray.origin, ray.direction, 200, true)
+    const hit = this.physics.raycast(
+      ray.origin,
+      ray.direction,
+      manipulationConfig.pickDistance,
+      true,
+    )
     return hit?.block ?? null
   }
 
@@ -692,7 +679,8 @@ export class Manipulation {
   private isOperable(block: Block, playerPosition: THREE.Vector3): boolean {
     return (
       this.physics.isFree(block) &&
-      this.reachDistance(block, block.position, block.halfExtents, playerPosition) <= REACH_DISTANCE
+      this.reachDistance(block, block.position, block.halfExtents, playerPosition) <=
+        manipulationConfig.reachDistance
     )
   }
 

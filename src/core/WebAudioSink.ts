@@ -4,9 +4,7 @@ import type { AudioBus } from '../config/audio'
 import { audioBuses, audioConfig } from '../config/audio'
 import type { AudioSink, PlayOptions } from './AudioSink'
 
-// The duck ramp's time constant, in seconds: menu ducking fades in about a
-// tenth of a second instead of stepping.
-const BUS_RAMP_SECONDS = 0.08
+// Internal parameters of the sink, not gameplay tuning.
 // A faded-out loop keeps sounding until this multiple of the loop ramp has
 // passed, then its source is stopped for real.
 const LOOP_STOP_MULTIPLIER = 4
@@ -256,7 +254,7 @@ export class WebAudioSink implements AudioSink {
     const node = this.busNodes.get(bus)?.node
     const context = this.context
     if (node && context) {
-      node.gain.setTargetAtTime(gain, context.currentTime, BUS_RAMP_SECONDS)
+      node.gain.setTargetAtTime(gain, context.currentTime, audioConfig.duckRampSeconds)
     }
   }
 

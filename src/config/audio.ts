@@ -41,6 +41,8 @@ export interface AudioConfig {
   readonly busGains: Readonly<Record<AudioBus, number>>
   /** Multiplier applied to non-ui buses while the flow is not `playing`. */
   readonly duckFactor: number
+  /** Time constant of the fade toward `duckFactor` (and back), in seconds. */
+  readonly duckRampSeconds: number
   /** Simultaneous one-shot voice cap; plays beyond it are dropped. */
   readonly maxVoices: number
   /** Minimum interval between two starts of the same clip, in milliseconds. */
@@ -67,6 +69,9 @@ export interface AudioConfig {
     readonly baseVolume: number
     readonly volumePerSpeed: number
     readonly maxVolume: number
+    /** At most this many of one step's block landings sound, ranked loudest
+     * first, so a collapsing stack stays a thud instead of a blast. */
+    readonly maxLandingsPerStep: number
   }
   /** Positional voices: how distance shapes loudness and where hearing ends. */
   readonly positional: {
@@ -79,6 +84,9 @@ export interface AudioConfig {
   readonly footsteps: {
     /** Grounded horizontal meters covered per footstep. */
     readonly stepDistance: number
+    /** Horizontal speed below this, in m/s, makes no footsteps: slow drift
+     * reads as standing. Independent of the animator's threshold. */
+    readonly idleSpeedThreshold: number
   }
   /** One-shot pitch follows the block's volume: bigger blocks sound deeper. */
   readonly pitchByVolume: {
@@ -104,6 +112,7 @@ export const audioConfig: AudioConfig = {
   masterGain: 0.9,
   busGains: { sfx: 1, ui: 0.9, ambience: 0.7 },
   duckFactor: 0.35,
+  duckRampSeconds: 0.08,
   maxVoices: 24,
   minIntervalMs: 30,
   // 6% of pitch, expressed in cents (2^(100/1200) ≈ 1.06).
@@ -124,6 +133,7 @@ export const audioConfig: AudioConfig = {
     baseVolume: 0.45,
     volumePerSpeed: 0.05,
     maxVolume: 1,
+    maxLandingsPerStep: 3,
   },
   // Inverse distance falloff from 2 m; 40 m out a source gets no voice at all
   // (well inside the camera's 1000 m far plane, so the cutoff is hearing, not
@@ -135,6 +145,9 @@ export const audioConfig: AudioConfig = {
   // A full walk cycle at 5 m/s is ~2.8 m; one step is roughly half of it.
   footsteps: {
     stepDistance: 1.4,
+    // Matches characterConfig.idleSpeedThreshold today, but stands alone: the
+    // step gate and the animation state switch are separate decisions.
+    idleSpeedThreshold: 0.3,
   },
   // 1.2 semitones (120 cents) down per volume doubling, capped at ±600 cents.
   pitchByVolume: {

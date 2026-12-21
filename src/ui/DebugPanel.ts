@@ -5,9 +5,6 @@ import { eventBus } from '../core/EventBus'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 
-// Window over which frame times are averaged into the displayed FPS, in seconds.
-const FPS_SAMPLE_INTERVAL = uiConfig.fpsSampleInterval
-
 /** Format a number to fixed decimal places without a signed "-0" display. */
 function formatNumber(value: number, digits: number): string {
   const fixed = value.toFixed(digits)
@@ -128,7 +125,7 @@ export class DebugPanel {
     if (Number.isFinite(deltaTime) && deltaTime > 0) {
       this.frameCount += 1
       this.fpsElapsed += deltaTime
-      if (this.fpsElapsed >= FPS_SAMPLE_INTERVAL) {
+      if (this.fpsElapsed >= uiConfig.fpsSampleIntervalSeconds) {
         const fps = Math.round(this.frameCount / this.fpsElapsed)
         setText(this.fpsValue, String(fps))
         this.frameCount = 0

@@ -12,14 +12,6 @@ import { buildBoundaryWalls, toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 import { Searchlights } from './Searchlights'
 
-// Level dressing and shadow parameters come from src/config/world.ts.
-const START_MARKER_DROP = worldConfig.startMarkerDrop
-const START_MARKER_COLOR = worldConfig.startMarkerColor
-const GOAL_COLOR = worldConfig.goalColor
-const GOAL_PAD_HEIGHT = worldConfig.goalPadHeight
-const DIRECTIONAL_SHADOW_MAP_SIZE = worldConfig.directionalShadowMapSize
-const DIRECTIONAL_SHADOW_MARGIN = worldConfig.directionalShadowMargin
-
 /**
  * Center and radius of everything in a level: the bounding-sphere radius of
  * the block bounding box (its 3D half-diagonal) plus a margin, sized to fit
@@ -47,7 +39,7 @@ function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number 
   }
   const center = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
-  const radius = Math.hypot(size.x, size.y, size.z) / 2 + DIRECTIONAL_SHADOW_MARGIN
+  const radius = Math.hypot(size.x, size.y, size.z) / 2 + worldConfig.directionalShadowMargin
   return { center, radius }
 }
 
@@ -132,7 +124,10 @@ export class World {
     // Sun (or moon) shadows across the whole level: aim an ortho shadow
     // frustum at the level extent, along the direction the spec offset names.
     directionalLight.castShadow = true
-    directionalLight.shadow.mapSize.set(DIRECTIONAL_SHADOW_MAP_SIZE, DIRECTIONAL_SHADOW_MAP_SIZE)
+    directionalLight.shadow.mapSize.set(
+      worldConfig.directionalShadowMapSize,
+      worldConfig.directionalShadowMapSize,
+    )
     // No depth bias: back-face depth keeps the closed blocks from self-shadowing
     // (same reasoning as the searchlights in SearchlightRenderer).
     directionalLight.shadow.bias = 0
@@ -270,16 +265,24 @@ export class World {
 
   /** Draw a flat glowing ring on the ground beneath the level's spawn point. */
   private addStartMarker(spawn: LevelSpawnSpec): void {
-    const geometry = new THREE.RingGeometry(0.65, 0.9, 32)
+    const geometry = new THREE.RingGeometry(
+      worldConfig.startMarkerInnerRadius,
+      worldConfig.startMarkerOuterRadius,
+      32,
+    )
     const material = new THREE.MeshBasicMaterial({
-      color: START_MARKER_COLOR,
+      color: worldConfig.startMarkerColor,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.7,
+      opacity: worldConfig.startMarkerOpacity,
     })
     const ring = new THREE.Mesh(geometry, material)
     ring.rotation.x = -Math.PI / 2
-    ring.position.set(spawn.position[0], spawn.position[1] - START_MARKER_DROP, spawn.position[2])
+    ring.position.set(
+      spawn.position[0],
+      spawn.position[1] - worldConfig.startMarkerDrop,
+      spawn.position[2],
+    )
     this.scene.add(ring)
     this.markers.push(ring)
   }
@@ -290,23 +293,23 @@ export class World {
     const [cx, cy, cz] = goal.center
 
     const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(sx, GOAL_PAD_HEIGHT, sz),
+      new THREE.BoxGeometry(sx, worldConfig.goalPadHeight, sz),
       new THREE.MeshBasicMaterial({
-        color: GOAL_COLOR,
+        color: worldConfig.goalColor,
         transparent: true,
-        opacity: 0.85,
+        opacity: worldConfig.goalPadOpacity,
       }),
     )
-    pad.position.set(cx, cy - sy / 2 + GOAL_PAD_HEIGHT / 2, cz)
+    pad.position.set(cx, cy - sy / 2 + worldConfig.goalPadHeight / 2, cz)
     this.scene.add(pad)
     this.markers.push(pad)
 
     const beam = new THREE.Mesh(
       new THREE.BoxGeometry(sx, sy, sz),
       new THREE.MeshBasicMaterial({
-        color: GOAL_COLOR,
+        color: worldConfig.goalColor,
         transparent: true,
-        opacity: 0.22,
+        opacity: worldConfig.goalBeamOpacity,
         depthWrite: false,
       }),
     )

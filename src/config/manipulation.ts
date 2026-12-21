@@ -7,6 +7,10 @@ export interface ManipulationConfig {
    * across the map. Larger than the interaction range, so normal carrying
    * never trips it. */
   readonly holdDistance: number
+  /** Length of the camera ray the pointer pick casts, in meters — longer than
+   * any level's extent, so hovering and clicking are limited by the blocks
+   * under the cursor, not by the ray. */
+  readonly pickDistance: number
   /** Stretch per wheel notch, in meters. */
   readonly stretchNotch: number
   /** Half-extent clamp, so blocks stay 0.5–12 m per side. */
@@ -42,6 +46,7 @@ export interface ManipulationConfig {
 export const manipulationConfig: ManipulationConfig = {
   reachDistance: 8,
   holdDistance: 12,
+  pickDistance: 200,
   stretchNotch: 0.25,
   halfExtentMin: 0.25,
   halfExtentMax: 6,

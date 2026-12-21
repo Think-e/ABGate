@@ -4,13 +4,9 @@ import type { ShakeAmplitudes } from '../../config/camera'
 import { cameraConfig } from '../../config/camera'
 import { TWO_PI } from '../../core/math'
 
-// Shake numbers come from src/config/camera.ts. Trauma in [0, 1] is the only
-// intensity state; offsets scale with its square so small falls stay almost
-// still while hard ones read clearly.
-const SHAKE = cameraConfig.shake
-const DECAY_PER_SECOND = SHAKE.decayPerSecond
-const MOVE_TRAUMA = SHAKE.moveTrauma
-const FREQUENCY_HZ = SHAKE.frequencyHz
+// Trauma in [0, 1] is the only intensity state; offsets scale with its square
+// so small falls stay almost still while hard ones read clearly. The numbers
+// come from src/config/camera.ts, read directly at each use.
 
 /**
  * Camera shake as a single trauma value with a sine oscillator per channel.
@@ -35,7 +31,7 @@ export class CameraShake {
    * landing counts (the event only fires for real drops).
    */
   addLanding(fallDistance: number): void {
-    this.add(SHAKE.landingTraumaPerMeter * fallDistance)
+    this.add(cameraConfig.shake.landingTraumaPerMeter * fallDistance)
   }
 
   /**
@@ -44,7 +40,7 @@ export class CameraShake {
    * full-speed crash.
    */
   addWallHit(excessSpeed: number): void {
-    this.add(SHAKE.wallTraumaPerSpeed * excessSpeed)
+    this.add(cameraConfig.shake.wallTraumaPerSpeed * excessSpeed)
   }
 
   /**
@@ -64,8 +60,8 @@ export class CameraShake {
    */
   update(deltaTime: number, moveRatio: number): void {
     this.clock += deltaTime
-    this.trauma = Math.max(0, this.trauma - DECAY_PER_SECOND * deltaTime)
-    const floor = MOVE_TRAUMA * moveRatio
+    this.trauma = Math.max(0, this.trauma - cameraConfig.shake.decayPerSecond * deltaTime)
+    const floor = cameraConfig.shake.moveTrauma * moveRatio
     if (floor > this.trauma) this.trauma = floor
   }
 
@@ -80,15 +76,19 @@ export class CameraShake {
     if (scale === 0) return
 
     camera.translateX(
-      amplitudes.positionAmplitude * scale * Math.sin(TWO_PI * FREQUENCY_HZ.right * this.clock),
+      amplitudes.positionAmplitude *
+        scale *
+        Math.sin(TWO_PI * cameraConfig.shake.frequencyHz.right * this.clock),
     )
     camera.translateY(
-      amplitudes.positionAmplitude * scale * Math.sin(TWO_PI * FREQUENCY_HZ.up * this.clock),
+      amplitudes.positionAmplitude *
+        scale *
+        Math.sin(TWO_PI * cameraConfig.shake.frequencyHz.up * this.clock),
     )
     const roll =
       THREE.MathUtils.degToRad(amplitudes.rollDegrees) *
       scale *
-      Math.sin(TWO_PI * FREQUENCY_HZ.roll * this.clock + Math.PI)
+      Math.sin(TWO_PI * cameraConfig.shake.frequencyHz.roll * this.clock + Math.PI)
     camera.rotateZ(roll)
   }
 }

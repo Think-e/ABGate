@@ -6,8 +6,6 @@ import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
 import { keysOf } from './KeyLabels'
 
-// How long the red damage vignette stays at full strength before fading.
-const HURT_FLASH_MS = uiConfig.hurtFlashMs
 // Uppercase letter shown for each stretch axis.
 const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
 
@@ -133,7 +131,7 @@ export class Hud {
     this.hurtFlashTimer = setTimeout(() => {
       this.hurtFlashTimer = null
       this.vignette.classList.remove('hud__vignette--active')
-    }, HURT_FLASH_MS)
+    }, uiConfig.hurtFlashMs)
   }
 
   /**

@@ -3,9 +3,10 @@ import * as THREE from 'three'
 import type { Engine } from '../core/Engine'
 import type { Block } from '../systems/Blocks'
 
-// Blocks pool into one InstancedMesh per (32 m chunk × material): each pool is
-// a single draw call, and chunk-sized bounding spheres let the renderer skip
-// whole groups that are off screen.
+// Internal parameters of the pooling, not gameplay tuning. Blocks pool into
+// one InstancedMesh per (32 m chunk × material): each pool is a single draw
+// call, and chunk-sized bounding spheres let the renderer skip whole groups
+// that are off screen.
 const GROUP_SIZE = 32
 // Capacity growth headroom: pools re-allocate to double capacity, so repeated
 // inserts amortize to an occasional buffer rebuild.
