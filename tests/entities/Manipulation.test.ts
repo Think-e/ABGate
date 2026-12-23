@@ -7,6 +7,7 @@ import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { Manipulation } from '../../src/entities/Manipulation'
 import { Player } from '../../src/entities/Player'
+import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -23,6 +24,7 @@ const MOUSE_SENSITIVITY = 0.005
 let host: FakeLoopHost
 let physics: PhysicsWorld
 let player: Player
+let playerRenderer: PlayerRenderer
 let manipulation: Manipulation
 let target: ReturnType<PhysicsWorld['addBlock']>
 
@@ -40,9 +42,10 @@ beforeEach(() => {
     size: new THREE.Vector3(1.5, 1, 1.5),
   })
 
-  player = new Player(host.asEngine(), physics)
+  player = new Player(physics)
+  playerRenderer = new PlayerRenderer(host.asEngine(), player)
   player.spawn()
-  manipulation = new Manipulation(host.asEngine(), physics, player)
+  manipulation = new Manipulation(host.asEngine(), physics, player, playerRenderer)
   // Neither system subscribes to the loop itself; their fixed steps and frame
   // steps are driven by the composition root's pipelines, which the tests
   // mirror in its order. The manipulation callbacks read the current
@@ -50,7 +53,7 @@ beforeEach(() => {
   // the same way.
   host.onFixedUpdate((deltaTime) => player.fixedUpdate(deltaTime))
   host.onFixedUpdate((deltaTime) => manipulation.fixedUpdate(deltaTime))
-  host.onUpdate((deltaTime) => player.update(deltaTime))
+  host.onUpdate((deltaTime) => playerRenderer.update(deltaTime))
   host.onUpdate(() => manipulation.update())
   host.step(0.5)
 
@@ -63,6 +66,7 @@ beforeEach(() => {
 
 afterEach(() => {
   manipulation.dispose()
+  playerRenderer.dispose()
   player.dispose()
   input.dispose()
   // Tests that disable game input share the singleton with the rest of the file.
@@ -468,7 +472,7 @@ describe('Manipulation', () => {
     })
     host.step(STEP)
     expect(player.simulationYaw).toBeLessThan(-0.05)
-    expect(player.facingYaw).toBe(0)
+    expect(playerRenderer.facingYaw).toBe(0)
 
     press('ArrowUp')
     host.step(STEP)
@@ -570,11 +574,15 @@ describe('Manipulation', () => {
 
     // The same range metric the movement validation uses.
     const reach = () => {
-      const horizontal = distanceToFootprint(target, player.position.x, player.position.z)
+      const horizontal = distanceToFootprint(
+        target,
+        playerRenderer.position.x,
+        playerRenderer.position.z,
+      )
       const vertical = Math.max(
         0,
-        target.aabb.min.y - player.position.y,
-        player.position.y - target.aabb.max.y,
+        target.aabb.min.y - playerRenderer.position.y,
+        playerRenderer.position.y - target.aabb.max.y,
       )
       return Math.hypot(horizontal, vertical)
     }
@@ -596,11 +604,15 @@ describe('Manipulation', () => {
     release('ArrowUp')
 
     const reach = () => {
-      const horizontal = distanceToFootprint(target, player.position.x, player.position.z)
+      const horizontal = distanceToFootprint(
+        target,
+        playerRenderer.position.x,
+        playerRenderer.position.z,
+      )
       const vertical = Math.max(
         0,
-        target.aabb.min.y - player.position.y,
-        player.position.y - target.aabb.max.y,
+        target.aabb.min.y - playerRenderer.position.y,
+        playerRenderer.position.y - target.aabb.max.y,
       )
       return Math.hypot(horizontal, vertical)
     }
@@ -664,9 +676,9 @@ describe('Manipulation', () => {
     release('KeyW')
 
     expect(player.isGrounded).toBe(true)
-    expect(player.position.y).toBeGreaterThan(1.9) // on the platform top
-    expect(player.position.z).toBeGreaterThan(-4.2)
-    expect(player.position.z).toBeLessThan(-0.8)
+    expect(playerRenderer.position.y).toBeGreaterThan(1.9) // on the platform top
+    expect(playerRenderer.position.z).toBeGreaterThan(-4.2)
+    expect(playerRenderer.position.z).toBeLessThan(-0.8)
 
     // Select the platform from above and arrow it out sideways.
     host.getCamera().position.set(0, 10, -2.5)
@@ -683,7 +695,7 @@ describe('Manipulation', () => {
     // The character, left behind, falls to the ground.
     host.step(0.5)
     expect(player.isGrounded).toBe(true)
-    expect(player.position.y).toBeCloseTo(1.15, 1)
+    expect(playerRenderer.position.y).toBeCloseTo(1.15, 1)
 
     click() // deselect: it falls onto the ground below
     for (let i = 0; i < 240 && platform.state !== 'resting'; i++) {
@@ -790,7 +802,7 @@ describe('Manipulation', () => {
       // Replace the pool-less system from the outer beforeEach.
       manipulation.dispose()
       pool = new FakeManaPool(10)
-      manipulation = new Manipulation(host.asEngine(), physics, player, pool)
+      manipulation = new Manipulation(host.asEngine(), physics, player, playerRenderer, pool)
     })
 
     it('drains upkeep while a block stays held', () => {

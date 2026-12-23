@@ -29,3 +29,4 @@ report/*
 !report/acmtog.tex
 
 /assets/
+.zcode

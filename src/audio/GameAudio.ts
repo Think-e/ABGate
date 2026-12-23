@@ -6,6 +6,7 @@ import type { Engine } from '../core/Engine'
 import type { GameFlowState, ManipulationStepFeedback } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
 import type { Player } from '../entities/Player'
+import type { PlayerRenderer } from '../entities/PlayerRenderer'
 import { blockVolume } from '../systems/Blocks'
 import type { BlockLanding } from '../systems/PhysicsWorld'
 import { Footsteps } from './Footsteps'
@@ -43,6 +44,7 @@ import { Footsteps } from './Footsteps'
 export class GameAudio {
   private readonly engine: Engine
   private readonly player: Player
+  private readonly playerRenderer: PlayerRenderer
   private readonly sink: AudioSink
   private readonly unsubscribes: (() => void)[] = []
   // Whether the flow is `playing`; the loop voices only sound then.
@@ -75,9 +77,10 @@ export class GameAudio {
     () => null,
   )
 
-  constructor(engine: Engine, player: Player, sink: AudioSink) {
+  constructor(engine: Engine, player: Player, playerRenderer: PlayerRenderer, sink: AudioSink) {
     this.engine = engine
     this.player = player
+    this.playerRenderer = playerRenderer
     this.sink = sink
 
     this.unsubscribes.push(
@@ -197,7 +200,7 @@ export class GameAudio {
     // nor pass the grounded check, so the menu walks no steps.
     const steps = this.footsteps.update(
       deltaTime,
-      this.player.position,
+      this.playerRenderer.position,
       this.player.isGrounded,
       this.engine.isSimulationPaused,
     )

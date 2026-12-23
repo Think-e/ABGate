@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { cameraConfig } from '../../config/camera'
 import { lookDirection } from '../../core/math'
 import type { PhysicsWorld } from '../../systems/PhysicsWorld'
-import type { Player } from '../Player'
+import type { CameraTarget } from './PlayerCamera'
 import { PlayerCamera } from './PlayerCamera'
 
 // Orbit and occlusion numbers come from src/config/camera.ts. The occlusion
@@ -31,10 +31,10 @@ export class ThirdPersonCamera extends PlayerCamera {
 
   /**
    * @param camera The camera to position and orient.
-   * @param target The player whose facing yaw and view pitch drive the orbit.
+   * @param target The subject whose facing yaw and view pitch drive the orbit.
    * @param physics The collision world used to keep the eye outside solid geometry.
    */
-  constructor(camera: THREE.Camera, target: Player, physics: PhysicsWorld) {
+  constructor(camera: THREE.Camera, target: CameraTarget, physics: PhysicsWorld) {
     super(camera, target)
     this.physics = physics
   }

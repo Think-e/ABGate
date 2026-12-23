@@ -45,6 +45,17 @@ export class FakeLoopHost {
     return this.camera
   }
 
+  // Mirror the Engine's viewport getters, which the pointer pick maps client
+  // pixels against: the browser window when one exists, the camera's 16:9
+  // fallback otherwise.
+  get viewportWidth(): number {
+    return typeof window === 'undefined' ? 1280 : window.innerWidth
+  }
+
+  get viewportHeight(): number {
+    return typeof window === 'undefined' ? 720 : window.innerHeight
+  }
+
   onFixedUpdate(callback: FrameCallback): () => void {
     this.fixedCallbacks.add(callback)
     return () => {

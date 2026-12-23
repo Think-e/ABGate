@@ -4,9 +4,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { eventBus } from '../../src/core/EventBus'
 import type { Player } from '../../src/entities/Player'
+import type { PlayerRenderer } from '../../src/entities/PlayerRenderer'
 import { DebugPanel } from '../../src/ui/DebugPanel'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
+/**
+ * The panel's two player reads: the simulation velocity from `Player`, the
+ * rendered position and view angles from `PlayerRenderer`. One plain object
+ * stands in for both surfaces.
+ */
 type TargetPlayer = {
   position: THREE.Vector3
   velocity: THREE.Vector3
@@ -37,7 +43,12 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
 
-  panel = new DebugPanel(player as unknown as Player, camera, container)
+  panel = new DebugPanel(
+    player as unknown as Player,
+    player as unknown as PlayerRenderer,
+    camera,
+    container,
+  )
   // The panel takes no engine: its per-frame update is driven by the
   // composition root's pipeline, which the test stands in for.
   host.onUpdate((deltaTime) => panel.update(deltaTime))

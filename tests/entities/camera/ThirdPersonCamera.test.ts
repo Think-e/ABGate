@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ThirdPersonCamera } from '../../../src/entities/camera/ThirdPersonCamera'
-import type { Player } from '../../../src/entities/Player'
 import { PhysicsWorld } from '../../../src/systems/PhysicsWorld'
 
 // Height above the target the camera looks at, and the player's default view
@@ -12,7 +11,8 @@ const INITIAL_PITCH = Math.atan2(3, 6)
 const TARGET_HEIGHT = 1.15
 const LOOK_AT_HEIGHT = TARGET_HEIGHT + LOOK_HEIGHT
 
-// What the camera reads from its target; a plain object stands in for a Player.
+// What the camera reads from its target: the narrow `CameraTarget` surface,
+// which a plain object satisfies directly.
 type Target = { position: THREE.Vector3; facingYaw: number; viewPitch: number }
 
 let physics: PhysicsWorld
@@ -28,7 +28,7 @@ beforeEach(() => {
     facingYaw: 0,
     viewPitch: INITIAL_PITCH,
   }
-  rig = new ThirdPersonCamera(camera, target as unknown as Player, physics)
+  rig = new ThirdPersonCamera(camera, target, physics)
 })
 
 function expectCameraAt(x: number, y: number, z: number): void {

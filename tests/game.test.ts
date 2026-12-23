@@ -264,7 +264,7 @@ describe('createGame', () => {
       const drawn = game.camera.position.clone()
 
       game.dispose()
-      game.player.position.set(10, 0, 0)
+      game.playerRenderer.position.set(10, 0, 0)
       host.render()
 
       expect(game.camera.position).toEqual(drawn)
@@ -326,7 +326,7 @@ describe('createGame', () => {
       host.render(0, 1) // real time: the decay drains it to the damped velocity's tiny floor
       // The orbit itself adds nothing along world x at this facing, so the
       // difference from the player is the shake — gone below a micrometer.
-      expect(game.camera.position.x - game.player.position.x).toBeCloseTo(0, 6)
+      expect(game.camera.position.x - game.playerRenderer.position.x).toBeCloseTo(0, 6)
     })
 
     it('freezes the offset while paused', () => {
@@ -378,7 +378,7 @@ describe('createGame', () => {
       key('keydown', 'KeyD') // sideways, clear of the crate
       host.step(1) // walking speed
       host.render(0.9) // the frame on screen: 90% of the way to the latest step
-      const drawn = game.player.position.clone()
+      const drawn = game.playerRenderer.position.clone()
       const camera = game.camera.position.clone()
       expect(drawn).not.toEqual(game.player.simulationPosition) // mid-step
 
@@ -387,7 +387,7 @@ describe('createGame', () => {
 
       // The camera rides on the blended position, so a player snapped back to
       // its previous step would drag the backdrop behind the menu with it.
-      expect(game.player.position).toEqual(drawn)
+      expect(game.playerRenderer.position).toEqual(drawn)
       expect(game.camera.position).toEqual(camera)
     })
 
@@ -409,7 +409,7 @@ describe('createGame', () => {
 
     it('pauses into the user manual from its corner button and continues on 返回', () => {
       host.step(1)
-      const drawn = game.player.position.clone()
+      const drawn = game.playerRenderer.position.clone()
       const elapsed = game.session.elapsedSeconds
 
       document.querySelector<HTMLButtonElement>('.manual__open')!.click()
@@ -421,7 +421,7 @@ describe('createGame', () => {
 
       host.step(1) // still frames only while the manual is up
       expect(game.session.elapsedSeconds).toBe(elapsed)
-      expect(game.player.position).toEqual(drawn)
+      expect(game.playerRenderer.position).toEqual(drawn)
 
       document.querySelector<HTMLButtonElement>('.manual__back')!.click()
 
@@ -445,7 +445,7 @@ describe('createGame', () => {
       const steps = [
         ['blocks', vi.spyOn(game.blockRenderer, 'update')],
         ['searchlights', vi.spyOn(game.world.searchlightRenderer, 'update')],
-        ['player', vi.spyOn(game.player, 'update')],
+        ['player', vi.spyOn(game.playerRenderer, 'update')],
         ['camera', vi.spyOn(CameraShake.prototype, 'apply')],
         ['manipulation', vi.spyOn(game.manipulation, 'update')],
         ['hud', vi.spyOn(Hud.prototype, 'update')],

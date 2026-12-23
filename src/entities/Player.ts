@@ -1,57 +1,35 @@
 import * as THREE from 'three'
 
-import type { ViewMode } from '../config/camera'
-import type { ViewPitchSpec } from '../config/player'
 import { playerConfig } from '../config/player'
-import type { Engine } from '../core/Engine'
 import { eventBus } from '../core/EventBus'
-import { input, isActionKey, MouseButton } from '../core/InputManager'
-import { wrapAngle, yawForward, yawRight } from '../core/math'
+import { input, isActionKey } from '../core/InputManager'
+import { yawForward, yawRight } from '../core/math'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
-import { CapsuleBody } from './character/CapsuleBody'
-import type { CharacterBody, MutableCharacterFrameState } from './character/CharacterBody'
+import { PlayerView } from './PlayerView'
 
 /**
- * Player character with smoothed movement, gravity, and jumping, simulated at
- * the engine's fixed step against the block collision world. Owns the view
- * mode (third person orbit or first person eye, F5 toggles) and the view
- * angles (facing yaw and view pitch) that the camera follows, and mounts a
- * swappable `CharacterBody` under a render-interpolated transform root.
+ * The player's simulation: smoothed movement, gravity, and jumping at the
+ * fixed step against the block collision world, and the view state
+ * (`PlayerView`) that the mouse and F5 drive — view mode, facing yaw, and
+ * view pitch. Purely the fixed step and the state it advances; the rendered
+ * half (the interpolated transform root, the mounted body, and the per-frame
+ * projections the camera reads) is `PlayerRenderer`, which depends on this
+ * state and follows `player:spawned` for teleports.
  */
 export class Player {
-  // The engine loops and collision world the player runs against, plus the
-  // transform root and visible body it owns.
-  private readonly engine: Engine
+  // The collision world the player runs against.
   private readonly physics: PhysicsWorld
-  // The root's transform is the blended render state, written by the
-  // constructor, spawn(), and update() only; the simulation never touches it.
-  private readonly root: THREE.Group
-  // Visible body mounted under `root`, replaceable at runtime through setBody().
-  private body: CharacterBody
+
+  // The view state (mode, yaw, pitch) and the input driving it.
+  private readonly viewValue = new PlayerView()
 
   // Simulation state: linear motion (velocity in world units per second,
   // position in world units).
   private readonly simVelocity = new THREE.Vector3()
   // The authoritative position (center of the collision cylinder) and its value
-  // before the latest fixed step; update() blends between the two.
+  // before the latest fixed step; the render line blends between the two.
   private readonly simPosition = new THREE.Vector3(...playerConfig.spawnPosition)
   private readonly previousSimPosition = new THREE.Vector3(...playerConfig.spawnPosition)
-
-  // Simulation state: view angles in radians, where yaw 0 looks down -Z and
-  // positive pitch looks down from above.
-  private currentYaw = 0
-  // currentYaw before the latest fixed step, saved for blending.
-  private previousYaw = 0
-  // The facing requested through mouse input; currentYaw damps toward it.
-  private targetYaw = 0
-  private currentPitch = playerConfig.views.thirdPerson.initialPitchRadians
-  // currentPitch before the latest fixed step, saved for blending.
-  private previousPitch = playerConfig.views.thirdPerson.initialPitchRadians
-  // The pitch requested through mouse input; currentPitch damps toward it.
-  private targetPitch = playerConfig.views.thirdPerson.initialPitchRadians
-  // The view mode: the camera reads it each frame; the view spec (pitch
-  // limits and spawn pitch) and the visible body's visibility follow it.
-  private viewModeValue: ViewMode = 'thirdPerson'
 
   // Simulation state: ground contact and jump timing, timed in seconds.
   // Whether the latest fixed step found ground under the character.
@@ -69,7 +47,7 @@ export class Player {
   private peakFeetY = playerConfig.spawnPosition[1] - playerConfig.characterShape.halfHeight
   // Fall distance of the latest landing, handed to the visible body through
   // the frame snapshot (the landing hold scales with it).
-  private landingFallDistance = 0
+  private landingFallDistanceValue = 0
 
   // Reusable vectors, so the simulation does not allocate per step.
   // Overwritten every step: unit vectors along the current facing.
@@ -78,137 +56,37 @@ export class Player {
   // Overwritten every step: the horizontal velocity the input asks for, before
   // smoothing.
   private readonly scratchTargetVelocity = new THREE.Vector3()
-  // Reusable render-frame snapshot passed to body.update(), so rendering does
-  // not allocate and a body cannot mutate `simVelocity`. The writable twin
-  // keeps this overwritable in place; bodies only ever see `CharacterFrameState`.
-  private readonly frameVelocity = new THREE.Vector3()
-  private readonly frameState: MutableCharacterFrameState = {
-    velocity: this.frameVelocity,
-    facingYaw: 0,
-    grounded: false,
-    landingFallDistance: 0,
-    paused: false,
-    heldBlock: false,
-    heldBlockCenter: new THREE.Vector3(),
-  }
-  // Where the held block's center comes from each render frame; `createGame`
-  // wires it to the manipulation system's selection. Null (the default, and
-  // in tests) means no block source, so bodies never see a held block.
-  private heldBlockSource: (() => { readonly position: THREE.Vector3 } | null) | null = null
 
-  // Functions that remove this player's input subscriptions.
+  // Function that removes this player's input subscription.
   private readonly unsubscribeKeyDown: () => void
-  private readonly unsubscribeMouseMove: () => void
 
-  // Set by dispose(); the step and the frame callback check it in case the
-  // composition root's pipeline still runs them once.
+  // Set by dispose(); the step checks it in case the composition root's
+  // pipeline still runs it once.
   private isDisposed = false
 
   /**
-   * Create the player and add its transform root (with the default capsule
-   * body unless overridden) to the scene. The player subscribes to neither
-   * loop itself: the composition root's pipelines (see `createGame`) drive
-   * `fixedUpdate` and `update`.
-   * @param engine The engine providing the scene, the render blend fraction, and the pause flag.
+   * Create the player. It subscribes to no loop itself: the composition
+   * root's fixed-step pipeline (see `createGame`) drives `fixedUpdate`, and
+   * the render line follows `player:spawned` for the teleports `spawn()`
+   * announces.
    * @param physics The collision world the player is simulated against.
-   * @param body Initial visible body; defaults to a green capsule matching `characterShape`.
    */
-  constructor(
-    engine: Engine,
-    physics: PhysicsWorld,
-    body: CharacterBody = new CapsuleBody(playerConfig.characterShape),
-  ) {
-    this.engine = engine
+  constructor(physics: PhysicsWorld) {
     this.physics = physics
-
-    this.root = new THREE.Group()
-    this.root.position.set(...playerConfig.spawnPosition)
-    this.body = body
-    this.root.add(this.body.object)
-    engine.getScene().add(this.root)
-
-    this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
-      if (!input.isButtonDown(MouseButton.right)) return
-
-      this.targetYaw -= deltaX * playerConfig.mouseSensitivityRadiansPerPixel
-      this.targetPitch = THREE.MathUtils.clamp(
-        this.targetPitch + deltaY * playerConfig.mouseSensitivityRadiansPerPixel,
-        this.viewSpec.minPitchRadians,
-        this.viewSpec.maxPitchRadians,
-      )
-    })
 
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
       if (isActionKey(code, 'jump')) {
         this.jumpBufferTimer = playerConfig.jumpBufferSeconds
-      } else if (isActionKey(code, 'toggleViewMode')) {
-        this.setViewMode(this.viewModeValue === 'firstPerson' ? 'thirdPerson' : 'firstPerson')
       }
     })
   }
 
   /**
-   * Replace the visible body mounted under the player's root. Detaches and
-   * disposes the previous body; if the player is already disposed, the
-   * incoming body is detached and disposed right away instead of being mounted.
-   */
-  setBody(body: CharacterBody): void {
-    if (this.isDisposed) {
-      body.object.removeFromParent()
-      body.dispose()
-      return
-    }
-    if (body === this.body) return
-
-    const previous = this.body
-    previous.object.removeFromParent()
-    this.body = body
-    this.root.add(body.object)
-    previous.dispose()
-    // The view mode hides the body in first person; a replacement follows it.
-    body.object.visible = this.viewModeValue === 'thirdPerson'
-  }
-
-  /**
-   * Provide the per-frame source of the currently held block (or null when
-   * nothing is held, including when passing null to clear). The composition
-   * root (`createGame`) wires it to the manipulation system's selection;
-   * bodies read it through their frame state.
-   */
-  setHeldBlockSource(source: (() => { readonly position: THREE.Vector3 } | null) | null): void {
-    this.heldBlockSource = source
-  }
-
-  /**
-   * Switch the view mode. The view pitch clamps into the new mode's range —
-   * entering first person never moves it, leaving it can, because first
-   * person looks further up than the third person orbit — and the visible
-   * body hides while in first person. The mode survives spawn(), so the
-   * choice carries across deaths and level loads.
-   */
-  setViewMode(mode: ViewMode): void {
-    if (this.isDisposed || this.viewModeValue === mode) return
-
-    this.viewModeValue = mode
-    const spec = this.viewSpec
-    this.targetPitch = THREE.MathUtils.clamp(
-      this.targetPitch,
-      spec.minPitchRadians,
-      spec.maxPitchRadians,
-    )
-    this.currentPitch = THREE.MathUtils.clamp(
-      this.currentPitch,
-      spec.minPitchRadians,
-      spec.maxPitchRadians,
-    )
-    this.body.object.visible = mode === 'thirdPerson'
-  }
-
-  /**
    * Place the player at `position` (defaulting to the fallback spawn point),
    * reset its view to `yaw` (default 0) and the current view mode's default
-   * pitch, zero velocity, reset the visible body, and announce the new
-   * position through `player:spawned`.
+   * pitch, zero velocity, and announce the new position through
+   * `player:spawned` — the render line follows it by placing the root and
+   * resetting the body, so a teleport never streaks the blend.
    */
   spawn(position?: THREE.Vector3, yaw = 0): void {
     if (this.isDisposed) return
@@ -217,70 +95,43 @@ export class Player {
     // Reset the history too, so blending cannot streak across the teleport.
     this.simPosition.copy(target)
     this.previousSimPosition.copy(target)
-    this.root.position.copy(target)
     this.simVelocity.set(0, 0, 0)
     this.grounded = false
     this.timeSinceGrounded = 0
     this.jumpBufferTimer = 0
     this.peakFeetY = target.y - playerConfig.characterShape.halfHeight
-    const wrapped = wrapAngle(yaw)
-    this.currentYaw = wrapped
-    this.previousYaw = wrapped
-    this.targetYaw = wrapped
-    const initialPitch = this.viewSpec.initialPitchRadians
-    this.currentPitch = initialPitch
-    this.previousPitch = initialPitch
-    this.targetPitch = initialPitch
-    this.root.rotation.y = wrapped
-    this.body.reset()
-    eventBus.emit('player:spawned', { position: this.root.position.clone() })
+    this.view.reset(yaw)
+    eventBus.emit('player:spawned', { position: this.simPosition.clone() })
   }
 
-  /** Unsubscribe from input, remove the root and body, and release GPU resources. */
+  /** Unsubscribe this player's and the view's input handling. */
   dispose(): void {
     if (this.isDisposed) return
 
     this.isDisposed = true
     this.unsubscribeKeyDown()
-    this.unsubscribeMouseMove()
-    this.body.object.removeFromParent()
-    this.root.removeFromParent()
-    this.body.dispose()
+    this.viewValue.dispose()
   }
 
-  /** Current world position of the player. */
-  get position(): THREE.Vector3 {
-    return this.root.position
+  /** The view state this player simulates (mode, yaw, pitch endpoints). */
+  get view(): PlayerView {
+    return this.viewValue
   }
 
   /**
-   * Horizontal orientation blended for the current render frame, in radians,
-   * wrapped to [-π, π).
+   * The authoritative simulation position (center of the collision cylinder);
+   * fixed-step logic reads this, not the rendered position.
    */
-  get facingYaw(): number {
-    return wrapAngle(
-      THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, this.engine.fixedAlpha),
-    )
-  }
-
-  /** Vertical view angle blended for the current render frame, in radians. */
-  get viewPitch(): number {
-    return THREE.MathUtils.lerp(this.previousPitch, this.currentPitch, this.engine.fixedAlpha)
-  }
-
-  /** The current view mode; the camera reads it every frame. */
-  get viewMode(): ViewMode {
-    return this.viewModeValue
-  }
-
-  /** The current mode's view spec: pitch limits and spawn pitch. */
-  private get viewSpec(): ViewPitchSpec {
-    return playerConfig.views[this.viewModeValue]
-  }
-
-  /** The authoritative simulation position; fixed-step logic reads this, not `position`. */
   get simulationPosition(): THREE.Vector3 {
     return this.simPosition
+  }
+
+  /**
+   * The simulation position before the latest fixed step; the render line
+   * blends between the two. Read-only — mutating it would corrupt the blend.
+   */
+  get previousSimulationPosition(): THREE.Vector3 {
+    return this.previousSimPosition
   }
 
   /**
@@ -293,7 +144,7 @@ export class Player {
 
   /** The authoritative simulation facing yaw, in radians, wrapped to [-π, π). */
   get simulationYaw(): number {
-    return this.currentYaw
+    return this.viewValue.currentYaw
   }
 
   /** Whether the last simulation step found ground under the player's feet. */
@@ -307,6 +158,14 @@ export class Player {
   }
 
   /**
+   * Fall distance of the latest landing; the render line hands it to the
+   * visible body through the frame snapshot (the landing hold scales with it).
+   */
+  get landingFallDistance(): number {
+    return this.landingFallDistanceValue
+  }
+
+  /**
    * Run one fixed simulation step: gravity, input-driven horizontal velocity,
    * jump timers, and collision-resolved movement. Driven by the composition
    * root's fixed-step pipeline (see `createGame`), after the block-dynamics
@@ -317,8 +176,6 @@ export class Player {
 
     // Remember the last state so rendering can blend toward the new one below.
     this.previousSimPosition.copy(this.simPosition)
-    this.previousYaw = this.currentYaw
-    this.previousPitch = this.currentPitch
     this.timeSinceGrounded += deltaTime
     if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer -= deltaTime
@@ -329,27 +186,11 @@ export class Player {
       -playerConfig.terminalFallSpeed,
     )
 
-    // Chase the yaw target along the shortest arc so the wrapped view angle
-    // never swings the long way around, and keep the blend endpoints on that
-    // same short arc.
-    this.targetYaw = this.currentYaw + wrapAngle(this.targetYaw - this.currentYaw)
-    this.currentYaw = wrapAngle(
-      THREE.MathUtils.damp(
-        this.currentYaw,
-        this.targetYaw,
-        playerConfig.viewSmoothingPerSecond,
-        deltaTime,
-      ),
-    )
-    this.previousYaw = this.currentYaw - wrapAngle(this.currentYaw - this.previousYaw)
-    this.currentPitch = THREE.MathUtils.damp(
-      this.currentPitch,
-      this.targetPitch,
-      playerConfig.viewSmoothingPerSecond,
-      deltaTime,
-    )
-    yawForward(this.currentYaw, this.scratchForward)
-    yawRight(this.currentYaw, this.scratchRight)
+    // The view damps toward its mouse-driven targets before the step moves,
+    // so the movement direction reads the facing this step settles on.
+    this.viewValue.fixedUpdate(deltaTime)
+    yawForward(this.viewValue.currentYaw, this.scratchForward)
+    yawRight(this.viewValue.currentYaw, this.scratchRight)
 
     this.scratchTargetVelocity.set(0, 0, 0)
     if (input.isActionPressed('moveForward')) this.scratchTargetVelocity.add(this.scratchForward)
@@ -412,7 +253,7 @@ export class Player {
     if (contact.grounded) {
       if (!this.grounded) {
         const fallDistance = this.peakFeetY - feetY
-        this.landingFallDistance = fallDistance
+        this.landingFallDistanceValue = fallDistance
         if (fallDistance > 1e-6) {
           eventBus.emit('player:landed', { fallDistance })
         }
@@ -422,33 +263,5 @@ export class Player {
       this.peakFeetY = Math.max(this.peakFeetY, feetY)
     }
     this.grounded = contact.grounded
-  }
-
-  /**
-   * Blend the last two simulation states into the root, then update the
-   * visible body. Driven by the composition root's per-frame pipeline (see
-   * `createGame`), before the camera pose reads the blended transform.
-   */
-  update(deltaTime: number): void {
-    if (this.isDisposed) return
-
-    const alpha = this.engine.fixedAlpha
-    this.root.position.lerpVectors(this.previousSimPosition, this.simPosition, alpha)
-    const renderedYaw = THREE.MathUtils.lerp(this.previousYaw, this.currentYaw, alpha)
-    this.root.rotation.y = renderedYaw
-
-    this.frameVelocity.copy(this.simVelocity)
-    this.frameState.facingYaw = wrapAngle(renderedYaw)
-    this.frameState.grounded = this.grounded
-    this.frameState.landingFallDistance = this.landingFallDistance
-    this.frameState.paused = this.engine.isSimulationPaused
-    const heldBlock = this.heldBlockSource?.() ?? null
-    this.frameState.heldBlock = heldBlock !== null
-    if (heldBlock) {
-      // Copy: the block's live position is simulation state a body must not
-      // retain (the interface doc forbids retaining frame-state references).
-      this.frameState.heldBlockCenter.copy(heldBlock.position)
-    }
-    this.body.update(deltaTime, this.frameState)
   }
 }

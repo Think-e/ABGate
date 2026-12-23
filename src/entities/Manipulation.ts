@@ -3,7 +3,6 @@ import * as THREE from 'three'
 import type { ResolvedLevelTuning } from '../config/level'
 import type { ManaCosts } from '../config/manipulation'
 import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
-import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
 import type { ManipulationStepFeedback } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
@@ -13,6 +12,8 @@ import type { Block, BlockShape } from '../systems/Blocks'
 import { blockVolume, distanceToFootprint } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import type { Player } from './Player'
+import type { PlayerRenderer } from './PlayerRenderer'
+import { SelectionHighlight } from './SelectionHighlight'
 
 // The mana costs are instance state: a level tunes them (see `applyTuning`,
 // wired to `world:loaded` in game.ts); every other number comes from
@@ -20,8 +21,9 @@ import type { Player } from './Player'
 
 /**
  * The pool manipulation costs are charged to, kept narrow so any vitals
- * implementation satisfies it structurally. Omitting it (as tests do) leaves
- * every manipulation free.
+ * implementation satisfies it structurally. `PlayerVitals` is the game's
+ * implementation; the default `freeManaPool` answers every cost, so a
+ * manipulation system built without vitals never gates on mana.
  */
 export interface ManaPool {
   /** Current mana; taking a new hold requires more than zero. */
@@ -32,6 +34,18 @@ export interface ManaPool {
   spend(cost: number): boolean
   /** Drop mana to zero; failed upkeep drains the remainder. */
   depleteMana(): void
+}
+
+/** The mana-less pool: every cost is affordable and nothing is deducted. */
+export const freeManaPool: ManaPool = {
+  mana: Infinity,
+  canAfford() {
+    return true
+  },
+  spend() {
+    return true
+  },
+  depleteMana() {},
 }
 
 /** The axis a stretch acts along: a block-local horizontal axis or vertical. */
@@ -45,27 +59,39 @@ export type StretchAxis = 'x' | 'z' | 'y'
  * manipulations compose freely until deselection releases it — by clicking
  * again, automatically once the character walks beyond the hold range, or when
  * the world unloads its level.
- * Selection and pose validation run in the fixed step; hover picking runs per
- * rendered frame, both through a raycast against the physics world.
  *
- * When a `ManaPool` is provided, holding a block drains mana each step
- * (upkeep) and every manipulation predicts its cost before acting: an
- * unaffordable manipulation skips itself, and an empty pool releases the
- * block and refuses new selections until mana has regenerated.
+ * Like the searchlights and the block dynamics, the pair is split along the
+ * simulation and rendering lines. This class is the simulation: selection and
+ * pose validation run in the fixed step, and the hover pick runs per rendered
+ * frame — a query against the physics world through the camera pose, judging
+ * which block the pointer is over and whether the player could operate it.
+ * The rendering line is `SelectionHighlight`, the wireframe this system
+ * drives from `update()` with the picked target and its judgment.
+ *
+ * Holding a block drains the mana pool each step (upkeep) and every
+ * manipulation predicts its cost before acting: an unaffordable manipulation
+ * skips itself, and an empty pool releases the block and refuses new
+ * selections until mana has regenerated. The default `freeManaPool` answers
+ * every cost, leaving every manipulation free.
  */
 export class Manipulation {
   private readonly engine: Engine
   private readonly physics: PhysicsWorld
   private readonly player: Player
-  private readonly mana: ManaPool | undefined
+  // The player's rendering line: the hover judgment measures from the rendered
+  // position (what the pointer sees), the fixed step from the simulation.
+  private readonly playerRenderer: PlayerRenderer
+  // The pool the upkeep and manipulation costs are charged to; the game passes
+  // `PlayerVitals`, tests (and any mana-less setup) get `freeManaPool`.
+  private readonly mana: ManaPool
   // The mana costs in effect: the config defaults, replaced wholesale by
   // `applyTuning` on each level load.
   private tuning: ManaCosts
   private readonly camera: THREE.Camera
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointerNDC = new THREE.Vector2()
-  private readonly highlight: THREE.LineSegments
-  private readonly highlightMaterial: THREE.LineBasicMaterial
+  // The rendering line: the wireframe drawn over the hovered or held block.
+  private readonly highlight: SelectionHighlight
   // Scratch poses for sub-steps, so validation allocates nothing.
   private readonly scratchPosition = new THREE.Vector3()
   private readonly scratchHalfExtents = new THREE.Vector3()
@@ -117,32 +143,34 @@ export class Manipulation {
   private readonly unsubscribeWorldUnloading: () => void
 
   /**
-   * Create the manipulation system and its highlight wireframe in the scene.
+   * Create the manipulation system and its highlight renderer in the scene.
    * It subscribes to neither loop itself: the composition root's pipelines
    * (see `createGame`) drive `fixedUpdate` after `Player`'s step, so the step
    * sees the character's latest position, and `update` after the camera pose.
-   * @param engine The engine providing the scene, camera, and blend fraction.
+   * @param engine The engine providing the scene, camera, viewport size, and blend fraction.
    * @param physics The collision world whose blocks are operated.
    * @param player The player, for the interaction range and stretch-axis orientation.
-   * @param mana Optional pool the upkeep and manipulation costs are charged to.
+   * @param playerRenderer The player's rendering line, for the rendered
+   *   position the hover judgment measures from.
+   * @param mana Pool the upkeep and manipulation costs are charged to;
+   *   defaults to `freeManaPool`, which answers every cost.
    */
-  constructor(engine: Engine, physics: PhysicsWorld, player: Player, mana?: ManaPool) {
+  constructor(
+    engine: Engine,
+    physics: PhysicsWorld,
+    player: Player,
+    playerRenderer: PlayerRenderer,
+    mana: ManaPool = freeManaPool,
+  ) {
     this.engine = engine
     this.physics = physics
     this.player = player
+    this.playerRenderer = playerRenderer
     this.mana = mana
     this.tuning = defaultManaCosts
     this.camera = engine.getCamera()
 
-    this.highlightMaterial = new THREE.LineBasicMaterial({
-      color: manipulationConfig.colorOperable,
-    })
-    this.highlight = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-      this.highlightMaterial,
-    )
-    this.highlight.visible = false
-    engine.getScene().add(this.highlight)
+    this.highlight = new SelectionHighlight(engine, engine.getScene())
 
     // Like the wheel notches, a click is only queued here: it is picked, and
     // physics changes hold, inside the fixed step. A releaseAll burst (input
@@ -198,8 +226,7 @@ export class Manipulation {
     this.unsubscribeWheel()
     this.unsubscribeKeyDown()
     this.unsubscribeWorldUnloading()
-    this.highlight.removeFromParent()
-    disposeObject3D(this.highlight)
+    this.highlight.dispose()
     this.isDisposed = true
   }
 
@@ -224,7 +251,7 @@ export class Manipulation {
     if (picked && this.isOperable(picked, this.player.simulationPosition)) {
       if (this.selected !== picked) {
         // A drained pool cannot take a new hold: the click changes nothing.
-        if (this.mana !== undefined && this.mana.mana <= 0) {
+        if (this.mana.mana <= 0) {
           return
         }
         // Switching blocks (or picking a new one) releases the previous hold.
@@ -284,10 +311,7 @@ export class Manipulation {
 
     // Selection upkeep runs before any manipulation: a pool that cannot pay
     // for this step drains to zero and the hold drops at once.
-    if (
-      this.mana !== undefined &&
-      !this.mana.spend(deltaTime * this.tuning.manaSelectionPerSecond)
-    ) {
+    if (!this.mana.spend(deltaTime * this.tuning.manaSelectionPerSecond)) {
       this.mana.depleteMana()
       this.releaseSelected()
       return
@@ -314,7 +338,7 @@ export class Manipulation {
     this.applyKeyboardMove(deltaTime)
 
     // A spend that used up the last mana ends the hold at once.
-    if (this.mana !== undefined && this.mana.mana <= 0) {
+    if (this.mana.mana <= 0) {
       this.releaseSelected()
     }
   }
@@ -359,12 +383,10 @@ export class Manipulation {
     }
 
     const stepDistance = manipulationConfig.blockMoveSpeed * deltaTime
-    let stepCost = 0
-    if (this.mana !== undefined) {
-      stepCost = deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
-      if (!this.mana.canAfford(stepCost)) {
-        return // the pool cannot pay for even one step of carrying
-      }
+    const stepCost =
+      deltaTime * blockVolume(block.halfExtents) * this.tuning.manaMovePerSecondPerVolume
+    if (!this.mana.canAfford(stepCost)) {
+      return // the pool cannot pay for even one step of carrying
     }
 
     const delta = this.scratchMoveDelta.copy(direction).normalize().multiplyScalar(stepDistance)
@@ -393,7 +415,7 @@ export class Manipulation {
       appliedSteps++
     }
 
-    if (this.mana !== undefined && appliedSteps > 0) {
+    if (appliedSteps > 0) {
       // Charge by the distance actually covered: fully blocked costs nothing.
       this.mana.spend(stepCost * Math.min(appliedSteps / subSteps, 1))
     }
@@ -433,7 +455,6 @@ export class Manipulation {
         break // fully stopped by the size limits, a neighbor, or the character
       }
       if (
-        this.mana !== undefined &&
         !this.mana.spend(blockVolume(this.scratchHalfExtents) * this.tuning.manaStretchPerVolume)
       ) {
         break // not enough mana for this notch's new size
@@ -582,17 +603,14 @@ export class Manipulation {
 
     const stepAngle =
       THREE.MathUtils.degToRad(manipulationConfig.rotationSpeedDegreesPerSecond) * deltaTime
-    let stepCost = 0
-    if (this.mana !== undefined) {
-      stepCost =
-        deltaTime * blockVolume(block.halfExtents) * this.tuning.manaRotationPerSecondPerVolume
-      if (!this.mana.canAfford(stepCost)) {
-        return // the pool cannot pay for even one step of turning
-      }
+    const stepCost =
+      deltaTime * blockVolume(block.halfExtents) * this.tuning.manaRotationPerSecondPerVolume
+    if (!this.mana.canAfford(stepCost)) {
+      return // the pool cannot pay for even one step of turning
     }
 
     const applied = this.rotateBy(turn * stepAngle)
-    if (this.mana !== undefined && applied > 0) {
+    if (applied > 0) {
       // Charge by the time actually spent turning: a sweep stopped by an
       // obstruction pays only for the arc it made.
       this.mana.spend(stepCost * Math.min(applied / stepAngle, 1))
@@ -607,10 +625,10 @@ export class Manipulation {
   }
 
   /**
-   * One rendered frame: pick the block under the pointer and move the
-   * highlight onto it. Driven by the composition root's per-frame pipeline
-   * (see `createGame`) after the camera pose is written, so the pointer ray
-   * picks through the pose this frame draws.
+   * One rendered frame: pick the block under the pointer, judge it, and drive
+   * the highlight renderer onto it. Driven by the composition root's
+   * per-frame pipeline (see `createGame`) after the camera pose is written, so
+   * the pointer ray picks through the pose this frame draws.
    */
   update(): void {
     if (this.isDisposed) return
@@ -619,29 +637,19 @@ export class Manipulation {
 
     const target = this.selected ?? this.hovered
     if (!target) {
-      this.highlight.visible = false
+      this.highlight.update(null, 'blocked')
       return
     }
 
-    if (this.selected) {
-      this.highlightMaterial.color.setHex(manipulationConfig.colorSelected)
-    } else {
-      this.highlightMaterial.color.setHex(
-        this.isOperable(target, this.player.position)
-          ? manipulationConfig.colorOperable
-          : manipulationConfig.colorBlocked,
-      )
-    }
-    this.highlight.visible = true
-    // Follow the interpolated render pose, matching the block meshes.
-    const alpha = this.engine.fixedAlpha
-    this.highlight.position.lerpVectors(target.previousPosition, target.position, alpha)
-    this.highlight.rotation.y = target.yaw
-    this.highlight.scale.set(
-      target.halfExtents.x * 2 + manipulationConfig.highlightInflate,
-      target.halfExtents.y * 2 + manipulationConfig.highlightInflate,
-      target.halfExtents.z * 2 + manipulationConfig.highlightInflate,
-    )
+    // The judgment: the held block reads as selected; a hovered one as
+    // operable or not, measured from the rendered position (what the pointer
+    // sees).
+    const judgment = this.selected
+      ? 'selected'
+      : this.isOperable(target, this.playerRenderer.position)
+        ? 'operable'
+        : 'blocked'
+    this.highlight.update(target, judgment)
   }
 
   /** The camera ray through the current pointer position. */
@@ -649,9 +657,11 @@ export class Manipulation {
     // lookAt only rotates the quaternion; matrixWorld needs a refresh before
     // the raycast reads it (the renderer does this every frame in-game).
     this.camera.updateMatrixWorld()
+    // Client pixels to camera space, against the engine's viewport so the
+    // pick needs no DOM access of its own.
     this.pointerNDC.set(
-      (input.pointerX / window.innerWidth) * 2 - 1,
-      -(input.pointerY / window.innerHeight) * 2 + 1,
+      (input.pointerX / this.engine.viewportWidth) * 2 - 1,
+      -(input.pointerY / this.engine.viewportHeight) * 2 + 1,
     )
     this.raycaster.setFromCamera(this.pointerNDC, this.camera)
     return this.raycaster.ray

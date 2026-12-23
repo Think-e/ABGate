@@ -4,6 +4,7 @@ import { uiConfig } from '../config/ui'
 import { eventBus } from '../core/EventBus'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
+import type { PlayerRenderer } from '../entities/PlayerRenderer'
 
 /** Format a number to fixed decimal places without a signed "-0" display. */
 function formatNumber(value: number, digits: number): string {
@@ -36,6 +37,7 @@ function setText(element: HTMLElement, text: string): void {
  */
 export class DebugPanel {
   private readonly player: Player
+  private readonly playerRenderer: PlayerRenderer
   private readonly camera: THREE.Camera
   private readonly root: HTMLDivElement
   private readonly fpsValue: HTMLSpanElement
@@ -53,12 +55,20 @@ export class DebugPanel {
 
   /**
    * Create the debug panel and mount it into `container`.
-   * @param player The player whose position and view angles are displayed.
+   * @param player The player whose simulation velocity is displayed.
+   * @param playerRenderer The player's rendering line, whose rendered position
+   *   and view angles are displayed.
    * @param camera The camera whose position is displayed.
    * @param container DOM element that hosts the overlay (defaults to `document.body`).
    */
-  constructor(player: Player, camera: THREE.Camera, container: HTMLElement = document.body) {
+  constructor(
+    player: Player,
+    playerRenderer: PlayerRenderer,
+    camera: THREE.Camera,
+    container: HTMLElement = document.body,
+  ) {
     this.player = player
+    this.playerRenderer = playerRenderer
     this.camera = camera
 
     this.root = document.createElement('div')
@@ -137,10 +147,10 @@ export class DebugPanel {
   }
 
   private refreshMetrics(): void {
-    setText(this.positionValue, formatVector(this.player.position))
+    setText(this.positionValue, formatVector(this.playerRenderer.position))
     setText(this.velocityValue, formatVector(this.player.velocity))
-    setText(this.yawValue, formatAngle(this.player.facingYaw))
-    setText(this.pitchValue, formatAngle(this.player.viewPitch))
+    setText(this.yawValue, formatAngle(this.playerRenderer.facingYaw))
+    setText(this.pitchValue, formatAngle(this.playerRenderer.viewPitch))
     setText(this.cameraValue, formatVector(this.camera.position))
   }
 }

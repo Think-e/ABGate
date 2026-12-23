@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { FirstPersonCamera } from '../../../src/entities/camera/FirstPersonCamera'
-import type { Player } from '../../../src/entities/Player'
 
 // The eye rides the target position — the collision cylinder's center, 1.15
 // above the ground at rest — at eyeHeightOffset 0.9, i.e. 2 m above the feet.
@@ -10,7 +9,8 @@ const EYE_OFFSET = 0.9
 const TARGET_HEIGHT = 1.15
 const EYE_Y = TARGET_HEIGHT + EYE_OFFSET
 
-// What the camera reads from its target; a plain object stands in for a Player.
+// What the camera reads from its target: the narrow `CameraTarget` surface,
+// which a plain object satisfies directly.
 type Target = { position: THREE.Vector3; facingYaw: number; viewPitch: number }
 
 let camera: THREE.PerspectiveCamera
@@ -20,7 +20,7 @@ let target: Target
 beforeEach(() => {
   camera = new THREE.PerspectiveCamera()
   target = { position: new THREE.Vector3(0, TARGET_HEIGHT, 0), facingYaw: 0, viewPitch: 0 }
-  rig = new FirstPersonCamera(camera, target as unknown as Player)
+  rig = new FirstPersonCamera(camera, target)
 })
 
 function expectCameraAt(x: number, y: number, z: number): void {

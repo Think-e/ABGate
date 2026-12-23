@@ -126,6 +126,20 @@ export class Engine {
   }
 
   /**
+   * Current viewport width, in client pixels. Read live from the window, so a
+   * resize is picked up without the engine caching it; the pointer pick maps
+   * client-pixel pointer positions to camera space against these.
+   */
+  get viewportWidth(): number {
+    return window.innerWidth
+  }
+
+  /** Current viewport height, in client pixels (see `viewportWidth`). */
+  get viewportHeight(): number {
+    return window.innerHeight
+  }
+
+  /**
    * Fraction of the next fixed step accumulated but not yet simulated, in [0, 1).
    * Blend the last two simulation states with it to keep motion smooth between steps.
    * It holds still while paused, so the frame stays as it was last drawn.

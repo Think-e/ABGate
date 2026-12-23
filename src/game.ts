@@ -11,6 +11,7 @@ import type { CharacterBody } from './entities/character/CharacterBody'
 import { Manipulation } from './entities/Manipulation'
 import { Player } from './entities/Player'
 import { PlayerDamage } from './entities/PlayerDamage'
+import { PlayerRenderer } from './entities/PlayerRenderer'
 import { PlayerVitals } from './entities/PlayerVitals'
 import { DEFAULT_LEVEL } from './levels'
 import { GameSession } from './session/GameSession'
@@ -31,6 +32,7 @@ import { World } from './world/World'
  */
 export interface Game {
   readonly player: Player
+  readonly playerRenderer: PlayerRenderer
   readonly physics: PhysicsWorld
   readonly camera: PerspectiveCamera
   readonly world: World
@@ -98,25 +100,29 @@ export function createGame(
   // the shadow map renders, so hiding in a block's shadow stops the damage.
   const searchlights = new Searchlights(physics, playerDamage)
   const world = new World(engine, engine.getScene(), physics, blockRenderer, searchlights)
-  const player = new Player(engine, physics)
+  // The player's two lines: the simulation (fixed step) and the renderer that
+  // projects it per frame — the root transform, the mounted body, and the
+  // blended pose the camera reads (see `CameraTarget`).
+  const player = new Player(physics)
+  const playerRenderer = new PlayerRenderer(engine, player)
   // The camera driver: pose first, then the shake rides on the finished pose
   // along the camera's own axes, so the two cannot fight over the camera. Its
-  // slot in the per-frame pipeline below is after Player.update, before
-  // Manipulation's pointer pick; the shake's trauma inputs are its own bus
-  // subscriptions.
-  const cameraDriver = new CameraDriver(engine, camera, player, physics)
-  const manipulation = new Manipulation(engine, physics, player, vitals)
+  // slot in the per-frame pipeline below is after PlayerRenderer.update,
+  // before Manipulation's pointer pick; the shake's trauma inputs are its own
+  // bus subscriptions, and its movement floor reads the simulation truth.
+  const cameraDriver = new CameraDriver(engine, camera, player, playerRenderer, physics)
+  const manipulation = new Manipulation(engine, physics, player, playerRenderer, vitals)
   // The reach pose: the player's body reads the held block per rendered frame
   // to aim the right arm, so the wiring goes through a provider instead of
-  // giving the player a whole-system dependency.
-  player.setHeldBlockSource(() => manipulation.selectedBlock)
+  // giving the renderer a whole-system dependency.
+  playerRenderer.setHeldBlockSource(() => manipulation.selectedBlock)
   const hud = new Hud(vitals, manipulation)
-  const debugPanel = new DebugPanel(player, camera)
+  const debugPanel = new DebugPanel(player, playerRenderer, camera)
   // The audio director: subscribes to the bus, writes the listener pose and
   // the footstep cadence per rendered frame, drains its loops' activity, and
   // sounds through the injected sink (silent unless main.ts provided the Web
   // Audio one).
-  const audio = new GameAudio(engine, player, options?.audio ?? silentAudioSink)
+  const audio = new GameAudio(engine, player, playerRenderer, options?.audio ?? silentAudioSink)
 
   // Per-level tuning: on every world load, resolve the four gameplay parameter
   // groups (config defaults plus the loaded level's optional `tuning`) and hand
@@ -219,7 +225,7 @@ export function createGame(
   const frameSteps: ((deltaTime: number) => void)[] = [
     () => blockRenderer.update(),
     () => world.searchlightRenderer.update(),
-    (deltaTime) => player.update(deltaTime),
+    (deltaTime) => playerRenderer.update(deltaTime),
     (deltaTime) => cameraDriver.update(deltaTime),
     () => manipulation.update(),
     () => hud.update(),
@@ -247,7 +253,7 @@ export function createGame(
             body.dispose()
             return
           }
-          player.setBody(body)
+          playerRenderer.setBody(body)
         },
         (error) => {
           if (!isDisposed) {
@@ -262,6 +268,7 @@ export function createGame(
 
   return {
     player,
+    playerRenderer,
     physics,
     camera,
     world,
@@ -292,6 +299,7 @@ export function createGame(
       hud.dispose()
       manipulation.dispose()
       cameraDriver.dispose()
+      playerRenderer.dispose()
       player.dispose()
       world.dispose()
     },
