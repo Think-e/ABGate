@@ -10,7 +10,7 @@ import { BlockRenderer } from './BlockRenderer'
 import type { LevelBlockSpec, LevelData, LevelGoalSpec, LevelSpawnSpec } from './LevelData'
 import { buildBoundaryWalls, toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
-import { Searchlights } from './Searchlights'
+import type { Searchlights } from './Searchlights'
 
 /**
  * Center and radius of everything in a level: the bounding-sphere radius of
@@ -22,6 +22,7 @@ import { Searchlights } from './Searchlights'
 function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number } {
   const box = new THREE.Box3()
   const blockBox = new THREE.Box3()
+  const scratch = new THREE.Vector3()
   for (const block of level.blocks) {
     // One block's world AABB — its yawed footprint turned onto the world axes.
     box.union(
@@ -30,6 +31,7 @@ function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number 
         toVector3(block.size).multiplyScalar(0.5),
         block.yaw ?? 0,
         blockBox,
+        scratch,
       ),
     )
   }
@@ -46,9 +48,11 @@ function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number 
 /**
  * Loads and unloads level definitions into the Three.js scene, physics world,
  * and instanced block renderer. Owns the level's sky, base lights, optional
- * reference grid, start/goal markers, the searchlight simulation and its
- * renderer, and the block renderer (including one injected through the
- * constructor).
+ * reference grid, start/goal markers, and both renderers (the block pool and
+ * the searchlight visuals) — it builds them on its engine and releases them in
+ * `dispose()`. The searchlight simulation is the one injected piece, because
+ * its wiring and consumers live outside the world: the composition root wires
+ * its damage sink, and the fixed step reads the lit state.
  *
  * `load()` unloads any previous level first, clearing both rendering pools and
  * physics blocks so levels can be restarted or switched cleanly.
@@ -71,26 +75,18 @@ export class World {
    * subscribes to `world:loaded` first and then calls `load()`, so the boot
    * level reaches every listener like each later one. Loading here instead
    * would announce it before any listener exists.
-   * @param engine The engine whose blend fraction the renderers interpolate with.
-   * @param scene The scene to populate with level geometry and lighting.
+   * @param engine The engine whose scene the level populates and whose blend
+   *   fraction the renderers interpolate with.
    * @param physics The collision world receiving level blocks.
-   * @param blockRenderer Optional renderer for visible blocks; created on demand
-   *   when omitted, and disposed together with the world.
-   * @param searchlights Optional searchlight simulation; created without a
-   *   damage sink when omitted (`createGame` injects one wired to the vitals).
+   * @param searchlights The searchlight simulation, built by the composition
+   *   root with its damage sink wired.
    */
-  constructor(
-    engine: Engine,
-    scene: THREE.Scene,
-    physics: PhysicsWorld,
-    blockRenderer?: BlockRenderer,
-    searchlights?: Searchlights,
-  ) {
-    this.scene = scene
+  constructor(engine: Engine, physics: PhysicsWorld, searchlights: Searchlights) {
+    this.scene = engine.getScene()
     this.physics = physics
-    this.blockRenderer = blockRenderer ?? new BlockRenderer(engine, scene)
-    this.searchlights = searchlights ?? new Searchlights(physics)
-    this.searchlightRenderer = new SearchlightRenderer(engine, scene)
+    this.searchlights = searchlights
+    this.blockRenderer = new BlockRenderer(engine)
+    this.searchlightRenderer = new SearchlightRenderer(engine)
   }
 
   /**

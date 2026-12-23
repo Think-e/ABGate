@@ -59,9 +59,9 @@ export class BlockRenderer {
   private readonly scratchScale = new THREE.Vector3()
   private isDisposed = false
 
-  constructor(engine: Engine, scene: THREE.Scene) {
+  constructor(engine: Engine) {
     this.engine = engine
-    this.scene = scene
+    this.scene = engine.getScene()
   }
 
   /** Add a visible block to its 32 m group and material pool. */

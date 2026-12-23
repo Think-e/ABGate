@@ -18,7 +18,11 @@ beforeEach(() => {
   vitals = new PlayerVitals()
   container = document.createElement('div')
   document.body.appendChild(container)
-  hud = new Hud(vitals, undefined, container)
+  // Hud only reads selectedBlock and axis; a structural stub keeps this
+  // display-only instead of wiring a real Manipulation (same shape as the
+  // selected case below).
+  const manipulation = { selectedBlock: null, axis: 'x' } as unknown as Manipulation
+  hud = new Hud(vitals, manipulation, container)
   // The HUD takes no engine: its per-frame refresh is driven by the
   // composition root's pipeline, which the test stands in for (whichever
   // `hud` is current).
@@ -97,7 +101,7 @@ describe('Hud', () => {
     expect(vignette?.classList.contains('hud__vignette--active')).toBe(false)
   })
 
-  it('keeps the axis hint hidden without a manipulation system', () => {
+  it('keeps the axis hint hidden while no block is selected', () => {
     host.render()
 
     const axis = container.querySelector<HTMLDivElement>('.hud__axis')

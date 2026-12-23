@@ -7,10 +7,9 @@ import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
 describe('BlockRenderer', () => {
   it('pools visible blocks and keeps instance matrices at block poses', () => {
-    const scene = new THREE.Scene()
     const physics = new PhysicsWorld()
     const host = new FakeLoopHost()
-    const renderer = new BlockRenderer(host.asEngine(), scene)
+    const renderer = new BlockRenderer(host.asEngine())
     const first = physics.addBlock({
       center: new THREE.Vector3(1, 2, 3),
       size: new THREE.Vector3(2, 4, 6),
@@ -59,10 +58,10 @@ describe('BlockRenderer', () => {
   })
 
   it('updates a moved block and dispose empties the scene', () => {
-    const scene = new THREE.Scene()
     const physics = new PhysicsWorld()
     const host = new FakeLoopHost()
-    const renderer = new BlockRenderer(host.asEngine(), scene)
+    const scene = host.getScene()
+    const renderer = new BlockRenderer(host.asEngine())
     // The renderer does not subscribe to the loop itself: the composition
     // root's per-frame pipeline calls sync(), which the test stands in for.
     host.onUpdate(() => renderer.update())
@@ -104,10 +103,10 @@ describe('BlockRenderer', () => {
   })
 
   it('clear() removes instances while keeping the renderer usable for new blocks', () => {
-    const scene = new THREE.Scene()
     const physics = new PhysicsWorld()
     const host = new FakeLoopHost()
-    const renderer = new BlockRenderer(host.asEngine(), scene)
+    const scene = host.getScene()
+    const renderer = new BlockRenderer(host.asEngine())
     host.onUpdate(() => renderer.update()) // as the composition root's pipeline does
 
     const first = physics.addBlock({

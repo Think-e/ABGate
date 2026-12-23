@@ -4,13 +4,19 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CharacterShape } from '../../src/config/player'
 import { SANDBOX } from '../../src/levels'
 import type { Block } from '../../src/systems/Blocks'
-import { distanceToFootprint, footprintsOverlap, raycastBlock } from '../../src/systems/Blocks'
+import {
+  createBlockRaycastScratch,
+  distanceToFootprint,
+  footprintsOverlap,
+  raycastBlock,
+} from '../../src/systems/Blocks'
 import {
   type BlockLanding,
   type HeadImpact,
   PhysicsWorld,
   type StepResult,
 } from '../../src/systems/PhysicsWorld'
+import { Searchlights } from '../../src/world/Searchlights'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mulberry32 } from '../helpers/random'
@@ -23,6 +29,10 @@ const SHAPE: CharacterShape = { radius: 0.5, halfHeight: 1.1 }
 const SKIN = 0.05
 // Rest height of the character standing on a surface whose top is at y = 0.
 const REST_HEIGHT = SHAPE.halfHeight + SKIN
+// Scratch for the geometry helpers, which take caller-owned vectors. Tests
+// run sequentially and each helper overwrites the scratch before reading it.
+const scratch = new THREE.Vector3()
+const raycastScratch = createBlockRaycastScratch()
 
 function vec(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x, y, z)
@@ -34,6 +44,12 @@ function createWorld() {
   const move = (position: THREE.Vector3, velocity: THREE.Vector3) =>
     physics.moveCharacter(position, velocity, DT, SHAPE)
   return { physics, move }
+}
+
+/** Load the real sandbox level into `physics`: ground plus boundary air walls. */
+function loadSandbox(physics: PhysicsWorld): void {
+  const boot = new FakeLoopHost().asEngine()
+  new World(boot, physics, new Searchlights(physics)).load(SANDBOX)
 }
 
 /** A yaw-rotated block with the given full size centered on the given point. */
@@ -165,7 +181,7 @@ describe('PhysicsWorld', () => {
         let expectedDistance: number | null = null
         let expectedBlock: Block | null = null
         for (const block of blocks) {
-          const hit = raycastBlock(origin, direction, maxDistance, block)
+          const hit = raycastBlock(origin, direction, maxDistance, block, raycastScratch)
           if (hit !== null && (expectedDistance === null || hit.distance < expectedDistance)) {
             expectedDistance = hit.distance
             expectedBlock = block
@@ -349,7 +365,10 @@ describe('PhysicsWorld', () => {
         // Press forward into the wall every step, as a held key would.
         velocity.set(5, 0, 0)
         move(position, velocity)
-        smallestGap = Math.min(smallestGap, distanceToFootprint(wall, position.x, position.z))
+        smallestGap = Math.min(
+          smallestGap,
+          distanceToFootprint(wall, position.x, position.z, scratch),
+        )
       }
 
       // The cylinder never dips into the wall footprint (small tolerance for
@@ -364,7 +383,7 @@ describe('PhysicsWorld', () => {
     it('is stopped by the level boundary air walls', () => {
       const { physics, move } = createWorld()
       // The real level: ground plus invisible boundary walls at x = ±24.
-      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics).load(SANDBOX)
+      loadSandbox(physics)
       const position = vec(0, REST_HEIGHT, 0)
       const velocity = vec(0, 0, 0)
 
@@ -383,7 +402,7 @@ describe('PhysicsWorld', () => {
       const { physics, move } = createWorld()
       // The real level: the trench (pit floor top at y = -2.5) is capped at
       // both ends, so the player cannot walk out under the side air walls.
-      new World(new FakeLoopHost().asEngine(), new THREE.Scene(), physics).load(SANDBOX)
+      loadSandbox(physics)
       const position = vec(0, REST_HEIGHT - 2.5, -8.5)
       const velocity = vec(0, 0, 0)
 
@@ -446,7 +465,8 @@ describe('PhysicsWorld', () => {
         move(position, velocity)
 
         for (const block of blocks) {
-          const horizontalGap = distanceToFootprint(block, position.x, position.z) - SHAPE.radius
+          const horizontalGap =
+            distanceToFootprint(block, position.x, position.z, scratch) - SHAPE.radius
           const feet = position.y - SHAPE.halfHeight
           const head = position.y + SHAPE.halfHeight
           const overlapsHorizontally = horizontalGap < -1e-6

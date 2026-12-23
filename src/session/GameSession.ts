@@ -5,7 +5,6 @@ import type { Engine } from '../core/Engine'
 import type { GameFlowState } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
-import type { PlayerVitals } from '../entities/PlayerVitals'
 import type { LevelData } from '../world/LevelData'
 import { isInsideGoal, toVector3 } from '../world/LevelData'
 
@@ -22,6 +21,11 @@ export interface GameWorldView {
 export interface GamePlayerView {
   spawn(position?: THREE.Vector3, yaw?: number): void
   readonly simulationPosition: THREE.Vector3
+}
+
+/** The slice of the pools the session drives: refill both on a (re)start. */
+export interface GameVitalsView {
+  reset(): void
 }
 
 /**
@@ -55,7 +59,7 @@ export class GameSession {
   private readonly engine: Engine
   private readonly world: GameWorldView
   private readonly player: GamePlayerView
-  private readonly vitals: PlayerVitals
+  private readonly vitals: GameVitalsView
   private stateValue: GameFlowState = 'menu'
   private elapsedSecondsValue = 0
   private deathsValue = 0
@@ -73,7 +77,12 @@ export class GameSession {
   private readonly unsubscribeKeyDown: () => void
   private isDisposed = false
 
-  constructor(engine: Engine, world: GameWorldView, player: GamePlayerView, vitals: PlayerVitals) {
+  constructor(
+    engine: Engine,
+    world: GameWorldView,
+    player: GamePlayerView,
+    vitals: GameVitalsView,
+  ) {
     this.engine = engine
     this.world = world
     this.player = player

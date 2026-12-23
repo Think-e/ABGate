@@ -6,6 +6,7 @@ import { LEVELS, SANDBOX } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import type { LevelData } from '../../src/world/LevelData'
 import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
+import { Searchlights } from '../../src/world/Searchlights'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
@@ -23,12 +24,11 @@ const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
  * describe: constructed empty, then loaded the way the game boots.
  */
 function buildWorld(level: LevelData = SANDBOX) {
-  const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics)
+  const world = new World(host.asEngine(), physics, new Searchlights(physics))
   world.load(level)
-  return { host, scene, physics, world }
+  return { host, scene: host.getScene(), physics, world }
 }
 
 /** The level's sun (or moon): the one directional light. */
@@ -167,20 +167,20 @@ describe('World', () => {
   })
 
   it('loads nothing on construction, so no load happens before a listener exists', () => {
-    const scene = new THREE.Scene()
+    const host = new FakeLoopHost()
     const physics = new PhysicsWorld()
-    const world = new World(new FakeLoopHost().asEngine(), scene, physics)
+    const world = new World(host.asEngine(), physics, new Searchlights(physics))
 
     expect(world.currentLevel).toBeNull()
     expect(physics.blockCount).toBe(0)
-    expect(scene.children).toHaveLength(0)
-    expect(scene.background).toBeNull()
+    expect(host.getScene().children).toHaveLength(0)
+    expect(host.getScene().background).toBeNull()
   })
 
   it('announces world:loaded once the new level is in place, the first load included', () => {
-    const scene = new THREE.Scene()
+    const host = new FakeLoopHost()
     const physics = new PhysicsWorld()
-    const world = new World(new FakeLoopHost().asEngine(), scene, physics)
+    const world = new World(host.asEngine(), physics, new Searchlights(physics))
     // What each announcement saw, in order: the level it belongs to, with its
     // own colliders already registered.
     const seenAtLoaded: Array<{ level: LevelData | null; blocks: number }> = []

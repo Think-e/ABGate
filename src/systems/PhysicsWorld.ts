@@ -9,6 +9,7 @@ import {
   closestFootprintPoint,
   computeAabb,
   createBlock,
+  createBlockRaycastScratch,
   distanceToFootprint,
   footprintsOverlap,
   raycastBlock,
@@ -64,11 +65,6 @@ export interface StepResult {
   readonly landings: readonly BlockLanding[]
 }
 
-// Reused across the queries of one step, so simulation allocates nothing.
-const scratchBox = new THREE.Box3()
-const scratchClosest = new THREE.Vector2()
-const scratchCellKeys: number[] = []
-
 /**
  * Block collision world: yaw-rotated cuboids ("blocks") indexed in a sparse
  * hash, plus characters moved with vertical-then-horizontal resolution.
@@ -110,6 +106,18 @@ export class PhysicsWorld {
   // Scratch of the push-out while the character's center is inside a block's
   // footprint: the offset in the block's frame, then the way out in world axes.
   private readonly scratchLocal = new THREE.Vector3()
+  // Scratch of this world's queries, so simulation allocates nothing. All of
+  // it is per-instance, like the step-result arrays above, so two worlds'
+  // interleaved queries cannot overwrite each other through a shared buffer.
+  // A visit callback must still not start another query on this world: the
+  // shared visit stamps and the scratch box itself would both be clobbered
+  // (the rule lives on SpatialHash.query).
+  private readonly scratchBox = new THREE.Box3()
+  private readonly scratchClosest = new THREE.Vector2()
+  private readonly scratchExpanded = new THREE.Vector3()
+  private readonly scratchFootprint = new THREE.Vector3()
+  private readonly scratchCellKeys: number[] = []
+  private readonly raycastScratch = createBlockRaycastScratch()
 
   /** Number of blocks in the world. */
   get blockCount(): number {
@@ -215,7 +223,7 @@ export class PhysicsWorld {
       if (skipInvisible && block.invisible) {
         return best.hit === null ? null : best.distance
       }
-      const hit = raycastBlock(origin, direction, maxDistance, block)
+      const hit = raycastBlock(origin, direction, maxDistance, block, this.raycastScratch)
       if (hit !== null && hit.distance < best.distance) {
         best.distance = hit.distance
         best.hit = hit
@@ -278,19 +286,19 @@ export class PhysicsWorld {
    */
   private findSupportTop(position: THREE.Vector3, shape: CharacterShape): number | null {
     const bottom = position.y - shape.halfHeight
-    scratchBox.min.set(
+    this.scratchBox.min.set(
       position.x - shape.radius,
       bottom - physicsConfig.groundProbeDepth,
       position.z - shape.radius,
     )
-    scratchBox.max.set(
+    this.scratchBox.max.set(
       position.x + shape.radius,
       bottom + physicsConfig.supportUpTolerance,
       position.z + shape.radius,
     )
 
     let supportTop: number | null = null
-    this.hash.query(scratchBox, (block) => {
+    this.hash.query(this.scratchBox, (block) => {
       const top = block.aabb.max.y
       if (
         top > bottom + physicsConfig.supportUpTolerance ||
@@ -298,7 +306,9 @@ export class PhysicsWorld {
       ) {
         return
       }
-      if (distanceToFootprint(block, position.x, position.z) >= shape.radius) {
+      if (
+        distanceToFootprint(block, position.x, position.z, this.scratchFootprint) >= shape.radius
+      ) {
         return
       }
       if (supportTop === null || top > supportTop) {
@@ -332,12 +342,12 @@ export class PhysicsWorld {
 
     // Sweep region between the pre- and post-step cylinder, padded for the
     // coarse query.
-    scratchBox.min.set(
+    this.scratchBox.min.set(
       position.x - shape.radius,
       Math.min(bottomBefore, bottomAfter),
       position.z - shape.radius,
     )
-    scratchBox.max.set(
+    this.scratchBox.max.set(
       position.x + shape.radius,
       Math.max(headBefore, headAfter),
       position.z + shape.radius,
@@ -347,8 +357,10 @@ export class PhysicsWorld {
     let resolvedY: number | null = null
     let bestTop = -Infinity
     let bestBottomFace = Infinity
-    this.hash.query(scratchBox, (block) => {
-      if (distanceToFootprint(block, position.x, position.z) >= shape.radius) {
+    this.hash.query(this.scratchBox, (block) => {
+      if (
+        distanceToFootprint(block, position.x, position.z, this.scratchFootprint) >= shape.radius
+      ) {
         return
       }
       const top = block.aabb.max.y
@@ -395,12 +407,12 @@ export class PhysicsWorld {
     for (let iteration = 0; iteration < physicsConfig.maxPushoutIterations; iteration++) {
       const feet = position.y - shape.halfHeight
       const head = position.y + shape.halfHeight
-      scratchBox.min.set(
+      this.scratchBox.min.set(
         position.x - shape.radius - physicsConfig.contactSkin,
         feet - physicsConfig.contactSkin,
         position.z - shape.radius - physicsConfig.contactSkin,
       )
-      scratchBox.max.set(
+      this.scratchBox.max.set(
         position.x + shape.radius + physicsConfig.contactSkin,
         head + physicsConfig.contactSkin,
         position.z + shape.radius + physicsConfig.contactSkin,
@@ -408,14 +420,14 @@ export class PhysicsWorld {
 
       // Holder object, for the same narrowing reason as in raycast().
       const nearest = { block: null as Block | null, distance: shape.radius }
-      this.hash.query(scratchBox, (block) => {
+      this.hash.query(this.scratchBox, (block) => {
         if (block.aabb.max.y <= feet + physicsConfig.supportUpTolerance) {
           return // floor-like: standing height or a steppable ledge
         }
         if (block.aabb.min.y >= head - TOUCH_EPSILON) {
           return // flush with the head (a block resting on it) or fully above it
         }
-        const distance = distanceToFootprint(block, position.x, position.z)
+        const distance = distanceToFootprint(block, position.x, position.z, this.scratchFootprint)
         if (distance < nearest.distance) {
           nearest.distance = distance
           nearest.block = block
@@ -443,9 +455,9 @@ export class PhysicsWorld {
     block: Block,
     result: CharacterMoveResult,
   ): void {
-    closestFootprintPoint(block, position.x, position.z, scratchClosest)
-    let normalX = position.x - scratchClosest.x
-    let normalZ = position.z - scratchClosest.y // Vector2.y carries world z
+    closestFootprintPoint(block, position.x, position.z, this.scratchClosest, this.scratchFootprint)
+    let normalX = position.x - this.scratchClosest.x
+    let normalZ = position.z - this.scratchClosest.y // Vector2.y carries world z
     const distance = Math.hypot(normalX, normalZ)
 
     if (distance > 1e-9) {
@@ -521,7 +533,7 @@ export class PhysicsWorld {
     block.position.copy(position)
     block.halfExtents.copy(halfExtents)
     block.yaw = yaw
-    computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+    computeAabb(block.position, block.halfExtents, block.yaw, block.aabb, this.scratchExpanded)
     // A discrete pose change snaps: falls own the previous-position interpolation.
     block.previousPosition.copy(block.position)
     this.hash.update(block)
@@ -537,10 +549,10 @@ export class PhysicsWorld {
   canPose(block: Block, position: THREE.Vector3, halfExtents: THREE.Vector3, yaw: number): boolean {
     this.assertInWorld(block)
     const candidate: BlockShape = { position, halfExtents, yaw }
-    computeAabb(position, halfExtents, yaw, scratchBox)
+    computeAabb(position, halfExtents, yaw, this.scratchBox, this.scratchExpanded)
 
     let blocked = false
-    this.hash.query(scratchBox, (other) => {
+    this.hash.query(this.scratchBox, (other) => {
       if (other !== block && !blocked && blocksOverlap(candidate, other)) {
         blocked = true
       }
@@ -552,7 +564,10 @@ export class PhysicsWorld {
     const character = this.characterPosition
     const shape = this.characterShape
     if (character && shape) {
-      if (distanceToFootprint(candidate, character.x, character.z) < shape.radius) {
+      if (
+        distanceToFootprint(candidate, character.x, character.z, this.scratchFootprint) <
+        shape.radius
+      ) {
         const feet = character.y - shape.halfHeight
         const head = character.y + shape.halfHeight
         const bottom = position.y - halfExtents.y
@@ -679,7 +694,7 @@ export class PhysicsWorld {
         block.fallSpeed = 0
       }
       block.position.y = nextY
-      computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+      computeAabb(block.position, block.halfExtents, block.yaw, block.aabb, this.scratchExpanded)
       this.hash.update(block)
 
       if (block.aabb.min.y <= landingTop) {
@@ -687,7 +702,7 @@ export class PhysicsWorld {
         // surface receives; the head turns it into damage.
         const impactSpeed = block.fallSpeed
         block.position.y = landingTop + block.halfExtents.y
-        computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+        computeAabb(block.position, block.halfExtents, block.yaw, block.aabb, this.scratchExpanded)
         this.hash.update(block)
         block.fallSpeed = 0
         block.state = 'resting'
@@ -757,14 +772,14 @@ export class PhysicsWorld {
       }
 
       // 3. index cells exactly cover the aabb.
-      cellKeysForAabb(block.aabb, scratchCellKeys)
-      if (scratchCellKeys.length !== block.cells.length) {
+      cellKeysForAabb(block.aabb, this.scratchCellKeys)
+      if (this.scratchCellKeys.length !== block.cells.length) {
         violations.push(
-          `block ${block.id}: registered in ${block.cells.length} cells, expected ${scratchCellKeys.length}`,
+          `block ${block.id}: registered in ${block.cells.length} cells, expected ${this.scratchCellKeys.length}`,
         )
       } else {
-        for (let i = 0; i < scratchCellKeys.length; i++) {
-          if (scratchCellKeys[i] !== block.cells[i]) {
+        for (let i = 0; i < this.scratchCellKeys.length; i++) {
+          if (this.scratchCellKeys[i] !== block.cells[i]) {
             violations.push(`block ${block.id}: stale spatial-hash cells`)
             break
           }
@@ -832,9 +847,9 @@ export class PhysicsWorld {
     }
 
     const bottom = block.aabb.min.y
-    scratchBox.min.set(block.aabb.min.x, bottom - SUPPORT_FACE_EPSILON, block.aabb.min.z)
-    scratchBox.max.set(block.aabb.max.x, bottom + SUPPORT_FACE_EPSILON, block.aabb.max.z)
-    this.hash.query(scratchBox, (surface) => {
+    this.scratchBox.min.set(block.aabb.min.x, bottom - SUPPORT_FACE_EPSILON, block.aabb.min.z)
+    this.scratchBox.max.set(block.aabb.max.x, bottom + SUPPORT_FACE_EPSILON, block.aabb.max.z)
+    this.hash.query(this.scratchBox, (surface) => {
       // Falling surfaces are never supports; resting and held ones both are.
       if (surface === block || surface.state === 'falling') {
         return
@@ -867,15 +882,15 @@ export class PhysicsWorld {
    * Refresh the resting overhangs whose bottoms sit flush on the block's top
    * face: the face may have moved under them (a landed block poking flush
    * below one), giving them a new support. Collect first and refresh after
-   * the query: a nested refreshSupport would rewrite the scratch box this
-   * query is still iterating, and queries must not nest.
+   * the query: refreshSupport starts queries of its own, and a query must
+   * not nest (see SpatialHash.query).
    */
   private refreshOverhangs(block: Block): void {
     const top = block.aabb.max.y
-    scratchBox.min.set(block.aabb.min.x, top - SUPPORT_FACE_EPSILON, block.aabb.min.z)
-    scratchBox.max.set(block.aabb.max.x, top + SUPPORT_FACE_EPSILON, block.aabb.max.z)
+    this.scratchBox.min.set(block.aabb.min.x, top - SUPPORT_FACE_EPSILON, block.aabb.min.z)
+    this.scratchBox.max.set(block.aabb.max.x, top + SUPPORT_FACE_EPSILON, block.aabb.max.z)
     const stale: Block[] = []
-    this.hash.query(scratchBox, (upper) => {
+    this.hash.query(this.scratchBox, (upper) => {
       if (
         upper !== block &&
         upper.state === 'resting' &&
@@ -917,7 +932,9 @@ export class PhysicsWorld {
     if (!character || !shape) {
       return false
     }
-    if (distanceToFootprint(block, character.x, character.z) >= shape.radius) {
+    if (
+      distanceToFootprint(block, character.x, character.z, this.scratchFootprint) >= shape.radius
+    ) {
       return false
     }
     const head = character.y + shape.halfHeight
@@ -946,15 +963,15 @@ export class PhysicsWorld {
    * or -Infinity when the search finds nothing.
    */
   private findLandingTop(block: Block): number {
-    scratchBox.min.set(
+    this.scratchBox.min.set(
       block.aabb.min.x,
       block.aabb.min.y - physicsConfig.landingSearchDepth,
       block.aabb.min.z,
     )
-    scratchBox.max.set(block.aabb.max.x, block.aabb.min.y, block.aabb.max.z)
+    this.scratchBox.max.set(block.aabb.max.x, block.aabb.min.y, block.aabb.max.z)
 
     let best = -Infinity
-    this.hash.query(scratchBox, (surface) => {
+    this.hash.query(this.scratchBox, (surface) => {
       // Falling surfaces are not landing spots; resting and held ones are.
       if (surface === block || surface.state === 'falling') {
         return
@@ -971,7 +988,9 @@ export class PhysicsWorld {
     const character = this.characterPosition
     const shape = this.characterShape
     if (character && shape) {
-      if (distanceToFootprint(block, character.x, character.z) < shape.radius) {
+      if (
+        distanceToFootprint(block, character.x, character.z, this.scratchFootprint) < shape.radius
+      ) {
         const head = character.y + shape.halfHeight
         if (head <= block.aabb.min.y && head > best) {
           best = head

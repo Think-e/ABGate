@@ -134,9 +134,9 @@ export class Manual {
   /**
    * Create the manual overlay and mount it into `container`.
    * @param controller The flow state machine this manual reads and drives.
-   * @param container DOM element that hosts the overlay (defaults to `document.body`).
+   * @param container DOM element that hosts the overlay (`document.body` in the game).
    */
-  constructor(controller: ManualController, container: HTMLElement = document.body) {
+  constructor(controller: ManualController, container: HTMLElement) {
     this.controller = controller
 
     this.root = document.createElement('div')

@@ -13,7 +13,7 @@ input.init(engine.getRenderer().domElement)
 // The rigged character replaces the capsule once the GLB is loaded; until
 // then (or when loading fails) the green capsule stays on screen. The audio
 // sink fetches its sound files right away and unlocks on the first gesture.
-const game = createGame(engine, undefined, {
+const game = createGame(engine, {
   character: () => loadCharacter(),
   audio: new WebAudioSink(),
 })

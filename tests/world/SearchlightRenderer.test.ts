@@ -24,7 +24,7 @@ function buildRenderer() {
   const physics = new PhysicsWorld()
   const searchlights = new Searchlights(physics)
   searchlights.load([SPEC])
-  const renderer = new SearchlightRenderer(host.asEngine(), scene)
+  const renderer = new SearchlightRenderer(host.asEngine())
   // The renderer does not subscribe to the loop itself: the composition
   // root's per-frame pipeline calls sync(), which the test stands in for.
   host.onUpdate(() => renderer.update())

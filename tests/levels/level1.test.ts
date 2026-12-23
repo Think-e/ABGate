@@ -5,6 +5,7 @@ import { manipulationConfig } from '../../src/config/manipulation'
 import { LEVEL1 } from '../../src/levels'
 import type { Block } from '../../src/systems/Blocks'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
+import { Searchlights } from '../../src/world/Searchlights'
 import { World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
@@ -22,10 +23,9 @@ const JUMP_HEIGHT = 1.09
 const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
 
 function buildLevel() {
-  const scene = new THREE.Scene()
   const physics = new PhysicsWorld()
   const host = new FakeLoopHost()
-  const world = new World(host.asEngine(), scene, physics)
+  const world = new World(host.asEngine(), physics, new Searchlights(physics))
   world.load(LEVEL1)
   return { physics, world }
 }

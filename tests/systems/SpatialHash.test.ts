@@ -2,9 +2,20 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import type { Block } from '../../src/systems/Blocks'
-import { computeAabb, createBlock, raycastBlock } from '../../src/systems/Blocks'
+import {
+  computeAabb,
+  createBlock,
+  createBlockRaycastScratch,
+  raycastBlock,
+} from '../../src/systems/Blocks'
 import { CELL_SIZE, SpatialHash } from '../../src/systems/SpatialHash'
 import { mulberry32 } from '../helpers/random'
+
+// The geometry helpers take caller-owned scratch. A test file runs its cases
+// sequentially and every helper overwrites the scratch before reading it, so
+// one shared set is safe here.
+const scratch = new THREE.Vector3()
+const raycastScratch = createBlockRaycastScratch()
 
 /** A block with the given full size centered on the given point. */
 function blockAt(
@@ -156,7 +167,7 @@ describe('SpatialHash', () => {
     const block = blockAt(0, 0, 0, 2, 2, 2)
     hash.insert(block)
     block.position.set(100, 0, 0)
-    computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+    computeAabb(block.position, block.halfExtents, block.yaw, block.aabb, scratch)
     hash.update(block)
 
     let oldVisits = 0
@@ -208,7 +219,7 @@ describe('SpatialHash', () => {
 
       let expected: number | null = null
       for (const block of blocks) {
-        const hit = raycastBlock(origin, direction, maxDistance, block)
+        const hit = raycastBlock(origin, direction, maxDistance, block, raycastScratch)
         if (hit !== null && (expected === null || hit.distance < expected)) {
           expected = hit.distance
         }
@@ -216,7 +227,7 @@ describe('SpatialHash', () => {
 
       let best: number | null = null
       hash.raycast(origin, direction, maxDistance, (block) => {
-        const hit = raycastBlock(origin, direction, maxDistance, block)
+        const hit = raycastBlock(origin, direction, maxDistance, block, raycastScratch)
         if (hit !== null && (best === null || hit.distance < best)) {
           best = hit.distance
         }
@@ -239,7 +250,7 @@ describe('SpatialHash', () => {
     const distance = hash.raycast(origin, direction, 40, (block) => {
       visits++
       expect(block).toBe(tall)
-      const hit = raycastBlock(origin, direction, 40, block)
+      const hit = raycastBlock(origin, direction, 40, block, raycastScratch)
       if (hit !== null && (best === null || hit.distance < best)) {
         best = hit.distance
       }

@@ -95,7 +95,7 @@ beforeEach(() => {
   input.init(document.createElement('canvas'))
   sink = new RecordingSink()
   host = new FakeLoopHost()
-  game = createGame(host.asEngine(), makeLevel('a'), { audio: sink })
+  game = createGame(host.asEngine(), { initialLevel: makeLevel('a'), audio: sink })
   // Starting the run emits `game:runStarted` (run-start chime) and the
   // `playing` state change (full bus gains); settle one step.
   game.session.startLevel(game.world.currentLevel!)

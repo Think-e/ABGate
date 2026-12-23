@@ -71,8 +71,6 @@ export function cellKeysForAabb(aabb: THREE.Box3, out: number[]): void {
   }
 }
 
-const scratchDirection = new THREE.Vector3()
-
 /**
  * Sparse three-dimensional hash grid over the world's blocks. Cells only exist
  * where blocks are, so memory scales with the blocks, not the map size, and
@@ -90,6 +88,9 @@ export class SpatialHash {
   private readonly visitStamps = new Map<Block, number>()
   private visitCounter = 0
   private registeredCount = 0
+  // Per-instance scratch, so a raycast allocates nothing and two hashes'
+  // raycasts cannot overwrite each other through a shared buffer.
+  private readonly scratchDirection = new THREE.Vector3()
 
   /** Number of registered blocks. */
   get blockCount(): number {
@@ -205,7 +206,8 @@ export class SpatialHash {
    * as that distance is smaller than the distance to the next cell, because no
    * later cell can improve the hit, or once the ray leaves `maxDistance`.
    * Returns the last best distance reported, or null on no hit. The visit
-   * callback must not modify the hash, and raycasts must not be nested.
+   * callback follows the rules documented on `query`: no hash mutation, and
+   * no queries started from inside it (the same visit stamps are shared).
    */
   raycast(
     origin: THREE.Vector3,
@@ -213,11 +215,11 @@ export class SpatialHash {
     maxDistance: number,
     visit: (block: Block) => number | null,
   ): number | null {
-    scratchDirection.copy(direction)
-    if (scratchDirection.lengthSq() === 0 || maxDistance < 0) {
+    this.scratchDirection.copy(direction)
+    if (this.scratchDirection.lengthSq() === 0 || maxDistance < 0) {
       return null
     }
-    scratchDirection.normalize()
+    this.scratchDirection.normalize()
 
     let cx = Math.floor(origin.x / CELL_SIZE)
     let cy = Math.floor(origin.y / CELL_SIZE)
@@ -228,27 +230,30 @@ export class SpatialHash {
 
     // Per-axis distance to the next cell boundary (tMax) and the distance
     // between boundaries (tDelta); axes parallel to the ray never step.
-    const stepX = scratchDirection.x >= 0 ? 1 : -1
-    const stepY = scratchDirection.y >= 0 ? 1 : -1
-    const stepZ = scratchDirection.z >= 0 ? 1 : -1
-    const tDeltaX = scratchDirection.x === 0 ? Infinity : CELL_SIZE / Math.abs(scratchDirection.x)
-    const tDeltaY = scratchDirection.y === 0 ? Infinity : CELL_SIZE / Math.abs(scratchDirection.y)
-    const tDeltaZ = scratchDirection.z === 0 ? Infinity : CELL_SIZE / Math.abs(scratchDirection.z)
+    const stepX = this.scratchDirection.x >= 0 ? 1 : -1
+    const stepY = this.scratchDirection.y >= 0 ? 1 : -1
+    const stepZ = this.scratchDirection.z >= 0 ? 1 : -1
+    const tDeltaX =
+      this.scratchDirection.x === 0 ? Infinity : CELL_SIZE / Math.abs(this.scratchDirection.x)
+    const tDeltaY =
+      this.scratchDirection.y === 0 ? Infinity : CELL_SIZE / Math.abs(this.scratchDirection.y)
+    const tDeltaZ =
+      this.scratchDirection.z === 0 ? Infinity : CELL_SIZE / Math.abs(this.scratchDirection.z)
     const faceX = stepX > 0 ? 1 : 0
     const faceY = stepY > 0 ? 1 : 0
     const faceZ = stepZ > 0 ? 1 : 0
     let tMaxX =
-      scratchDirection.x === 0
+      this.scratchDirection.x === 0
         ? Infinity
-        : ((cx + faceX) * CELL_SIZE - origin.x) / scratchDirection.x
+        : ((cx + faceX) * CELL_SIZE - origin.x) / this.scratchDirection.x
     let tMaxY =
-      scratchDirection.y === 0
+      this.scratchDirection.y === 0
         ? Infinity
-        : ((cy + faceY) * CELL_SIZE - origin.y) / scratchDirection.y
+        : ((cy + faceY) * CELL_SIZE - origin.y) / this.scratchDirection.y
     let tMaxZ =
-      scratchDirection.z === 0
+      this.scratchDirection.z === 0
         ? Infinity
-        : ((cz + faceZ) * CELL_SIZE - origin.z) / scratchDirection.z
+        : ((cz + faceZ) * CELL_SIZE - origin.z) / this.scratchDirection.z
 
     const stamp = ++this.visitCounter
     let best: number | null = null

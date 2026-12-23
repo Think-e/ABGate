@@ -39,9 +39,9 @@ export class SearchlightRenderer {
   private readonly upAxis = new THREE.Vector3(0, 1, 0)
   private isDisposed = false
 
-  constructor(engine: Engine, scene: THREE.Scene) {
+  constructor(engine: Engine) {
     this.engine = engine
-    this.scene = scene
+    this.scene = engine.getScene()
   }
 
   /** Rebuild the visuals for a loaded set of searchlight states. */

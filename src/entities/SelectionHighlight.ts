@@ -33,7 +33,7 @@ export class SelectionHighlight {
   }
   private isDisposed = false
 
-  constructor(engine: Engine, scene: THREE.Scene) {
+  constructor(engine: Engine) {
     this.engine = engine
     this.material = new THREE.LineBasicMaterial({ color: manipulationConfig.colorOperable })
     this.wireframe = new THREE.LineSegments(
@@ -41,7 +41,7 @@ export class SelectionHighlight {
       this.material,
     )
     this.wireframe.visible = false
-    scene.add(this.wireframe)
+    engine.getScene().add(this.wireframe)
   }
 
   /**

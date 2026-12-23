@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveLevelTuning } from '../../src/config/level'
 import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
-import { Manipulation } from '../../src/entities/Manipulation'
+import { freeManaPool, Manipulation } from '../../src/entities/Manipulation'
 import { Player } from '../../src/entities/Player'
 import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
@@ -14,6 +14,8 @@ import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mouse, press, release } from '../helpers/inputEvents'
 
 const STEP = 1 / 60
+// Scratch for the geometry helpers, which take caller-owned vectors.
+const scratch = new THREE.Vector3()
 // The window's center in client pixels: with the pointer here, the pick ray
 // leaves the camera straight through its look-at point.
 const CENTER_X = 512
@@ -45,7 +47,7 @@ beforeEach(() => {
   player = new Player(physics)
   playerRenderer = new PlayerRenderer(host.asEngine(), player)
   player.spawn()
-  manipulation = new Manipulation(host.asEngine(), physics, player, playerRenderer)
+  manipulation = new Manipulation(host.asEngine(), physics, player, playerRenderer, freeManaPool)
   // Neither system subscribes to the loop itself; their fixed steps and frame
   // steps are driven by the composition root's pipelines, which the tests
   // mirror in its order. The manipulation callbacks read the current
@@ -506,7 +508,7 @@ describe('Manipulation', () => {
     release('ArrowUp')
 
     const reach = (position: THREE.Vector3) => {
-      const horizontal = distanceToFootprint(target, position.x, position.z)
+      const horizontal = distanceToFootprint(target, position.x, position.z, scratch)
       const vertical = Math.max(0, target.aabb.min.y - position.y, position.y - target.aabb.max.y)
       return Math.hypot(horizontal, vertical)
     }
@@ -578,6 +580,7 @@ describe('Manipulation', () => {
         target,
         playerRenderer.position.x,
         playerRenderer.position.z,
+        scratch,
       )
       const vertical = Math.max(
         0,
@@ -608,6 +611,7 @@ describe('Manipulation', () => {
         target,
         playerRenderer.position.x,
         playerRenderer.position.z,
+        scratch,
       )
       const vertical = Math.max(
         0,

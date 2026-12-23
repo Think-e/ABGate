@@ -51,9 +51,9 @@ export class LevelMenu {
   /**
    * Create the menu overlay and mount it into `container`.
    * @param session The flow state machine this menu reads and drives.
-   * @param container DOM element that hosts the overlay (defaults to `document.body`).
+   * @param container DOM element that hosts the overlay (`document.body` in the game).
    */
-  constructor(session: LevelMenuController, container: HTMLElement = document.body) {
+  constructor(session: LevelMenuController, container: HTMLElement) {
     this.session = session
 
     this.root = document.createElement('div')

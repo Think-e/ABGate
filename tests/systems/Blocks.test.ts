@@ -6,6 +6,7 @@ import {
   blocksOverlap,
   computeAabb,
   createBlock,
+  createBlockRaycastScratch,
   distanceToFootprint,
   footprintsOverlap,
   raycastBlock,
@@ -15,6 +16,12 @@ import { mulberry32 } from '../helpers/random'
 function vec(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x, y, z)
 }
+
+// The geometry helpers take caller-owned scratch. A test file runs its cases
+// sequentially and every helper overwrites the scratch before reading it, so
+// one shared set is safe here.
+const scratch = new THREE.Vector3()
+const raycastScratch = createBlockRaycastScratch()
 
 /** A block with the given full size centered on the given point. */
 function blockAt(
@@ -61,7 +68,7 @@ describe('createBlock', () => {
 describe('computeAabb', () => {
   it('keeps the box itself at yaw 0', () => {
     const target = new THREE.Box3()
-    computeAabb(vec(10, 0, -4), vec(1, 2, 3), 0, target)
+    computeAabb(vec(10, 0, -4), vec(1, 2, 3), 0, target, scratch)
 
     expect(target.min).toEqual(vec(9, -2, -7))
     expect(target.max).toEqual(vec(11, 2, -1))
@@ -80,7 +87,7 @@ describe('computeAabb', () => {
 
   it('grows a square footprint by √2 per full side at yaw π/4', () => {
     const target = new THREE.Box3()
-    computeAabb(vec(10, 0, 10), vec(1, 1, 1), Math.PI / 4, target)
+    computeAabb(vec(10, 0, 10), vec(1, 1, 1), Math.PI / 4, target, scratch)
 
     const half = Math.SQRT2
     expect(target.min.x).toBeCloseTo(10 - half)
@@ -161,22 +168,22 @@ describe('distanceToFootprint', () => {
   it('is 0 inside the footprint and the clamped distance outside', () => {
     const block = blockAt(0, 0, 0, 2, 2, 4) // footprint x ∈ [-1, 1], z ∈ [-2, 2]
 
-    expect(distanceToFootprint(block, 0.5, 1)).toBe(0)
-    expect(distanceToFootprint(block, 3, 0)).toBeCloseTo(2)
-    expect(distanceToFootprint(block, 3, 3)).toBeCloseTo(Math.hypot(2, 1))
+    expect(distanceToFootprint(block, 0.5, 1, scratch)).toBe(0)
+    expect(distanceToFootprint(block, 3, 0, scratch)).toBeCloseTo(2)
+    expect(distanceToFootprint(block, 3, 3, scratch)).toBeCloseTo(Math.hypot(2, 1))
   })
 
   it('uses the rotated footprint', () => {
     const rotated = blockAt(0, 0, 0, 4, 2, 1, Math.PI / 2) // footprint 1 wide in x, 4 long in z
 
-    expect(distanceToFootprint(rotated, 3, 0)).toBeCloseTo(2.5)
+    expect(distanceToFootprint(rotated, 3, 0, scratch)).toBeCloseTo(2.5)
   })
 })
 
 describe('raycastBlock', () => {
   it('hits an axis-aligned block with the entry face normal', () => {
     const block = blockAt(0, 0, -5, 2, 2, 2)
-    const hit = raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 20, block)
+    const hit = raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 20, block, raycastScratch)
 
     expect(hit?.distance).toBeCloseTo(4)
     expect(hit?.normal).toEqual(vec(0, 0, 1))
@@ -185,14 +192,14 @@ describe('raycastBlock', () => {
 
   it('normalizes the direction, so the distance is in world units', () => {
     const block = blockAt(0, 0, -5, 2, 2, 2)
-    const hit = raycastBlock(vec(0, 0, 0), vec(0, 0, -10), 20, block)
+    const hit = raycastBlock(vec(0, 0, 0), vec(0, 0, -10), 20, block, raycastScratch)
 
     expect(hit?.distance).toBeCloseTo(4)
   })
 
   it('reports distance 0 and no normal when the origin starts inside', () => {
     const block = blockAt(0, 0, -5, 2, 2, 2)
-    const hit = raycastBlock(vec(0, 0, -5), vec(0, 0, -1), 20, block)
+    const hit = raycastBlock(vec(0, 0, -5), vec(0, 0, -1), 20, block, raycastScratch)
 
     expect(hit?.distance).toBe(0)
     expect(hit?.normal).toBeNull()
@@ -200,7 +207,7 @@ describe('raycastBlock', () => {
 
   it('reports the top face for a downward ray', () => {
     const block = blockAt(0, 0, 0, 2, 2, 2)
-    const hit = raycastBlock(vec(0, 5, 0), vec(0, -1, 0), 20, block)
+    const hit = raycastBlock(vec(0, 5, 0), vec(0, -1, 0), 20, block, raycastScratch)
 
     expect(hit?.distance).toBeCloseTo(4)
     expect(hit?.normal).toEqual(vec(0, 1, 0))
@@ -209,8 +216,8 @@ describe('raycastBlock', () => {
   it('hits a rotated block with the rotated normal', () => {
     // Long along local x; at yaw π/2 the long side faces point along world ±z.
     const block = blockAt(0, 0, 0, 4, 2, 2, Math.PI / 2)
-    const front = raycastBlock(vec(0, 0, 5), vec(0, 0, -1), 20, block)
-    const side = raycastBlock(vec(5, 0, 0), vec(-1, 0, 0), 20, block)
+    const front = raycastBlock(vec(0, 0, 5), vec(0, 0, -1), 20, block, raycastScratch)
+    const side = raycastBlock(vec(5, 0, 0), vec(-1, 0, 0), 20, block, raycastScratch)
 
     expect(front?.distance).toBeCloseTo(3)
     // Component-wise closeTo: cos(π/2) leaves a ~1e-17 residual on the zero axis.
@@ -224,7 +231,7 @@ describe('raycastBlock', () => {
   it('measures slab distances on a diagonal ray', () => {
     const block = blockAt(0, 0, 0, 2, 2, 2)
     // Enters through the x = 1 face at 2√2.
-    const hit = raycastBlock(vec(3, 0, 2), vec(-1, 0, -1), 20, block)
+    const hit = raycastBlock(vec(3, 0, 2), vec(-1, 0, -1), 20, block, raycastScratch)
 
     expect(hit?.distance).toBeCloseTo(2 * Math.SQRT2)
     expect(hit?.normal).toEqual(vec(1, 0, 0))
@@ -233,11 +240,11 @@ describe('raycastBlock', () => {
   it('returns null for a miss, a hit beyond the range, or a box behind the origin', () => {
     const block = blockAt(0, 0, -5, 2, 2, 2)
 
-    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 3, block)).toBeNull()
-    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 0, block)).toBeNull()
-    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, 1), 20, block)).toBeNull()
-    expect(raycastBlock(vec(5, 0, 0), vec(0, 0, -1), 20, block)).toBeNull()
-    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, 0), 20, block)).toBeNull()
+    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 3, block, raycastScratch)).toBeNull()
+    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, -1), 0, block, raycastScratch)).toBeNull()
+    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, 1), 20, block, raycastScratch)).toBeNull()
+    expect(raycastBlock(vec(5, 0, 0), vec(0, 0, -1), 20, block, raycastScratch)).toBeNull()
+    expect(raycastBlock(vec(0, 0, 0), vec(0, 0, 0), 20, block, raycastScratch)).toBeNull()
   })
 })
 

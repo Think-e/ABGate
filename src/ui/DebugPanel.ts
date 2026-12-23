@@ -59,13 +59,14 @@ export class DebugPanel {
    * @param playerRenderer The player's rendering line, whose rendered position
    *   and view angles are displayed.
    * @param camera The camera whose position is displayed.
-   * @param container DOM element that hosts the overlay (defaults to `document.body`).
+   * @param container DOM element that hosts the overlay (`document.body` in
+   *   the game).
    */
   constructor(
     player: Player,
     playerRenderer: PlayerRenderer,
     camera: THREE.Camera,
-    container: HTMLElement = document.body,
+    container: HTMLElement,
   ) {
     this.player = player
     this.playerRenderer = playerRenderer

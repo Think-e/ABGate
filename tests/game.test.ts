@@ -91,7 +91,7 @@ let crate: Block
 beforeEach(() => {
   input.init(document.createElement('canvas'))
   host = new FakeLoopHost()
-  game = createGame(host.asEngine(), makeLevel('a'))
+  game = createGame(host.asEngine(), { initialLevel: makeLevel('a') })
   // The game opens in the menu over its backdrop level; start that level, as
   // clicking its card does, and let everything settle for one step.
   game.session.startLevel(game.world.currentLevel!)
@@ -443,7 +443,7 @@ describe('createGame', () => {
       // step's first call places it in the frame's sequence. The camera step
       // is marked by the shake it layers last onto the pose.
       const steps = [
-        ['blocks', vi.spyOn(game.blockRenderer, 'update')],
+        ['blocks', vi.spyOn(game.world.blockRenderer, 'update')],
         ['searchlights', vi.spyOn(game.world.searchlightRenderer, 'update')],
         ['player', vi.spyOn(game.playerRenderer, 'update')],
         ['camera', vi.spyOn(CameraShake.prototype, 'apply')],
@@ -491,7 +491,7 @@ describe('createGame', () => {
         loads += 1
       })
       const bootHost = new FakeLoopHost()
-      const bootGame = createGame(bootHost.asEngine(), tunedLevel('tuned-boot'))
+      const bootGame = createGame(bootHost.asEngine(), { initialLevel: tunedLevel('tuned-boot') })
       try {
         expect(loads).toBe(1)
         expect(bootGame.vitals.maxHealth).toBe(80)
@@ -611,7 +611,8 @@ describe('createGame', () => {
     it('keeps the capsule while loading, swaps on resolve, and disposes on teardown', async () => {
       const pending = deferred<CharacterBody>()
       const localHost = new FakeLoopHost()
-      const localGame = createGame(localHost.asEngine(), makeLevel('char'), {
+      const localGame = createGame(localHost.asEngine(), {
+        initialLevel: makeLevel('char'),
         character: () => pending.promise,
       })
 
@@ -646,7 +647,8 @@ describe('createGame', () => {
     it('disposes the resolved body directly when the game was already disposed', async () => {
       const pending = deferred<CharacterBody>()
       const localHost = new FakeLoopHost()
-      const localGame = createGame(localHost.asEngine(), makeLevel('char-disposed'), {
+      const localGame = createGame(localHost.asEngine(), {
+        initialLevel: makeLevel('char-disposed'),
         character: () => pending.promise,
       })
 
@@ -668,7 +670,8 @@ describe('createGame', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const pending = deferred<CharacterBody>()
       const localHost = new FakeLoopHost()
-      const localGame = createGame(localHost.asEngine(), makeLevel('char-fail'), {
+      const localGame = createGame(localHost.asEngine(), {
+        initialLevel: makeLevel('char-fail'),
         character: () => pending.promise,
       })
 
@@ -686,7 +689,8 @@ describe('createGame', () => {
       // Rejection arriving after disposal stays silent and does not surface unhandled.
       const latePending = deferred<CharacterBody>()
       const lateHost = new FakeLoopHost()
-      const lateGame = createGame(lateHost.asEngine(), makeLevel('char-late-fail'), {
+      const lateGame = createGame(lateHost.asEngine(), {
+        initialLevel: makeLevel('char-late-fail'),
         character: () => latePending.promise,
       })
       lateGame.dispose()
@@ -696,7 +700,8 @@ describe('createGame', () => {
 
       // A synchronous throw from the factory also falls back to the capsule.
       const syncHost = new FakeLoopHost()
-      const syncGame = createGame(syncHost.asEngine(), makeLevel('char-sync-fail'), {
+      const syncGame = createGame(syncHost.asEngine(), {
+        initialLevel: makeLevel('char-sync-fail'),
         character: () => {
           throw new Error('sync boom')
         },

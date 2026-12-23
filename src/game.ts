@@ -20,7 +20,6 @@ import { DebugPanel } from './ui/DebugPanel'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
 import { Manual } from './ui/Manual'
-import { BlockRenderer } from './world/BlockRenderer'
 import type { LevelData } from './world/LevelData'
 import { toVector3 } from './world/LevelData'
 import { Searchlights } from './world/Searchlights'
@@ -36,7 +35,6 @@ export interface Game {
   readonly physics: PhysicsWorld
   readonly camera: PerspectiveCamera
   readonly world: World
-  readonly blockRenderer: BlockRenderer
   readonly manipulation: Manipulation
   readonly searchlights: Searchlights
   readonly vitals: PlayerVitals
@@ -53,8 +51,12 @@ export interface Game {
   dispose(): void
 }
 
-/** Optional hooks for `createGame`, used for async assets and test injection. */
+/** Injection points for `createGame`, used for async assets and test setup. */
 interface CreateGameOptions {
+  /**
+   * The level loaded as the menu's live backdrop; defaults to `DEFAULT_LEVEL`.
+   */
+  readonly initialLevel?: LevelData
   /**
    * Async factory producing the player's visible body. The default capsule
    * stays mounted while loading or on failure; if the game is already disposed
@@ -69,8 +71,9 @@ interface CreateGameOptions {
 }
 
 /**
- * Assemble the whole game on `engine` over `initialLevel`, which stays on
- * screen behind the level menu the game starts in.
+ * Assemble the whole game on `engine` over `options.initialLevel` (the
+ * default level when omitted), which stays on screen behind the level menu
+ * the game starts in.
  *
  * This is the only place systems are wired together, so the entry point
  * (`main.ts`) and the integration tests run the very same code; tests pass a
@@ -79,11 +82,8 @@ interface CreateGameOptions {
  * instead of leaving it to subscription order across the systems'
  * constructors: no system subscribes to either loop itself.
  */
-export function createGame(
-  engine: Engine,
-  initialLevel: LevelData = DEFAULT_LEVEL,
-  options?: CreateGameOptions,
-): Game {
+export function createGame(engine: Engine, options: CreateGameOptions): Game {
+  const initialLevel = options.initialLevel ?? DEFAULT_LEVEL
   // Health and mana pools; the mana side is charged by the manipulation system.
   const vitals = new PlayerVitals()
   // The settle-frame damage rules in effect for the loaded level: every
@@ -95,11 +95,16 @@ export function createGame(
 
   const camera = engine.getCamera()
 
-  const blockRenderer = new BlockRenderer(engine, engine.getScene())
+  // Scene rule: every system that renders takes the scene from the engine it
+  // is built on (see `Engine.getScene`), never as a second constructor
+  // argument — `engine.getScene()` is one object, so the two spellings could
+  // only ever agree by discipline.
   // Searchlight beams drain health; occlusion is simulated with the same raycast
   // the shadow map renders, so hiding in a block's shadow stops the damage.
+  // The simulation is injected (its damage sink is wired here and the fixed
+  // step reads it); the renderers are the world's own and stay inside it.
   const searchlights = new Searchlights(physics, playerDamage)
-  const world = new World(engine, engine.getScene(), physics, blockRenderer, searchlights)
+  const world = new World(engine, physics, searchlights)
   // The player's two lines: the simulation (fixed step) and the renderer that
   // projects it per frame — the root transform, the mounted body, and the
   // blended pose the camera reads (see `CameraTarget`).
@@ -116,13 +121,13 @@ export function createGame(
   // to aim the right arm, so the wiring goes through a provider instead of
   // giving the renderer a whole-system dependency.
   playerRenderer.setHeldBlockSource(() => manipulation.selectedBlock)
-  const hud = new Hud(vitals, manipulation)
-  const debugPanel = new DebugPanel(player, playerRenderer, camera)
+  const hud = new Hud(vitals, manipulation, document.body)
+  const debugPanel = new DebugPanel(player, playerRenderer, camera, document.body)
   // The audio director: subscribes to the bus, writes the listener pose and
   // the footstep cadence per rendered frame, drains its loops' activity, and
   // sounds through the injected sink (silent unless main.ts provided the Web
   // Audio one).
-  const audio = new GameAudio(engine, player, playerRenderer, options?.audio ?? silentAudioSink)
+  const audio = new GameAudio(engine, player, playerRenderer, options.audio ?? silentAudioSink)
 
   // Per-level tuning: on every world load, resolve the four gameplay parameter
   // groups (config defaults plus the loaded level's optional `tuning`) and hand
@@ -153,8 +158,8 @@ export function createGame(
   // Flow state machine. It starts paused in the level menu, with this default
   // level as the backdrop. The manual is a pause over both the menu and play.
   const session = new GameSession(engine, world, player, vitals)
-  const levelMenu = new LevelMenu(session)
-  const manual = new Manual(session)
+  const levelMenu = new LevelMenu(session, document.body)
+  const manual = new Manual(session, document.body)
 
   // The fixed-step pipeline, in execution order: one engine subscription over
   // an ordered array, so the order the game's behavior depends on is written
@@ -223,7 +228,7 @@ export function createGame(
   // 8. the audio director writes the listener from the finished camera and
   //    ticks the footsteps against the rendered position.
   const frameSteps: ((deltaTime: number) => void)[] = [
-    () => blockRenderer.update(),
+    () => world.blockRenderer.update(),
     () => world.searchlightRenderer.update(),
     (deltaTime) => playerRenderer.update(deltaTime),
     (deltaTime) => cameraDriver.update(deltaTime),
@@ -241,7 +246,7 @@ export function createGame(
   player.spawn(toVector3(initialLevel.spawn.position), initialLevel.spawn.yaw)
 
   let isDisposed = false
-  if (options?.character) {
+  if (options.character) {
     const warnFailure = (error: unknown): void => {
       console.warn('Failed to load character body; keeping default capsule:', error)
     }
@@ -272,7 +277,6 @@ export function createGame(
     physics,
     camera,
     world,
-    blockRenderer,
     manipulation,
     searchlights,
     vitals,

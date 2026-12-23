@@ -11,11 +11,6 @@ import type { LevelSearchlightSpec } from './LevelData'
 // A sample this close to the lamp origin has no meaningful beam direction.
 const MIN_SAMPLE_DISTANCE = 1e-6
 
-// Scratch state, so a step allocates nothing.
-const scratchSamplePoint = new THREE.Vector3()
-const scratchOffset = new THREE.Vector3()
-const scratchDirection = new THREE.Vector3()
-
 /** Narrow damage interface `PlayerDamage` satisfies structurally. */
 export interface DamageSink {
   damage(amount: number, source: DamageSource): void
@@ -56,6 +51,11 @@ export class Searchlights {
   private tuning: SearchlightTuning
   private readonly lightsValue: SearchlightState[] = []
   private playerLit = false
+  // Per-instance scratch, so a step allocates nothing and two Searchlights
+  // instances cannot overwrite each other's samples through a shared buffer.
+  private readonly scratchSamplePoint = new THREE.Vector3()
+  private readonly scratchOffset = new THREE.Vector3()
+  private readonly scratchDirection = new THREE.Vector3()
 
   constructor(physics: PhysicsWorld, sink?: DamageSink) {
     this.physics = physics
@@ -127,9 +127,9 @@ export class Searchlights {
   isBodyLit(playerPosition: THREE.Vector3): boolean {
     const { shape } = searchlightsConfig
     for (const offsetY of [-shape.halfHeight, 0, shape.halfHeight]) {
-      scratchSamplePoint.set(playerPosition.x, playerPosition.y + offsetY, playerPosition.z)
+      this.scratchSamplePoint.set(playerPosition.x, playerPosition.y + offsetY, playerPosition.z)
       for (const light of this.lightsValue) {
-        if (this.isSampleLit(light, scratchSamplePoint)) {
+        if (this.isSampleLit(light, this.scratchSamplePoint)) {
           return true
         }
       }
@@ -143,22 +143,22 @@ export class Searchlights {
    * block between the lamp and the point.
    */
   isSampleLit(light: SearchlightState, point: THREE.Vector3): boolean {
-    scratchOffset.copy(point).sub(light.position)
-    const distance = scratchOffset.length()
+    this.scratchOffset.copy(point).sub(light.position)
+    const distance = this.scratchOffset.length()
     if (distance > light.spec.range || distance < MIN_SAMPLE_DISTANCE) {
       return false
     }
-    scratchOffset.divideScalar(distance)
+    this.scratchOffset.divideScalar(distance)
     // The beam axis: the facing, tilted down by `pitch`.
-    lookDirection(light.yaw, light.spec.pitch, scratchDirection)
-    if (scratchOffset.dot(scratchDirection) < light.cosHalfAngle) {
+    lookDirection(light.yaw, light.spec.pitch, this.scratchDirection)
+    if (this.scratchOffset.dot(this.scratchDirection) < light.cosHalfAngle) {
       return false
     }
     // The point itself is not a blocker; shrink the probe past it.
     return (
       this.physics.raycast(
         light.position,
-        scratchOffset,
+        this.scratchOffset,
         distance - searchlightsConfig.occlusionSkin,
         true,
       ) === null

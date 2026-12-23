@@ -74,14 +74,29 @@ export interface BlockHit<T extends BlockShape = BlockShape> {
 // Diagnostics only; not a stable identifier for saves or replays.
 let nextBlockId = 0
 
-// Reusable vectors, so the geometry helpers allocate nothing per call beyond
-// the hit object they return.
-const scratchExpanded = new THREE.Vector3()
-const scratchLocal = new THREE.Vector3()
-const scratchDirection = new THREE.Vector3()
-const scratchLocalOrigin = new THREE.Vector3()
-const scratchLocalDirection = new THREE.Vector3()
-const scratchNormal = new THREE.Vector3()
+/**
+ * Scratch vectors one raycasting caller owns, so `raycastBlock` allocates
+ * nothing and callers that raycast from nested contexts (queries on different
+ * worlds) cannot overwrite each other. Hot callers keep one per instance;
+ * helpers elsewhere in this module take their scratch the same way.
+ */
+export interface BlockRaycastScratch {
+  /** The ray origin in the block's local frame. */
+  readonly localOrigin: THREE.Vector3
+  /** The normalized ray direction in the block's local frame. */
+  readonly localDirection: THREE.Vector3
+  /** The entry-face normal in world axes; cloned into the hit. */
+  readonly normal: THREE.Vector3
+}
+
+/** Allocate a fresh scratch set, for one-off callers and tests. */
+export function createBlockRaycastScratch(): BlockRaycastScratch {
+  return {
+    localOrigin: new THREE.Vector3(),
+    localDirection: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+  }
+}
 
 /** Create a block from a spec: clone the vectors, compute the aabb, and leave it resting. */
 export function createBlock(spec: BlockSpec): Block {
@@ -100,7 +115,9 @@ export function createBlock(spec: BlockSpec): Block {
     previousPosition: spec.center.clone(),
     fallSpeed: 0,
   }
-  computeAabb(block.position, block.halfExtents, block.yaw, block.aabb)
+  // Creation allocates anyway (the block, its clones, the box), so a
+  // per-call scratch here costs nothing worth avoiding.
+  computeAabb(block.position, block.halfExtents, block.yaw, block.aabb, new THREE.Vector3())
   return block
 }
 
@@ -108,16 +125,19 @@ export function createBlock(spec: BlockSpec): Block {
  * Write the world-space bounding box of a yaw-rotated box into `target`: the
  * footprint's rotation-expanded half extents around the center. The vertical
  * extent is unchanged by the yaw.
+ * @param scratch Scratch owned by the caller — keep one per instance in hot
+ *   paths; the helper allocates nothing.
  */
 export function computeAabb(
   position: THREE.Vector3,
   halfExtents: THREE.Vector3,
   yaw: number,
   target: THREE.Box3,
+  scratch: THREE.Vector3,
 ): THREE.Box3 {
-  rotationExpandedHalfExtents(halfExtents, yaw, scratchExpanded)
-  const x = scratchExpanded.x
-  const z = scratchExpanded.z
+  rotationExpandedHalfExtents(halfExtents, yaw, scratch)
+  const x = scratch.x
+  const z = scratch.z
   target.min.set(position.x - x, position.y - halfExtents.y, position.z - z)
   target.max.set(position.x + x, position.y + halfExtents.y, position.z + z)
   return target
@@ -211,15 +231,20 @@ export function blocksOverlap(a: BlockShape, b: BlockShape): boolean {
  * Distance in the XZ plane from a point to a block's footprint rectangle
  * (0 when the point is inside it). Used for circle-versus-block character
  * collision: the horizontal distance, combined with the vertical interval.
+ * @param scratch Scratch owned by the caller — keep one per instance in hot
+ *   paths; the helper allocates nothing.
  */
-export function distanceToFootprint(block: BlockShape, x: number, z: number): number {
+export function distanceToFootprint(
+  block: BlockShape,
+  x: number,
+  z: number,
+  scratch: THREE.Vector3,
+): number {
   // The offset from the block's center, in the block's own frame.
-  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratchLocal)
-  const lx = scratchLocal.x
-  const lz = scratchLocal.z
-  const clampedX = THREE.MathUtils.clamp(lx, -block.halfExtents.x, block.halfExtents.x)
-  const clampedZ = THREE.MathUtils.clamp(lz, -block.halfExtents.z, block.halfExtents.z)
-  return Math.hypot(lx - clampedX, lz - clampedZ)
+  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratch)
+  const clampedX = THREE.MathUtils.clamp(scratch.x, -block.halfExtents.x, block.halfExtents.x)
+  const clampedZ = THREE.MathUtils.clamp(scratch.z, -block.halfExtents.z, block.halfExtents.z)
+  return Math.hypot(scratch.x - clampedX, scratch.z - clampedZ)
 }
 
 /**
@@ -227,44 +252,49 @@ export function distanceToFootprint(block: BlockShape, x: number, z: number): nu
  * `target` — the point itself when it lies inside. Used as the push-out
  * direction for circle-versus-block resolution. `target.x` and `target.y`
  * carry world x and z.
+ * @param scratch Scratch owned by the caller — keep one per instance in hot
+ *   paths; the helper allocates nothing.
  */
 export function closestFootprintPoint(
   block: BlockShape,
   x: number,
   z: number,
   target: THREE.Vector2,
+  scratch: THREE.Vector3,
 ): THREE.Vector2 {
-  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratchLocal)
-  const clampedX = THREE.MathUtils.clamp(scratchLocal.x, -block.halfExtents.x, block.halfExtents.x)
-  const clampedZ = THREE.MathUtils.clamp(scratchLocal.z, -block.halfExtents.z, block.halfExtents.z)
+  toLocal(block.yaw, x - block.position.x, z - block.position.z, scratch)
+  const clampedX = THREE.MathUtils.clamp(scratch.x, -block.halfExtents.x, block.halfExtents.x)
+  const clampedZ = THREE.MathUtils.clamp(scratch.z, -block.halfExtents.z, block.halfExtents.z)
   // The clamped point back in world axes, measured from the block's center.
-  fromLocal(block.yaw, clampedX, clampedZ, scratchLocal)
-  return target.set(block.position.x + scratchLocal.x, block.position.z + scratchLocal.z)
+  fromLocal(block.yaw, clampedX, clampedZ, scratch)
+  return target.set(block.position.x + scratch.x, block.position.z + scratch.z)
 }
 
 /**
  * Closest hit of a ray against one block, using the slab method in the block's
  * local frame. `direction` is normalized internally, so the distance is in
  * world units regardless of the direction's length.
+ * @param scratch Scratch owned by the caller — keep one per instance in hot
+ *   paths; the helper allocates nothing beyond the hit object it returns.
  */
 export function raycastBlock<T extends BlockShape>(
   origin: THREE.Vector3,
   direction: THREE.Vector3,
   maxDistance: number,
   block: T,
+  scratch: BlockRaycastScratch,
 ): BlockHit<T> | null {
-  scratchDirection.copy(direction)
-  if (scratchDirection.lengthSq() === 0) {
+  // Move the ray into the block's local frame: subtract the center and rotate
+  // the horizontal components by -yaw. The rotation preserves lengths, so the
+  // direction can normalize just as well after the move.
+  toLocal(block.yaw, origin.x - block.position.x, origin.z - block.position.z, scratch.localOrigin)
+  scratch.localOrigin.y = origin.y - block.position.y
+  toLocal(block.yaw, direction.x, direction.z, scratch.localDirection)
+  scratch.localDirection.y = direction.y
+  if (scratch.localDirection.lengthSq() === 0) {
     return null
   }
-  scratchDirection.normalize()
-
-  // Move the ray into the block's local frame: subtract the center and rotate
-  // the horizontal components by -yaw.
-  toLocal(block.yaw, origin.x - block.position.x, origin.z - block.position.z, scratchLocalOrigin)
-  scratchLocalOrigin.y = origin.y - block.position.y
-  toLocal(block.yaw, scratchDirection.x, scratchDirection.z, scratchLocalDirection)
-  scratchLocalDirection.y = scratchDirection.y
+  scratch.localDirection.normalize()
 
   // Slab method against the local box [-hx, hx] × [-hy, hy] × [-hz, hz]. Track
   // which axis produced the entry, so the face normal follows from it.
@@ -274,8 +304,8 @@ export function raycastBlock<T extends BlockShape>(
   let entrySign = 0
   for (let axis = 0; axis < 3; axis++) {
     const half = axisComponent(block.halfExtents, axis)
-    const slabOrigin = axisComponent(scratchLocalOrigin, axis)
-    const slabDirection = axisComponent(scratchLocalDirection, axis)
+    const slabOrigin = axisComponent(scratch.localOrigin, axis)
+    const slabDirection = axisComponent(scratch.localDirection, axis)
     if (Math.abs(slabDirection) < 1e-8) {
       if (slabOrigin < -half || slabOrigin > half) {
         return null
@@ -317,9 +347,9 @@ export function raycastBlock<T extends BlockShape>(
 
   // The entry normal is ±1 on the entry axis in local space; rotate it back
   // to world axes.
-  scratchNormal.set(0, 0, 0).setComponent(entryAxis, entrySign)
-  fromLocal(block.yaw, scratchNormal.x, scratchNormal.z, scratchNormal)
-  return { block, distance: tNear, normal: scratchNormal.clone() }
+  scratch.normal.set(0, 0, 0).setComponent(entryAxis, entrySign)
+  fromLocal(block.yaw, scratch.normal.x, scratch.normal.z, scratch.normal)
+  return { block, distance: tNear, normal: scratch.normal.clone() }
 }
 
 /** Read one vector component by index (0: x, 1: y, 2: z) without allocating. */

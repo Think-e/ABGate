@@ -71,8 +71,8 @@ export type StretchAxis = 'x' | 'z' | 'y'
  * Holding a block drains the mana pool each step (upkeep) and every
  * manipulation predicts its cost before acting: an unaffordable manipulation
  * skips itself, and an empty pool releases the block and refuses new
- * selections until mana has regenerated. The default `freeManaPool` answers
- * every cost, leaving every manipulation free.
+ * selections until mana has regenerated. The mana-less tests pass
+ * `freeManaPool`, which answers every cost and leaves every manipulation free.
  */
 export class Manipulation {
   private readonly engine: Engine
@@ -103,6 +103,8 @@ export class Manipulation {
   // Overwritten on selection: the direction from the character to the block,
   // in the block's own frame.
   private readonly scratchLocal = new THREE.Vector3()
+  // Scratch for the footprint distance in the reach test.
+  private readonly scratchFootprint = new THREE.Vector3()
 
   private hovered: Block | null = null
   private selected: Block | null = null
@@ -152,15 +154,15 @@ export class Manipulation {
    * @param player The player, for the interaction range and stretch-axis orientation.
    * @param playerRenderer The player's rendering line, for the rendered
    *   position the hover judgment measures from.
-   * @param mana Pool the upkeep and manipulation costs are charged to;
-   *   defaults to `freeManaPool`, which answers every cost.
+   * @param mana Pool the upkeep and manipulation costs are charged to
+   *   (`PlayerVitals` in the game, `freeManaPool` in mana-less tests).
    */
   constructor(
     engine: Engine,
     physics: PhysicsWorld,
     player: Player,
     playerRenderer: PlayerRenderer,
-    mana: ManaPool = freeManaPool,
+    mana: ManaPool,
   ) {
     this.engine = engine
     this.physics = physics
@@ -170,7 +172,7 @@ export class Manipulation {
     this.tuning = defaultManaCosts
     this.camera = engine.getCamera()
 
-    this.highlight = new SelectionHighlight(engine, engine.getScene())
+    this.highlight = new SelectionHighlight(engine)
 
     // Like the wheel notches, a click is only queued here: it is picked, and
     // physics changes hold, inside the fixed step. A releaseAll burst (input
@@ -714,6 +716,7 @@ export class Manipulation {
       { position, halfExtents, yaw: shape.yaw },
       playerPosition.x,
       playerPosition.z,
+      this.scratchFootprint,
     )
     const vertical = Math.max(
       0,

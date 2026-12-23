@@ -36,7 +36,7 @@ function setFillWidth(element: HTMLElement, ratio: number): void {
  */
 export class Hud {
   private readonly vitals: PlayerVitals
-  private readonly manipulation: Manipulation | undefined
+  private readonly manipulation: Manipulation
   private readonly root: HTMLDivElement
   private readonly vignette: HTMLDivElement
   private readonly healthFill: HTMLDivElement
@@ -51,15 +51,12 @@ export class Hud {
   /**
    * Create the HUD and mount it into `container`.
    * @param vitals The pools displayed by the two bars.
-   * @param manipulation Optional manipulation system; when present, the
-   *   stretch-axis hint appears while a block is selected.
-   * @param container DOM element that hosts the overlay (defaults to `document.body`).
+   * @param manipulation The manipulation system, for the stretch-axis hint
+   *   shown while a block is selected.
+   * @param container DOM element that hosts the overlay (`document.body` in
+   *   the game).
    */
-  constructor(
-    vitals: PlayerVitals,
-    manipulation?: Manipulation,
-    container: HTMLElement = document.body,
-  ) {
+  constructor(vitals: PlayerVitals, manipulation: Manipulation, container: HTMLElement) {
     this.vitals = vitals
     this.manipulation = manipulation
 
@@ -110,12 +107,12 @@ export class Hud {
     setFillWidth(this.manaFill, this.vitals.mana / this.vitals.maxMana)
     setText(this.manaValue, `${Math.ceil(this.vitals.mana)} / ${this.vitals.maxMana}`)
 
-    const selected = this.manipulation?.selectedBlock ?? null
+    const selected = this.manipulation.selectedBlock
     this.axisHint.classList.toggle('hud__axis--visible', selected !== null)
     if (selected) {
       setText(
         this.axisHint,
-        `拉伸轴 ${AXIS_LABELS[this.manipulation!.axis]}（${keysOf('cycleStretchAxis')} 键切换）`,
+        `拉伸轴 ${AXIS_LABELS[this.manipulation.axis]}（${keysOf('cycleStretchAxis')} 键切换）`,
       )
     }
   }
