@@ -46,6 +46,26 @@ export const MouseButton = {
   forward: 4,
 } as const
 
+/**
+ * Logical mouse actions mapped to the physical MouseEvent.button values that
+ * trigger them, parallel to ACTIONS; rebinding a control means editing this
+ * table. (The wheel carries no binding to rebind, so the stretch stays wired
+ * straight to the `input:wheel` event.)
+ */
+export const MOUSE_ACTIONS = {
+  // Hold and drag: turn the view.
+  lookAround: [MouseButton.right],
+  // Click: grab or release a block.
+  grabBlock: [MouseButton.left],
+} as const
+
+export type MouseActionName = keyof typeof MOUSE_ACTIONS
+
+/** Check whether a MouseEvent.button value belongs to a mouse action. */
+export function isMouseActionButton(button: number, action: MouseActionName): boolean {
+  return (MOUSE_ACTIONS[action] as readonly number[]).includes(button)
+}
+
 export class InputManager {
   private readonly pressedKeys = new Set<string>()
   private readonly pressedMouseButtons = new Set<number>()
@@ -251,6 +271,14 @@ export class InputManager {
    */
   isActionPressed(action: ActionName): boolean {
     return ACTIONS[action].some((code) => this.pressedKeys.has(code))
+  }
+
+  /**
+   * Check whether any button bound to a logical mouse action is currently held.
+   * @param action An entry of the MOUSE_ACTIONS table.
+   */
+  isMouseActionDown(action: MouseActionName): boolean {
+    return MOUSE_ACTIONS[action].some((button) => this.pressedMouseButtons.has(button))
   }
 
   /**

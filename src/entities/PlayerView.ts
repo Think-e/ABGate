@@ -4,7 +4,7 @@ import type { ViewMode } from '../config/camera'
 import type { ViewPitchSpec } from '../config/player'
 import { playerConfig } from '../config/player'
 import { eventBus } from '../core/EventBus'
-import { input, isActionKey, MouseButton } from '../core/InputManager'
+import { input, isActionKey } from '../core/InputManager'
 import { wrapAngle } from '../core/math'
 
 /**
@@ -44,7 +44,7 @@ export class PlayerView {
 
   constructor() {
     this.unsubscribeMouseMove = eventBus.on('input:mouseMove', ({ deltaX, deltaY }) => {
-      if (!input.isButtonDown(MouseButton.right)) return
+      if (!input.isMouseActionDown('lookAround')) return
 
       this.targetYaw -= deltaX * playerConfig.mouseSensitivityRadiansPerPixel
       this.targetPitch = THREE.MathUtils.clamp(

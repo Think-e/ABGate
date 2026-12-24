@@ -10,9 +10,9 @@ import type { Game } from '../../src/game'
 import { createGame } from '../../src/game'
 import type { BlockLanding } from '../../src/systems/PhysicsWorld'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
-import type { LevelData } from '../../src/world/LevelData'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { press, release } from '../helpers/inputEvents'
+import { makeLevel } from '../helpers/level'
 
 /** Records every call instead of sounding; the stand-in for the real sink. */
 class RecordingSink implements AudioSink {
@@ -21,6 +21,7 @@ class RecordingSink implements AudioSink {
   readonly loopCalls: Array<{ clip: AudioClipName; gain: number }> = []
   readonly listenerCalls: Array<{ position: THREE.Vector3; forward: THREE.Vector3 }> = []
   stopAllCalls = 0
+  disposeCalls = 0
 
   play(clip: AudioClipName, options?: PlayOptions): void {
     this.played.push({ clip, options })
@@ -42,6 +43,10 @@ class RecordingSink implements AudioSink {
     this.stopAllCalls += 1
   }
 
+  dispose(): void {
+    this.disposeCalls += 1
+  }
+
   get isReady(): boolean {
     return true
   }
@@ -60,32 +65,11 @@ class RecordingSink implements AudioSink {
   }
 }
 
-// A quiet level: flat ground, one free crate, a crate suspended 5 m up (the
-// batch-C pipeline test listens to it land), and a goal far from the spawn
-// (the cleared test teleports into it).
-function makeLevel(id: string): LevelData {
-  return {
-    id,
-    name: `测试关 ${id}`,
-    spawn: { position: [0, 1.15, 0], yaw: 0 },
-    fallDeathY: -20,
-    environment: {
-      skyColor: 0x000000,
-      ambientColor: 0xffffff,
-      ambientIntensity: 1,
-      directionalColor: 0x000000,
-      directionalIntensity: 0,
-      directionalPosition: [0, 1, 0],
-    },
-    blocks: [
-      { center: [0, -0.5, 0], size: [20, 1, 20], fixed: true },
-      { center: [0, 0.5, -3], size: [1, 1, 1] },
-      { center: [3, 6, -3], size: [1, 1, 1] },
-    ],
-    searchlights: [],
-    goal: { center: [6, 1.5, -3], size: [2, 3, 2] },
-  }
-}
+// The quiet base level plus a crate suspended 5 m up (the landing-pipeline
+// test listens to it land) and a goal far from the spawn (the cleared test
+// teleports into it).
+const SUSPENDED_CRATE = { center: [3, 6, -3] as const, size: [1, 1, 1] as const }
+const FAR_GOAL = { center: [6, 1.5, -3] as const, size: [2, 3, 2] as const }
 
 let host: FakeLoopHost
 let game: Game
@@ -95,7 +79,10 @@ beforeEach(() => {
   input.init(document.createElement('canvas'))
   sink = new RecordingSink()
   host = new FakeLoopHost()
-  game = createGame(host.asEngine(), { initialLevel: makeLevel('a'), audio: sink })
+  game = createGame(host.asEngine(), {
+    initialLevel: makeLevel('a', { blocks: [SUSPENDED_CRATE], goal: FAR_GOAL }),
+    audio: sink,
+  })
   // Starting the run emits `game:runStarted` (run-start chime) and the
   // `playing` state change (full bus gains); settle one step.
   game.session.startLevel(game.world.currentLevel!)
@@ -200,7 +187,7 @@ describe('GameAudio through the real createGame wiring', () => {
   it('stops everything and goes silent after dispose', () => {
     game.dispose()
 
-    expect(sink.stopAllCalls).toBe(1)
+    expect(sink.disposeCalls).toBe(1)
     eventBus.emit('player:landed', { fallDistance: 2 })
     eventBus.emit('game:runStarted', { levelId: 'a' })
     expect(sink.playsOf('land')).toHaveLength(0)
@@ -285,7 +272,7 @@ describe('held-block feedback (batch B)', () => {
     const callsAfterDispose = sink.loopCalls.length
     host.render(0, 1 / 120)
     expect(sink.loopCalls.length).toBe(callsAfterDispose)
-    expect(sink.stopAllCalls).toBe(1)
+    expect(sink.disposeCalls).toBe(1)
   })
 })
 

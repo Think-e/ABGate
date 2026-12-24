@@ -1,18 +1,22 @@
 import type { LevelBlockSpec, LevelData, LevelSearchlightSpec } from '../world/LevelData'
+// The `.ts` extension keeps this module importable by tools/scene_to_level.mjs
+// under plain node, which resolves no extensionless path.
+import {
+  CRATE_COLOR,
+  GROUND_COLOR,
+  NIGHT_ENVIRONMENT,
+  OBSTACLE_COLOR,
+  PLANK_COLOR,
+  WALL_COLOR,
+} from './palette.ts'
 
 // The first real level: a ~60 m night course along -Z in three acts. Block
 // numbers lean on measured player figures (design.md): jump height ~1.09 m,
 // flat run-jump ~3.3 m, run-jump from a 1 m perch down ~4.4 m, plus ~0.5 m of
 // cylinder support tolerance.
 
-// Night palette in the sandbox's family: a dark pit floor reads as depth, and
-// the blue plank marks the one movable bridge piece.
-const GROUND_COLOR = 0x86a55e
+// This level's own shade: a dark blue-grey pit floor that reads as depth.
 const PIT_COLOR = 0x39434f
-const WALL_COLOR = 0xcc6b5a
-const OBSTACLE_COLOR = 0xb08e5a
-const CRATE_COLOR = 0xc2a45a
-const PLANK_COLOR = 0x6f9fc8
 
 // Act 1, dark start (z 8 .. -12): the tutorial wall spans the full playable
 // width and stands 2.25 m. A jump off one 1 m crate peaks at ~2.09 and fails,
@@ -117,14 +121,7 @@ export const LEVEL1: LevelData = {
   spawn: { position: [0, 1.15, 4], yaw: 0 },
   goal: { center: [0, 1.5, -52], size: [4, 3, 4] },
   fallDeathY: -3.5,
-  environment: {
-    skyColor: 0x0b1020,
-    ambientColor: 0x405070,
-    ambientIntensity: 0.25,
-    directionalColor: 0x88aadd,
-    directionalIntensity: 0.3,
-    directionalPosition: [5, 10, 7],
-  },
+  environment: { ...NIGHT_ENVIRONMENT },
   bounds: { minX: -13, maxX: 13, minZ: -56, maxZ: 8, minY: -7.1, maxY: 24, includeFloor: true },
   blocks: [...GROUND, ...DARK_START, ...COURTYARD, ...ABYSS],
   searchlights: SEARCHLIGHTS,

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { FirstPersonCamera } from '../../../src/entities/camera/FirstPersonCamera'
+import { expectCameraAt } from '../../helpers/camera'
 
 // The eye rides the target position — the collision cylinder's center, 1.15
 // above the ground at rest — at eyeHeightOffset 0.9, i.e. 2 m above the feet.
@@ -23,17 +24,11 @@ beforeEach(() => {
   rig = new FirstPersonCamera(camera, target)
 })
 
-function expectCameraAt(x: number, y: number, z: number): void {
-  expect(camera.position.x).toBeCloseTo(x, 3)
-  expect(camera.position.y).toBeCloseTo(y, 3)
-  expect(camera.position.z).toBeCloseTo(z, 3)
-}
-
 describe('FirstPersonCamera', () => {
   it('stands at the eye over the target, looking along the level view', () => {
     rig.update()
 
-    expectCameraAt(0, EYE_Y, 0)
+    expectCameraAt(camera, 0, EYE_Y, 0)
     const direction = camera.getWorldDirection(new THREE.Vector3())
     expect(direction.x).toBeCloseTo(0, 3)
     expect(direction.y).toBeCloseTo(0, 3)
@@ -43,7 +38,7 @@ describe('FirstPersonCamera', () => {
   it('pitches around the eye without moving it', () => {
     target.viewPitch = -0.5 // looking up
     rig.update()
-    expectCameraAt(0, EYE_Y, 0)
+    expectCameraAt(camera, 0, EYE_Y, 0)
     const upward = camera.getWorldDirection(new THREE.Vector3())
     expect(upward.x).toBeCloseTo(0, 3)
     expect(upward.y).toBeCloseTo(Math.sin(0.5), 3)
@@ -51,7 +46,7 @@ describe('FirstPersonCamera', () => {
 
     target.viewPitch = 0.5 // looking down
     rig.update()
-    expectCameraAt(0, EYE_Y, 0)
+    expectCameraAt(camera, 0, EYE_Y, 0)
     const downward = camera.getWorldDirection(new THREE.Vector3())
     expect(downward.x).toBeCloseTo(0, 3)
     expect(downward.y).toBeCloseTo(-Math.sin(0.5), 3)
@@ -62,7 +57,7 @@ describe('FirstPersonCamera', () => {
     target.facingYaw = Math.PI / 2 // facing -X
     rig.update()
 
-    expectCameraAt(0, EYE_Y, 0)
+    expectCameraAt(camera, 0, EYE_Y, 0)
     const direction = camera.getWorldDirection(new THREE.Vector3())
     expect(direction.x).toBeCloseTo(-1, 3)
     expect(direction.y).toBeCloseTo(0, 3)

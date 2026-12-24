@@ -6,7 +6,7 @@ import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
 import type { ManipulationStepFeedback } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
-import { input, isActionKey, MouseButton } from '../core/InputManager'
+import { input, isActionKey, isMouseActionButton } from '../core/InputManager'
 import { toLocal, wrapAngle, yawForward, yawRight } from '../core/math'
 import type { Block, BlockShape } from '../systems/Blocks'
 import { blockVolume, distanceToFootprint } from '../systems/Blocks'
@@ -179,7 +179,7 @@ export class Manipulation {
     // disabled by a pause or the menu) announces a cleanup, not a click, so it
     // does not bank a phantom selection for the resume step.
     this.unsubscribeMouseUp = eventBus.on('input:mouseUp', ({ button }) => {
-      if (button !== MouseButton.left) return
+      if (!isMouseActionButton(button, 'grabBlock')) return
       if (!input.enabled) return
 
       this.pendingClick = true

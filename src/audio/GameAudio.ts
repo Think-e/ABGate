@@ -169,13 +169,13 @@ export class GameAudio {
     )
   }
 
-  /** Unsubscribe from the bus and cut every sounding voice. */
+  /** Unsubscribe from the bus and tear the sink down. */
   dispose(): void {
     for (const unsubscribe of this.unsubscribes) {
       unsubscribe()
     }
     this.unsubscribes.length = 0
-    this.sink.stopAll()
+    this.sink.dispose()
   }
 
   /**

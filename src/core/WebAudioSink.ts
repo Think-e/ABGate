@@ -83,6 +83,7 @@ export class WebAudioSink implements AudioSink {
   // play that arrives before any listener update yet reads it as the origin).
   private readonly listenerPosition = new Vector3()
   private ready = false
+  private isDisposed = false
 
   private readonly unlock = (): void => {
     window.removeEventListener('pointerdown', this.unlock)
@@ -258,6 +259,29 @@ export class WebAudioSink implements AudioSink {
     this.loops.clear()
     this.pendingLoops.clear()
     this.pendingPlays.length = 0
+  }
+
+  /**
+   * Tear the sink down: every voice stops, the unlock listeners come off the
+   * window, and the AudioContext closes (freeing the graph and its audio
+   * thread). A fetch still in flight lands afterward, but its decode and
+   * readiness checks read the missing context and stay quiet, so it can no
+   * longer sound.
+   */
+  dispose(): void {
+    if (this.isDisposed) return
+    this.isDisposed = true
+    this.stopAll()
+    window.removeEventListener('pointerdown', this.unlock)
+    window.removeEventListener('keydown', this.unlock)
+    this.ready = false
+    this.busNodes.clear()
+    const context = this.context
+    this.context = null
+    this.master = null
+    if (context) {
+      void context.close()
+    }
   }
 
   /** Start one looping voice of `clip` on its bus; null when there is no buffer. */

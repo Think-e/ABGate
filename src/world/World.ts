@@ -7,8 +7,14 @@ import { eventBus } from '../core/EventBus'
 import { computeAabb } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { BlockRenderer } from './BlockRenderer'
-import type { LevelBlockSpec, LevelData, LevelGoalSpec, LevelSpawnSpec } from './LevelData'
-import { buildBoundaryWalls, toVector3 } from './LevelData'
+import type {
+  LevelBlockSpec,
+  LevelBoundsSpec,
+  LevelData,
+  LevelGoalSpec,
+  LevelSpawnSpec,
+} from './LevelData'
+import { toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 import type { Searchlights } from './Searchlights'
 
@@ -46,13 +52,78 @@ function levelExtent(level: LevelData): { center: THREE.Vector3; radius: number 
 }
 
 /**
+ * Generate non-overlapping invisible air walls enclosing the given interior box
+ * (four side walls plus a ceiling, and an optional floor placed 0.1 m below
+ * `minY` so it never forms a spurious face-flush support with level geometry).
+ */
+export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
+  const thickness = bounds.thickness ?? 1
+  const width = bounds.maxX - bounds.minX
+  const depth = bounds.maxZ - bounds.minZ
+  const height = bounds.maxY - bounds.minY
+  const midX = (bounds.minX + bounds.maxX) / 2
+  const midY = (bounds.minY + bounds.maxY) / 2
+  const midZ = (bounds.minZ + bounds.maxZ) / 2
+
+  const walls: LevelBlockSpec[] = [
+    // North (-Z) and south (+Z) walls cover the corners too.
+    {
+      center: [midX, midY, bounds.minZ - thickness / 2],
+      size: [width + thickness * 2, height, thickness],
+      fixed: true,
+      invisible: true,
+    },
+    {
+      center: [midX, midY, bounds.maxZ + thickness / 2],
+      size: [width + thickness * 2, height, thickness],
+      fixed: true,
+      invisible: true,
+    },
+    // East (+X) and west (-X) walls fit cleanly between north and south.
+    {
+      center: [bounds.maxX + thickness / 2, midY, midZ],
+      size: [thickness, height, depth],
+      fixed: true,
+      invisible: true,
+    },
+    {
+      center: [bounds.minX - thickness / 2, midY, midZ],
+      size: [thickness, height, depth],
+      fixed: true,
+      invisible: true,
+    },
+    // Ceiling sits flush above the four side walls.
+    {
+      center: [midX, bounds.maxY + thickness / 2, midZ],
+      size: [width + thickness * 2, thickness, depth + thickness * 2],
+      fixed: true,
+      invisible: true,
+    },
+  ]
+
+  if (bounds.includeFloor) {
+    walls.push({
+      center: [midX, bounds.minY - 0.1 - thickness / 2, midZ],
+      size: [width + thickness * 2, thickness, depth + thickness * 2],
+      fixed: true,
+      invisible: true,
+    })
+  }
+
+  return walls
+}
+
+/**
  * Loads and unloads level definitions into the Three.js scene, physics world,
  * and instanced block renderer. Owns the level's sky, base lights, optional
  * reference grid, start/goal markers, and both renderers (the block pool and
  * the searchlight visuals) — it builds them on its engine and releases them in
- * `dispose()`. The searchlight simulation is the one injected piece, because
- * its wiring and consumers live outside the world: the composition root wires
- * its damage sink, and the fixed step reads the lit state.
+ * `dispose()`. Everything a level adds to the scene except the sky color
+ * gathers under one `levelRoot` group, so an unload is a single removal from
+ * the scene plus one disposal pass. The searchlight simulation is the one
+ * injected piece, because its wiring and consumers live outside the world: the
+ * composition root wires its damage sink, and the fixed step reads the lit
+ * state.
  *
  * `load()` unloads any previous level first, clearing both rendering pools and
  * physics blocks so levels can be restarted or switched cleanly.
@@ -63,10 +134,12 @@ export class World {
   readonly blockRenderer: BlockRenderer
   readonly searchlights: Searchlights
   readonly searchlightRenderer: SearchlightRenderer
-  private readonly lights: THREE.Light[] = []
-  private directionalTarget: THREE.Object3D | null = null
-  private readonly markers: THREE.Mesh[] = []
-  private grid: THREE.GridHelper | null = null
+  // Everything one loaded level brought into the scene, in one container:
+  // unloading is a single removal from the scene plus one disposal pass over
+  // the children, instead of a registry per kind of object. The renderers'
+  // own pools (the instanced blocks, the beam visuals) stay outside it — they
+  // live across levels and clear through their renderers.
+  private readonly levelRoot = new THREE.Group()
   private level: LevelData | null = null
   private isDisposed = false
 
@@ -105,6 +178,9 @@ export class World {
     if (this.isDisposed) return
 
     this.unload()
+
+    // The container re-enters the scene with each load; `unload()` removes it.
+    this.scene.add(this.levelRoot)
 
     const { environment } = level
     this.scene.background = new THREE.Color(environment.skyColor)
@@ -152,15 +228,12 @@ export class World {
     shadowCamera.updateProjectionMatrix()
 
     directionalLight.target = directionalTarget
-    this.scene.add(ambientLight, directionalLight, directionalTarget)
-    this.lights.push(ambientLight, directionalLight)
-    this.directionalTarget = directionalTarget
+    this.levelRoot.add(ambientLight, directionalLight, directionalTarget)
 
     if (environment.grid) {
       const grid = new THREE.GridHelper(environment.grid.size, environment.grid.divisions)
       grid.position.y = environment.grid.y ?? 0.01
-      this.scene.add(grid)
-      this.grid = grid
+      this.levelRoot.add(grid)
     }
 
     for (const block of level.blocks) {
@@ -204,31 +277,22 @@ export class World {
     this.searchlightRenderer.clear()
     this.physics.clear()
 
-    for (const light of this.lights) {
-      light.removeFromParent()
-      // A directional light's shadow map is a render target the renderer
-      // allocates on the first shadow pass; only disposing the light releases
-      // it, so every level change would otherwise keep the previous map.
-      light.dispose()
+    // One pass over the container, after removing it from the scene. Lights
+    // release their own resources: a directional light's shadow map is a
+    // render target the renderer allocates on the first shadow pass, and only
+    // disposing the light frees it, so every level change would otherwise
+    // keep the previous map alive. Everything else — markers, grid, the
+    // light's aim target — hands its geometries, materials, and textures to
+    // `disposeObject3D`.
+    this.scene.remove(this.levelRoot)
+    for (const child of this.levelRoot.children) {
+      if (child instanceof THREE.Light) {
+        child.dispose()
+      } else {
+        disposeObject3D(child)
+      }
     }
-    this.lights.length = 0
-
-    if (this.directionalTarget) {
-      this.directionalTarget.removeFromParent()
-      this.directionalTarget = null
-    }
-
-    for (const marker of this.markers) {
-      marker.removeFromParent()
-      disposeObject3D(marker)
-    }
-    this.markers.length = 0
-
-    if (this.grid) {
-      this.grid.removeFromParent()
-      disposeObject3D(this.grid)
-      this.grid = null
-    }
+    this.levelRoot.clear()
 
     this.scene.background = null
     this.level = null
@@ -279,8 +343,7 @@ export class World {
       spawn.position[1] - worldConfig.startMarkerDrop,
       spawn.position[2],
     )
-    this.scene.add(ring)
-    this.markers.push(ring)
+    this.levelRoot.add(ring)
   }
 
   /** Draw a glowing base pad and translucent beacon column for the goal zone. */
@@ -297,8 +360,7 @@ export class World {
       }),
     )
     pad.position.set(cx, cy - sy / 2 + worldConfig.goalPadHeight / 2, cz)
-    this.scene.add(pad)
-    this.markers.push(pad)
+    this.levelRoot.add(pad)
 
     const beam = new THREE.Mesh(
       new THREE.BoxGeometry(sx, sy, sz),
@@ -310,7 +372,6 @@ export class World {
       }),
     )
     beam.position.set(cx, cy, cz)
-    this.scene.add(beam)
-    this.markers.push(beam)
+    this.levelRoot.add(beam)
   }
 }

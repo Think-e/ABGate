@@ -15,39 +15,10 @@ import type { Block } from '../src/systems/Blocks'
 import { DebugPanel } from '../src/ui/DebugPanel'
 import { Hud } from '../src/ui/Hud'
 import type { LevelData, LevelGoalSpec, LevelSearchlightSpec } from '../src/world/LevelData'
+import { expectCameraAt } from './helpers/camera'
 import { FakeLoopHost } from './helpers/FakeLoopHost'
 import { key, mouse, press } from './helpers/inputEvents'
-
-// A quiet level: flat ground and one free crate straight ahead of the spawn,
-// well inside the interaction range, so a click through the camera grabs it.
-function makeLevel(
-  id: string,
-  searchlights: readonly LevelSearchlightSpec[] = [],
-  goal?: LevelGoalSpec,
-  tuning?: LevelTuning,
-): LevelData {
-  return {
-    id,
-    name: `测试关 ${id}`,
-    spawn: { position: [0, 1.15, 0], yaw: 0 },
-    fallDeathY: -20,
-    environment: {
-      skyColor: 0x000000,
-      ambientColor: 0xffffff,
-      ambientIntensity: 1,
-      directionalColor: 0x000000,
-      directionalIntensity: 0,
-      directionalPosition: [0, 1, 0],
-    },
-    blocks: [
-      { center: [0, -0.5, 0], size: [20, 1, 20], fixed: true },
-      { center: [0, 0.5, -3], size: [1, 1, 1] },
-    ],
-    searchlights,
-    ...(goal ? { goal } : {}),
-    ...(tuning ? { tuning } : {}),
-  }
-}
+import { makeLevel } from './helpers/level'
 
 // Tuned numbers well away from the defaults, so which set is active is obvious.
 const TUNING: LevelTuning = {
@@ -58,7 +29,7 @@ const TUNING: LevelTuning = {
 }
 
 function tunedLevel(id: string, searchlights: readonly LevelSearchlightSpec[] = []): LevelData {
-  return makeLevel(id, searchlights, undefined, TUNING)
+  return makeLevel(id, { searchlights, tuning: TUNING })
 }
 
 // One lamp whose beam only sweeps over the spawn after ~4 s, so a run that
@@ -115,13 +86,6 @@ function crateOf(): Block {
   return found!
 }
 
-/** The camera's position, asserted component-wise. */
-function expectCameraAt(x: number, y: number, z: number): void {
-  expect(game.camera.position.x).toBeCloseTo(x, 3)
-  expect(game.camera.position.y).toBeCloseTo(y, 3)
-  expect(game.camera.position.z).toBeCloseTo(z, 3)
-}
-
 /** Where a world point currently sits on screen, in client pixels. */
 function onScreen(point: THREE.Vector3): { clientX: number; clientY: number } {
   game.camera.updateMatrixWorld()
@@ -158,7 +122,7 @@ function levelCards(): HTMLButtonElement[] {
 /** Click the menu button labeled `label` inside the in-play status strip. */
 function clickStatusButton(label: string): void {
   const button = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('.level-menu__status .level-menu__button'),
+    document.querySelectorAll<HTMLButtonElement>('.level-menu__status .ui-button'),
   ).find((candidate) => candidate.textContent === label)
   expect(button, `the status strip should have a ${label} button`).toBeDefined()
   button!.click()
@@ -217,7 +181,7 @@ describe('createGame', () => {
 
   describe('death restart', () => {
     it('resets the character, both pools, the selection, and the level', () => {
-      game.session.startLevel(makeLevel('a', [LAMP]))
+      game.session.startLevel(makeLevel('a', { searchlights: [LAMP] }))
       crate = crateOf()
       const subscribers = host.subscriberCount
       grabCrate()
@@ -248,15 +212,15 @@ describe('createGame', () => {
   describe('camera poses', () => {
     it('switches the pose the frame after the view mode changes', () => {
       host.render()
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
 
       press('F5') // first person: the eye over the character
       host.render()
-      expectCameraAt(0, 2.05, 0)
+      expectCameraAt(game.camera, 0, 2.05, 0)
 
       press('F5') // back on the orbit
       host.render()
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
     })
 
     it('stops following once the game is disposed', () => {
@@ -280,35 +244,35 @@ describe('createGame', () => {
     it('leaves a still camera exactly on its pose, however long the frames run', () => {
       host.render(0, 1) // a long frame with no movement and no landing
 
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
     })
 
     it('kicks on a landing, swings up from zero, and settles back exactly', () => {
       eventBus.emit('player:landed', { fallDistance: 2 }) // trauma capped at 1
       host.render() // the event frame: every channel starts from zero phase
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
 
       // A quarter period later the sway is at full swing, but the same span
       // also decayed the trauma by 2/9 (1.6 per second over 1/(4·1.8) s),
       // leaving 7/9 of it.
       host.render(0, QUARTER_PERIOD)
-      expectCameraAt(SWAY * (7 / 9) ** 2, 4.15, 6)
+      expectCameraAt(game.camera, SWAY * (7 / 9) ** 2, 4.15, 6)
 
       for (let time = 0; time < 1; time += 0.2) host.render(0, 0.2) // decay past 1/1.6
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
     })
 
     it('kicks on a wall impact with the speed beyond the threshold', () => {
       eventBus.emit('player:hitWall', { excessSpeed: 3 }) // trauma 0.25 × 3 = 0.75
       host.render() // the event frame: zero phase, no offset
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
 
       // The quarter period decays the trauma by 2/9, leaving 19/36 of it.
       host.render(0, QUARTER_PERIOD)
-      expectCameraAt(SWAY * (19 / 36) ** 2, 4.15, 6)
+      expectCameraAt(game.camera, SWAY * (19 / 36) ** 2, 4.15, 6)
 
       for (let time = 0; time < 1; time += 0.2) host.render(0, 0.2) // decay to zero
-      expectCameraAt(0, 4.15, 6)
+      expectCameraAt(game.camera, 0, 4.15, 6)
     })
 
     it('shakes while walking and drains away after the step stops', () => {
@@ -356,7 +320,7 @@ describe('createGame', () => {
 
   describe('a cleared level', () => {
     it('cannot be resumed from the menu, so nothing runs and it does not clear twice', () => {
-      game.session.startLevel(makeLevel('goal', [LAMP_OVER_GOAL], GOAL))
+      game.session.startLevel(makeLevel('goal', { searchlights: [LAMP_OVER_GOAL], goal: GOAL }))
       game.player.spawn(new THREE.Vector3(6, 1.15, -3), 0) // in the goal, under the lamp
       host.step(1 / 60)
       expect(game.session.state).toBe('cleared')
@@ -392,7 +356,7 @@ describe('createGame', () => {
     })
 
     it('draws the step that cleared the level from the state that step began in', () => {
-      game.session.startLevel(makeLevel('goal', [], GOAL))
+      game.session.startLevel(makeLevel('goal', { goal: GOAL }))
       game.player.spawn(new THREE.Vector3(4, 1.15, -3), 0) // a short walk to the goal
       key('keydown', 'KeyD')
       while (game.player.simulationPosition.x < 4.45) {

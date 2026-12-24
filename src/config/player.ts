@@ -1,7 +1,10 @@
 import { MathUtils } from 'three'
 
-import type { ViewMode } from './camera'
-import { cameraConfig } from './camera'
+// The relative imports keep their `.ts` extensions: tools/scene_to_level.mjs
+// imports this module under plain node, which resolves no extensionless path.
+import type { ViewMode } from './camera.ts'
+import { cameraConfig } from './camera.ts'
+import { physicsConfig } from './physics.ts'
 
 /**
  * The character's collision cylinder: a circular footprint plus a height.
@@ -12,6 +15,15 @@ export interface CharacterShape {
   readonly radius: number
   readonly halfHeight: number
 }
+
+/** The character's collision cylinder dimensions, as `CharacterShape` states them. */
+const CHARACTER_SHAPE: CharacterShape = { radius: 0.5, halfHeight: 1.1 }
+
+// Cylinder center above the feet at rest: half height + contact skin, cut to
+// two decimals (the raw sum lands one ulp high). The start marker's drop
+// (config/world) and the level tool's spawn rise both read it through
+// `playerConfig.spawnPosition[1]`.
+const SPAWN_RISE = Number((CHARACTER_SHAPE.halfHeight + physicsConfig.contactSkin).toFixed(2))
 
 /**
  * The pitch limits and spawn pitch of one view mode, all in radians (negative
@@ -92,6 +104,6 @@ export const playerConfig: PlayerConfig = {
   coyoteSeconds: 0.1,
   wallHitMinSpeed: 2,
   capsuleColor: 0x00ff88,
-  spawnPosition: [0, 1.15, 0],
-  characterShape: { radius: 0.5, halfHeight: 1.1 },
+  spawnPosition: [0, SPAWN_RISE, 0],
+  characterShape: CHARACTER_SHAPE,
 }

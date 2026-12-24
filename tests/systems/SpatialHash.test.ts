@@ -2,13 +2,9 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import type { Block } from '../../src/systems/Blocks'
-import {
-  computeAabb,
-  createBlock,
-  createBlockRaycastScratch,
-  raycastBlock,
-} from '../../src/systems/Blocks'
+import { computeAabb, createBlockRaycastScratch, raycastBlock } from '../../src/systems/Blocks'
 import { CELL_SIZE, SpatialHash } from '../../src/systems/SpatialHash'
+import { blockAt } from '../helpers/blocks'
 import { mulberry32 } from '../helpers/random'
 
 // The geometry helpers take caller-owned scratch. A test file runs its cases
@@ -16,23 +12,6 @@ import { mulberry32 } from '../helpers/random'
 // one shared set is safe here.
 const scratch = new THREE.Vector3()
 const raycastScratch = createBlockRaycastScratch()
-
-/** A block with the given full size centered on the given point. */
-function blockAt(
-  x: number,
-  y: number,
-  z: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  yaw = 0,
-): Block {
-  return createBlock({
-    center: new THREE.Vector3(x, y, z),
-    size: new THREE.Vector3(sx, sy, sz),
-    yaw,
-  })
-}
 
 /** Axis-aligned query box around a center with the given half size on every axis. */
 function cubeAround(center: THREE.Vector3, half: number): THREE.Box3 {

@@ -1,12 +1,10 @@
 import type { LevelBlockSpec, LevelData, LevelSearchlightSpec } from '../world/LevelData'
+import { NIGHT_ENVIRONMENT, OBSTACLE_COLOR, PLANK_COLOR, WALL_COLOR } from './palette'
 
-// Night theme: the dim cool moonlight makes the searchlight beams and their
-// shadows the dominant visual.
-const SKY_COLOR = 0x0b1020
+// This level's own shade: a lighter ground green than the palette's. The
+// palette's dim cool moonlight makes the searchlight beams and their shadows
+// the dominant visual.
 const GROUND_COLOR = 0x8fb573
-const OBSTACLE_COLOR = 0xb08e5a
-const WALL_COLOR = 0xcc6b5a
-const BRIDGE_COLOR = 0x6f9fc8
 
 const AIR_WALL_HEIGHT = 20
 const AIR_SKIRT_BOTTOM = -3.5
@@ -36,7 +34,7 @@ const GROUND_AND_OBSTACLES: readonly LevelBlockSpec[] = [
 
 // Movable props: bridge plank, two stacks, and a 2×2 crate wall.
 const MOVABLE_PROPS: readonly LevelBlockSpec[] = [
-  { center: [2, 0.5, -7.5], size: [1.5, 1, 4], color: BRIDGE_COLOR },
+  { center: [2, 0.5, -7.5], size: [1.5, 1, 4], color: PLANK_COLOR },
   { center: [-2.5, 0.5, 3], size: [1.5, 1, 1.5], color: OBSTACLE_COLOR },
   { center: [-2.5, 1.5, 3], size: [1.5, 1, 1.5], color: OBSTACLE_COLOR },
   { center: [-5, 0.5, -15], size: [1.5, 1, 1.5], color: OBSTACLE_COLOR },
@@ -149,12 +147,7 @@ export const SANDBOX: LevelData = {
   },
   fallDeathY: -20,
   environment: {
-    skyColor: SKY_COLOR,
-    ambientColor: 0x405070,
-    ambientIntensity: 0.25,
-    directionalColor: 0x88aadd,
-    directionalIntensity: 0.3,
-    directionalPosition: [5, 10, 7],
+    ...NIGHT_ENVIRONMENT,
     grid: { size: 50, divisions: 50, y: 0.01 },
   },
   blocks: [...GROUND_AND_OBSTACLES, ...MOVABLE_PROPS, ...ENCLOSURE_COLLIDERS],

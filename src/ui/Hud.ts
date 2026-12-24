@@ -1,24 +1,21 @@
-import * as THREE from 'three'
-
 import { uiConfig } from '../config/ui'
 import { eventBus } from '../core/EventBus'
 import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
+import { el, setText } from './dom'
 import { keysOf } from './KeyLabels'
 
 // Uppercase letter shown for each stretch axis.
 const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
 
-/** Update a DOM text node only when its string has changed. */
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text
-  }
+/** Clamp a bar ratio into [0, 1]. */
+function clamp01(ratio: number): number {
+  return Math.min(Math.max(ratio, 0), 1)
 }
 
 /** Update a fill bar's width only when its clamped percentage has changed. */
 function setFillWidth(element: HTMLElement, ratio: number): void {
-  const width = `${Math.round(THREE.MathUtils.clamp(ratio, 0, 1) * 100)}%`
+  const width = `${Math.round(clamp01(ratio) * 100)}%`
   if (element.style.width !== width) {
     element.style.width = width
   }
@@ -60,19 +57,14 @@ export class Hud {
     this.vitals = vitals
     this.manipulation = manipulation
 
-    this.root = document.createElement('div')
-    this.root.className = 'hud'
+    this.root = el('div', 'hud')
+    this.vignette = el('div', 'hud__vignette')
 
-    this.vignette = document.createElement('div')
-    this.vignette.className = 'hud__vignette'
-
-    const status = document.createElement('div')
-    status.className = 'hud__status'
+    const status = el('div', 'hud__status')
     ;[this.healthFill, this.healthValue] = this.addBar(status, 'hud__bar--health')
     ;[this.manaFill, this.manaValue] = this.addBar(status, 'hud__bar--mana')
 
-    this.axisHint = document.createElement('div')
-    this.axisHint.className = 'hud__axis'
+    this.axisHint = el('div', 'hud__axis')
 
     this.root.append(this.vignette, status, this.axisHint)
     container.appendChild(this.root)
@@ -136,12 +128,9 @@ export class Hud {
    * readout on top.
    */
   private addBar(status: HTMLDivElement, modifier: string): [HTMLDivElement, HTMLSpanElement] {
-    const bar = document.createElement('div')
-    bar.className = `hud__bar ${modifier}`
-    const fill = document.createElement('div')
-    fill.className = 'hud__fill'
-    const value = document.createElement('span')
-    value.className = 'hud__value'
+    const bar = el('div', `hud__bar ${modifier}`)
+    const fill = el('div', 'hud__fill')
+    const value = el('span', 'hud__value')
     bar.append(fill, value)
     status.appendChild(bar)
     return [fill, value]

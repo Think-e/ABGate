@@ -3,9 +3,7 @@ import { LEVEL1 } from './level1'
 import { SANDBOX } from './sandbox'
 import { SPIRAL } from './spiral'
 
-export { LEVEL1 } from './level1'
-export { SANDBOX } from './sandbox'
-export { SPIRAL } from './spiral'
+export { LEVEL1, SANDBOX, SPIRAL }
 
 /** All selectable levels, in menu order. */
 export const LEVELS: readonly LevelData[] = [LEVEL1, SANDBOX, SPIRAL]

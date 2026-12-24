@@ -1,38 +1,21 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { physicsConfig } from '../../src/config/physics'
+import { playerConfig } from '../../src/config/player'
 import { eventBus, type GameEvents } from '../../src/core/EventBus'
 import { input } from '../../src/core/InputManager'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import type { GamePlayerView, GameWorldView } from '../../src/session/GameSession'
-import { GameSession } from '../../src/session/GameSession'
+import { GameSession, isInsideGoal } from '../../src/session/GameSession'
 import type { LevelData, LevelGoalSpec } from '../../src/world/LevelData'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
+import { makeLevel } from '../helpers/level'
 
 // A goal far enough from the spawn that standing at spawn does not clear.
 const GOAL: LevelGoalSpec = { center: [10, 1, -10], size: [2, 2, 2] }
 
-function makeLevel(id: string, goal?: LevelGoalSpec): LevelData {
-  return {
-    id,
-    name: `关卡 ${id}`,
-    spawn: { position: [0, 1.15, 0], yaw: 0 },
-    fallDeathY: -20,
-    environment: {
-      skyColor: 0x000000,
-      ambientColor: 0x000000,
-      ambientIntensity: 0,
-      directionalColor: 0x000000,
-      directionalIntensity: 0,
-      directionalPosition: [0, 1, 0],
-    },
-    blocks: [],
-    searchlights: [],
-    ...(goal ? { goal } : {}),
-  }
-}
-
-const LEVEL_A = makeLevel('a', GOAL)
+const LEVEL_A = makeLevel('a', { goal: GOAL })
 const LEVEL_B = makeLevel('b')
 
 class StubWorld implements GameWorldView {
@@ -497,5 +480,19 @@ describe('GameSession', () => {
       expect(host.isSimulationPaused).toBe(true)
       expect(world.loaded).toHaveLength(1)
     })
+  })
+
+  it('isInsideGoal detects cylinder overlap with the goal zone', () => {
+    const goal = { center: [0, 1.5, -10] as const, size: [3, 3, 3] as const }
+    const { radius, halfHeight } = playerConfig.characterShape
+    // The cylinder standing at rest on a floor whose top is y = 0.
+    const center = halfHeight + physicsConfig.contactSkin
+    expect(isInsideGoal(new THREE.Vector3(0, center, -10), radius, halfHeight, goal)).toBe(true)
+    // Edge overlap within cylinder radius (goal x extends to ±1.5).
+    expect(isInsideGoal(new THREE.Vector3(1.9, center, -10), radius, halfHeight, goal)).toBe(true)
+    // Outside horizontally.
+    expect(isInsideGoal(new THREE.Vector3(2.2, center, -10), radius, halfHeight, goal)).toBe(false)
+    // Above vertically (goal y extends to 3.0; feet at 3.2).
+    expect(isInsideGoal(new THREE.Vector3(0, 4.3, -10), radius, halfHeight, goal)).toBe(false)
   })
 })

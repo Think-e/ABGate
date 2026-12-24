@@ -1,3 +1,32 @@
+/* The overlay UI's shared look: one font and one palette, referenced by the
+   rules below instead of restated per block. */
+:root {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Ink: the base text color; its translucent derivatives reuse the channels. */
+  --text: #f3f6f9;
+  --text-rgb: 243, 246, 249;
+
+  /* Surfaces, from the flat HUD chips up to the full-screen backdrops. */
+  --surface-chip: rgba(0, 0, 0, 0.55);
+  --surface-backdrop: rgba(5, 8, 16, 0.78);
+  --surface-panel: rgba(5, 8, 16, 0.85);
+  --surface-card: rgba(15, 22, 38, 0.9);
+  --surface-button: rgba(15, 22, 38, 0.85);
+  --surface-hover: rgba(24, 34, 56, 0.95);
+
+  /* Lines and highlights: hairline edges, the focus border, the accents. */
+  --edge: rgba(var(--text-rgb), 0.25);
+  --edge-strong: rgba(var(--text-rgb), 0.35);
+  --focus-border: rgba(61, 126, 232, 0.9);
+  --accent: #33ccff;
+  --accent-border: rgba(51, 204, 255, 0.5);
+
+  /* The two vitals bars. */
+  --health: #d64541;
+  --mana: #3d7ee8;
+}
+
 /* The renderer canvas is sized to the window, so nothing may add space around it. */
 html,
 body {
@@ -19,9 +48,9 @@ canvas {
   gap: 2px 12px;
   padding: 8px 10px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #f3f6f9;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--surface-chip);
+  color: var(--text);
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
@@ -48,8 +77,8 @@ canvas {
   z-index: 9;
   pointer-events: none;
   user-select: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #f3f6f9;
+  font-family: var(--font-mono);
+  color: var(--text);
 }
 
 /* Damage flash: lights up red at full strength, then CSS-fades back out. */
@@ -79,7 +108,7 @@ canvas {
   width: 200px;
   height: 18px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--surface-chip);
   overflow: hidden;
 }
 
@@ -91,11 +120,11 @@ canvas {
 }
 
 .hud__bar--health .hud__fill {
-  background: #d64541;
+  background: var(--health);
 }
 
 .hud__bar--mana .hud__fill {
-  background: #3d7ee8;
+  background: var(--mana);
 }
 
 .hud__value {
@@ -129,8 +158,8 @@ canvas {
   z-index: 11;
   pointer-events: none;
   user-select: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #f3f6f9;
+  font-family: var(--font-mono);
+  color: var(--text);
 }
 
 .level-menu__panel {
@@ -141,7 +170,7 @@ canvas {
   align-items: center;
   justify-content: center;
   gap: 28px;
-  background: rgba(5, 8, 16, 0.78);
+  background: var(--surface-backdrop);
   visibility: hidden;
   pointer-events: auto;
 }
@@ -171,9 +200,9 @@ canvas {
   gap: 8px;
   width: 300px;
   padding: 16px 18px;
-  border: 1px solid rgba(243, 246, 249, 0.25);
+  border: 1px solid var(--edge);
   border-radius: 8px;
-  background: rgba(15, 22, 38, 0.9);
+  background: var(--surface-card);
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -182,8 +211,8 @@ canvas {
 
 .level-menu__card:hover,
 .level-menu__card:focus-visible {
-  border-color: rgba(61, 126, 232, 0.9);
-  background: rgba(24, 34, 56, 0.95);
+  border-color: var(--focus-border);
+  background: var(--surface-hover);
   outline: none;
 }
 
@@ -195,7 +224,7 @@ canvas {
 .level-menu__card-desc {
   font-size: 12px;
   line-height: 1.6;
-  color: rgba(243, 246, 249, 0.7);
+  color: rgba(var(--text-rgb), 0.7);
 }
 
 .level-menu__cleared {
@@ -209,9 +238,9 @@ canvas {
   gap: 14px;
   min-width: 280px;
   padding: 28px 36px;
-  border: 1px solid rgba(51, 204, 255, 0.5);
+  border: 1px solid var(--accent-border);
   border-radius: 10px;
-  background: rgba(5, 8, 16, 0.85);
+  background: var(--surface-panel);
   visibility: hidden;
   pointer-events: auto;
 }
@@ -224,13 +253,13 @@ canvas {
   font-size: 26px;
   letter-spacing: 0.15em;
   text-indent: 0.15em;
-  color: #33ccff;
+  color: var(--accent);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
 .level-menu__cleared-level {
   font-size: 13px;
-  color: rgba(243, 246, 249, 0.75);
+  color: rgba(var(--text-rgb), 0.75);
 }
 
 .level-menu__actions {
@@ -259,14 +288,13 @@ canvas {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
-/* One look for every button on the game's overlays (menu, manual). */
-.level-menu__button,
-.manual__open,
-.manual__back {
+/* One look for every button on the game's overlays (menu, manual); the blocks
+   only add where a button sits (manual__open, manual__back). */
+.ui-button {
   padding: 5px 14px;
-  border: 1px solid rgba(243, 246, 249, 0.35);
+  border: 1px solid var(--edge-strong);
   border-radius: 6px;
-  background: rgba(15, 22, 38, 0.85);
+  background: var(--surface-button);
   color: inherit;
   font-family: inherit;
   font-size: 13px;
@@ -274,14 +302,10 @@ canvas {
   pointer-events: auto;
 }
 
-.level-menu__button:hover,
-.level-menu__button:focus-visible,
-.manual__open:hover,
-.manual__open:focus-visible,
-.manual__back:hover,
-.manual__back:focus-visible {
-  border-color: rgba(61, 126, 232, 0.9);
-  background: rgba(24, 34, 56, 0.95);
+.ui-button:hover,
+.ui-button:focus-visible {
+  border-color: var(--focus-border);
+  background: var(--surface-hover);
   outline: none;
 }
 
@@ -294,8 +318,8 @@ canvas {
   z-index: 12;
   pointer-events: none;
   user-select: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #f3f6f9;
+  font-family: var(--font-mono);
+  color: var(--text);
 }
 
 /* Bottom-right corner; hidden wherever the manual cannot open. */
@@ -315,7 +339,7 @@ canvas {
   display: flex;
   justify-content: center;
   padding: 24px;
-  background: rgba(5, 8, 16, 0.78);
+  background: var(--surface-backdrop);
   visibility: hidden;
   pointer-events: auto;
 }
@@ -332,9 +356,9 @@ canvas {
   max-width: 100%;
   max-height: 100%;
   padding: 24px 28px;
-  border: 1px solid rgba(243, 246, 249, 0.25);
+  border: 1px solid var(--edge);
   border-radius: 10px;
-  background: rgba(5, 8, 16, 0.85);
+  background: var(--surface-panel);
 }
 
 .manual__title {
@@ -352,7 +376,7 @@ canvas {
   gap: 18px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(243, 246, 249, 0.35) transparent;
+  scrollbar-color: rgba(var(--text-rgb), 0.35) transparent;
   font-size: 13px;
   line-height: 1.7;
 }
@@ -365,7 +389,7 @@ canvas {
 .manual__heading {
   font-size: 15px;
   font-weight: 600;
-  color: #33ccff;
+  color: var(--accent);
 }
 
 .manual__list {
@@ -377,7 +401,7 @@ canvas {
 }
 
 .manual__item {
-  color: rgba(243, 246, 249, 0.85);
+  color: rgba(var(--text-rgb), 0.85);
 }
 
 /* Prose lines read as bullets, wrapped lines hanging under the text (not the
@@ -390,7 +414,7 @@ canvas {
 .manual__item:not(.manual__item--control)::before {
   content: '–';
   margin-right: 8px;
-  color: rgba(243, 246, 249, 0.5);
+  color: rgba(var(--text-rgb), 0.5);
 }
 
 .manual__item--control {
@@ -400,7 +424,7 @@ canvas {
 }
 
 .manual__keys {
-  color: #f3f6f9;
+  color: var(--text);
   font-weight: 600;
   white-space: nowrap;
 }

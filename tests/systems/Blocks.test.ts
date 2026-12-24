@@ -11,30 +11,14 @@ import {
   footprintsOverlap,
   raycastBlock,
 } from '../../src/systems/Blocks'
+import { blockAt, vec } from '../helpers/blocks'
 import { mulberry32 } from '../helpers/random'
-
-function vec(x: number, y: number, z: number): THREE.Vector3 {
-  return new THREE.Vector3(x, y, z)
-}
 
 // The geometry helpers take caller-owned scratch. A test file runs its cases
 // sequentially and every helper overwrites the scratch before reading it, so
 // one shared set is safe here.
 const scratch = new THREE.Vector3()
 const raycastScratch = createBlockRaycastScratch()
-
-/** A block with the given full size centered on the given point. */
-function blockAt(
-  x: number,
-  y: number,
-  z: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  yaw = 0,
-): Block {
-  return createBlock({ center: vec(x, y, z), size: vec(sx, sy, sz), yaw })
-}
 
 describe('createBlock', () => {
   it('clones the spec, computes half extents and aabb, and applies defaults', () => {

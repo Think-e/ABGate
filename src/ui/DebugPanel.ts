@@ -5,6 +5,7 @@ import { eventBus } from '../core/EventBus'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 import type { PlayerRenderer } from '../entities/PlayerRenderer'
+import { el, setText } from './dom'
 
 /** Format a number to fixed decimal places without a signed "-0" display. */
 function formatNumber(value: number, digits: number): string {
@@ -20,13 +21,6 @@ function formatVector(vector: THREE.Vector3): string {
 /** Format an angle in radians as degrees with one decimal place. */
 function formatAngle(radians: number): string {
   return `${formatNumber(THREE.MathUtils.radToDeg(radians), 1)}°`
-}
-
-/** Update a text element only when its displayed string has changed. */
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text
-  }
 }
 
 /**
@@ -72,8 +66,7 @@ export class DebugPanel {
     this.playerRenderer = playerRenderer
     this.camera = camera
 
-    this.root = document.createElement('div')
-    this.root.className = 'debug-panel'
+    this.root = el('div', 'debug-panel')
 
     this.fpsValue = this.addRow('fps', 'FPS', '--')
     this.positionValue = this.addRow('pos', 'Pos', '')
@@ -111,14 +104,9 @@ export class DebugPanel {
   }
 
   private addRow(field: string, label: string, initialValue: string): HTMLSpanElement {
-    const labelElement = document.createElement('span')
-    labelElement.className = 'debug-panel__label'
-    labelElement.textContent = label
-
-    const valueElement = document.createElement('span')
-    valueElement.className = 'debug-panel__value'
+    const labelElement = el('span', 'debug-panel__label', label)
+    const valueElement = el('span', 'debug-panel__value', initialValue)
     valueElement.dataset.field = field
-    valueElement.textContent = initialValue
 
     this.root.append(labelElement, valueElement)
     return valueElement

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ThirdPersonCamera } from '../../../src/entities/camera/ThirdPersonCamera'
 import { PhysicsWorld } from '../../../src/systems/PhysicsWorld'
+import { expectCameraAt } from '../../helpers/camera'
 
 // Height above the target the camera looks at, and the player's default view
 // pitch, whose orbit is 3 up over 6 back.
@@ -31,17 +32,11 @@ beforeEach(() => {
   rig = new ThirdPersonCamera(camera, target, physics)
 })
 
-function expectCameraAt(x: number, y: number, z: number): void {
-  expect(camera.position.x).toBeCloseTo(x, 3)
-  expect(camera.position.y).toBeCloseTo(y, 3)
-  expect(camera.position.z).toBeCloseTo(z, 3)
-}
-
 describe('ThirdPersonCamera', () => {
   it('sits behind and above the target, looking just above it', () => {
     rig.update()
 
-    expectCameraAt(0, TARGET_HEIGHT + 3, 6)
+    expectCameraAt(camera, 0, TARGET_HEIGHT + 3, 6)
     const direction = camera.getWorldDirection(new THREE.Vector3())
     expect(direction.x).toBeCloseTo(0, 3)
     expect(direction.y).toBeCloseTo(-2 / Math.hypot(2, 6), 3)
@@ -51,16 +46,16 @@ describe('ThirdPersonCamera', () => {
   it("orbits with the target's yaw and pitch, and follows its position", () => {
     target.facingYaw = Math.PI / 2 // facing -X
     rig.update()
-    expectCameraAt(6, TARGET_HEIGHT + 3, 0)
+    expectCameraAt(camera, 6, TARGET_HEIGHT + 3, 0)
 
     target.position.set(10, 0, -3)
     target.facingYaw = Math.PI // facing +Z
     rig.update()
-    expectCameraAt(10, 3, -9)
+    expectCameraAt(camera, 10, 3, -9)
 
     target.viewPitch = Math.PI / 2 // straight down
     rig.update()
-    expectCameraAt(10, Math.hypot(3, 6), -3)
+    expectCameraAt(camera, 10, Math.hypot(3, 6), -3)
   })
 
   it('pulls in front of geometry between it and the target', () => {
@@ -74,7 +69,7 @@ describe('ThirdPersonCamera', () => {
 
     rig.update()
 
-    expectCameraAt(0, LOOK_AT_HEIGHT + 0.9 * 1.85, 0)
+    expectCameraAt(camera, 0, LOOK_AT_HEIGHT + 0.9 * 1.85, 0)
   })
 
   it('never comes closer to the target than the minimum distance', () => {
@@ -88,7 +83,7 @@ describe('ThirdPersonCamera', () => {
 
     rig.update()
 
-    expectCameraAt(0, LOOK_AT_HEIGHT + 0.5, 0)
+    expectCameraAt(camera, 0, LOOK_AT_HEIGHT + 0.5, 0)
   })
 
   it('ignores invisible blocks such as air walls when pulling in', () => {
@@ -105,7 +100,7 @@ describe('ThirdPersonCamera', () => {
     rig.update()
 
     // Straight-down orbit puts the eye directly overhead, at the full distance.
-    expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
+    expectCameraAt(camera, 0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
   })
 
   it('pulls in with the same margin when the surface sits just past the desired eye', () => {
@@ -120,7 +115,7 @@ describe('ThirdPersonCamera', () => {
 
     rig.update()
 
-    expectCameraAt(0, LOOK_AT_HEIGHT + 0.9 * 6, 0)
+    expectCameraAt(camera, 0, LOOK_AT_HEIGHT + 0.9 * 6, 0)
   })
 
   it('stops pulling once the surface reaches the extended ray limit', () => {
@@ -136,6 +131,6 @@ describe('ThirdPersonCamera', () => {
 
     rig.update()
 
-    expectCameraAt(0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
+    expectCameraAt(camera, 0, TARGET_HEIGHT + Math.hypot(3, 6), 0)
   })
 })

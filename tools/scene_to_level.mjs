@@ -34,10 +34,11 @@
  *   AmbientLight, DirectionalLight, Scene background color
  *                                 environment.
  *
- * Whatever the scene leaves out comes from level 1 (src/levels/level1.ts):
- * environment, fall death line, a lamp's cone and direction, and the palette of
- * blocks whose material is still the editor's white. A lamp's color and
- * intensity are never read; the editor's defaults are not the game's.
+ * Whatever the scene leaves out comes from shared sources: environment and
+ * block colors from the night palette (src/levels/palette.ts), the fall death
+ * line and a lamp's cone and direction from level 1 (src/levels/level1.ts),
+ * and the spawn rise from the player config (src/config/player.ts). A lamp's
+ * color and intensity are never read; the editor's defaults are not the game's.
  *
  * What the editor cannot state lives in the meta file next to the scene,
  * assets/levels/<id>.meta.json (git-ignored like the scene), read when that
@@ -66,12 +67,19 @@ import { parseArgs } from 'node:util'
 import * as prettier from 'prettier'
 import * as THREE from 'three'
 
+import { playerConfig } from '../src/config/player.ts'
 import { rotationExpandedHalfExtents } from '../src/core/math.ts'
 import { LEVEL1 } from '../src/levels/level1.ts'
+import {
+  CRATE_COLOR,
+  GROUND_COLOR,
+  NIGHT_ENVIRONMENT,
+  OBSTACLE_COLOR,
+} from '../src/levels/palette.ts'
 
 // The character's cylinder center stands this far above its feet
-// (playerConfig.spawnPosition[1]: 1.1 m half height + 0.05 m contact skin).
-const SPAWN_RISE = 1.15
+// (playerConfig.spawnPosition[1], itself half height + contact skin).
+const SPAWN_RISE = playerConfig.spawnPosition[1]
 
 // Level 1 states everything a scene may leave unsaid.
 const TEMPLATE_LAMP = LEVEL1.searchlights[0]
@@ -83,9 +91,8 @@ const CEILING_HEADROOM = LEVEL1.bounds.maxY - highestTop(LEVEL1.blocks)
 const GROUND_MARGIN = 3
 const GROUND_THICKNESS = 1
 
-// Level 1's palette, for blocks whose material is still the editor's white.
-const GROUND_COLOR = 0x86a55e
-const BLOCK_COLORS = { movable: 0xc2a45a, fixed: 0xb08e5a }
+// The shared night palette (src/levels/palette.ts), for blocks whose material
+// is still the editor's white.
 const EDITOR_WHITE = 0xffffff
 
 // A rotation about X or Z beyond this many radians is a tilt the physics
@@ -402,7 +409,7 @@ const objects = flatten(sceneRoot)
 const notes = []
 const blocks = []
 const searchlights = []
-const environment = { ...LEVEL1.environment }
+const environment = { ...NIGHT_ENVIRONMENT }
 let environmentStated = 0
 let spawn = null
 let goal = null
@@ -467,11 +474,7 @@ objects.forEach(({ node, world }, index) => {
   if (movable) block.movable = true
   if (userData.invisible === true) block.invisible = true
   block.color =
-    color !== undefined && color !== EDITOR_WHITE
-      ? color
-      : movable
-        ? BLOCK_COLORS.movable
-        : BLOCK_COLORS.fixed
+    color !== undefined && color !== EDITOR_WHITE ? color : movable ? CRATE_COLOR : OBSTACLE_COLOR
   if (node.name && node.name !== 'Box') block.comment = node.name
   if (tilt > MAX_TILT) {
     notes.push(
@@ -524,7 +527,7 @@ notes.push(
 )
 if (environmentStated === 0) {
   notes.push(
-    `Environment, fall death line and the color of every block still on the editor's white material follow level 1.`,
+    `Environment and the color of every block still on the editor's white material follow the night palette; the fall death line follows level 1.`,
   )
 }
 if (!goal) notes.push(`The scene has no GOAL box: the level has no goal zone.`)

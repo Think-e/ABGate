@@ -5,8 +5,31 @@ import type { Engine } from '../core/Engine'
 import type { GameFlowState } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
-import type { LevelData } from '../world/LevelData'
-import { isInsideGoal, toVector3 } from '../world/LevelData'
+import type { LevelData, LevelGoalSpec } from '../world/LevelData'
+import { toVector3 } from '../world/LevelData'
+
+/**
+ * Check whether a vertical cylinder centered at `position` overlaps the
+ * axis-aligned goal zone.
+ */
+export function isInsideGoal(
+  position: THREE.Vector3,
+  radius: number,
+  halfHeight: number,
+  goal: LevelGoalSpec,
+): boolean {
+  const hx = goal.size[0] / 2
+  const hy = goal.size[1] / 2
+  const hz = goal.size[2] / 2
+  const minY = goal.center[1] - hy
+  const maxY = goal.center[1] + hy
+  if (position.y + halfHeight < minY || position.y - halfHeight > maxY) {
+    return false
+  }
+  const dx = Math.max(0, Math.abs(position.x - goal.center[0]) - hx)
+  const dz = Math.max(0, Math.abs(position.z - goal.center[2]) - hz)
+  return dx * dx + dz * dz <= radius * radius
+}
 
 /**
  * The slice of `World` the session drives: load a level, read what is loaded.

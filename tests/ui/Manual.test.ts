@@ -89,6 +89,16 @@ describe('Manual', () => {
     expect(controller.closes).toBe(1)
   })
 
+  it('sits the 返回 button after the scrolling content, below it in the sheet', () => {
+    flowTo('manual')
+
+    const sheet = container.querySelector<HTMLDivElement>('.manual__sheet')!
+    // The sheet is a column: title, scrolling content, back button last — a
+    // regression once appended the button first and it surfaced at the top.
+    expect(sheet.lastElementChild).toBe(backButton())
+    expect(sheet.children[0].classList.contains('manual__title')).toBe(true)
+  })
+
   it('shows the button again when the manual closes back into play', () => {
     flowTo('manual')
     flowTo('playing')

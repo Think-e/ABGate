@@ -52,8 +52,15 @@ export interface AudioSink {
   setListener(position: Vector3, forward: Vector3): void
   /** Set one bus's output gain; the director ducks menus through this. */
   setBusGain(bus: AudioBus, gain: number): void
-  /** Stop every sounding voice (one-shots and loops); used on teardown. */
+  /** Stop every sounding voice (one-shots and loops) at once. */
   stopAll(): void
+  /**
+   * Tear the sink down: stop every voice and release what it holds outside
+   * the game — for the Web Audio sink, its unlock listeners and the
+   * AudioContext. A disposed sink stays silent and never becomes ready again.
+   * Idempotent.
+   */
+  dispose(): void
   /** Whether the sink can sound right now (the Web Audio one unlocks on the first gesture). */
   readonly isReady: boolean
 }
@@ -65,6 +72,7 @@ export const silentAudioSink: AudioSink = {
   setListener() {},
   setBusGain() {},
   stopAll() {},
+  dispose() {},
   get isReady(): boolean {
     return false
   },

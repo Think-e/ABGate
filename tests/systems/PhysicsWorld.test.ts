@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { CharacterShape } from '../../src/config/player'
-import { SANDBOX } from '../../src/levels'
+import { engineConfig } from '../../src/config/engine'
+import { physicsConfig } from '../../src/config/physics'
+import { playerConfig } from '../../src/config/player'
 import type { Block } from '../../src/systems/Blocks'
 import {
   createBlockRaycastScratch,
@@ -16,17 +17,15 @@ import {
   PhysicsWorld,
   type StepResult,
 } from '../../src/systems/PhysicsWorld'
-import { Searchlights } from '../../src/world/Searchlights'
-import { World } from '../../src/world/World'
-import { FakeLoopHost } from '../helpers/FakeLoopHost'
+import { vec } from '../helpers/blocks'
 import { mulberry32 } from '../helpers/random'
 
 // The engine's fixed step, and the player's collision cylinder and gravity.
-const DT = 1 / 60
-const GRAVITY = 20
-const SHAPE: CharacterShape = { radius: 0.5, halfHeight: 1.1 }
+const DT = engineConfig.fixedDeltaTime
+const GRAVITY = playerConfig.gravityPerSecondSquared
+const SHAPE = playerConfig.characterShape
 // Gap moveCharacter keeps between the character and a surface.
-const SKIN = 0.05
+const SKIN = physicsConfig.contactSkin
 // Rest height of the character standing on a surface whose top is at y = 0.
 const REST_HEIGHT = SHAPE.halfHeight + SKIN
 // Scratch for the geometry helpers, which take caller-owned vectors. Tests
@@ -34,22 +33,12 @@ const REST_HEIGHT = SHAPE.halfHeight + SKIN
 const scratch = new THREE.Vector3()
 const raycastScratch = createBlockRaycastScratch()
 
-function vec(x: number, y: number, z: number): THREE.Vector3 {
-  return new THREE.Vector3(x, y, z)
-}
-
 /** A fresh world plus a mover bound to the player's cylinder and the fixed step. */
 function createWorld() {
   const physics = new PhysicsWorld()
   const move = (position: THREE.Vector3, velocity: THREE.Vector3) =>
     physics.moveCharacter(position, velocity, DT, SHAPE)
   return { physics, move }
-}
-
-/** Load the real sandbox level into `physics`: ground plus boundary air walls. */
-function loadSandbox(physics: PhysicsWorld): void {
-  const boot = new FakeLoopHost().asEngine()
-  new World(boot, physics, new Searchlights(physics)).load(SANDBOX)
 }
 
 /** A yaw-rotated block with the given full size centered on the given point. */
@@ -378,42 +367,6 @@ describe('PhysicsWorld', () => {
       expect(Math.abs(position.z)).toBeGreaterThan(0.5)
       expect(position.x).toBeGreaterThan(0)
       expect(position.x).toBeLessThan(5)
-    })
-
-    it('is stopped by the level boundary air walls', () => {
-      const { physics, move } = createWorld()
-      // The real level: ground plus invisible boundary walls at x = ±24.
-      loadSandbox(physics)
-      const position = vec(0, REST_HEIGHT, 0)
-      const velocity = vec(0, 0, 0)
-
-      for (let step = 0; step < 3600; step++) {
-        // Hold forward and re-apply gravity, as the player does.
-        velocity.set(5, Math.max(velocity.y - GRAVITY * DT, -30), 0)
-        move(position, velocity)
-      }
-
-      expect(position.x).toBeCloseTo(24 - SHAPE.radius - SKIN)
-      expect(position.y).toBeCloseTo(REST_HEIGHT)
-      expect(position.z).toBeCloseTo(0)
-    })
-
-    it('is stopped by the trench end plugs while walking the pit floor', () => {
-      const { physics, move } = createWorld()
-      // The real level: the trench (pit floor top at y = -2.5) is capped at
-      // both ends, so the player cannot walk out under the side air walls.
-      loadSandbox(physics)
-      const position = vec(0, REST_HEIGHT - 2.5, -8.5)
-      const velocity = vec(0, 0, 0)
-
-      for (let step = 0; step < 3600; step++) {
-        velocity.set(5, Math.max(velocity.y - GRAVITY * DT, -30), 0)
-        move(position, velocity)
-      }
-
-      expect(position.x).toBeCloseTo(24 - SHAPE.radius - SKIN)
-      expect(position.y).toBeCloseTo(REST_HEIGHT - 2.5)
-      expect(position.z).toBeCloseTo(-8.5)
     })
 
     it('keeps the character out of every block while wandering a random field', () => {

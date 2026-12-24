@@ -1,9 +1,11 @@
+import { playerConfig } from './player'
+
 /** Level dressing (start marker, goal pad) and level-wide shadow parameters. */
 interface WorldConfig {
-  /** Vertical offset from the player cylinder center at rest (top + 1.15) to
-   * just above the supporting ground face, avoiding z-fighting on the start
-   * pad. Half height + contact skin − z-fight margin; keep in sync with
-   * `playerConfig.characterShape.halfHeight`. */
+  /** Vertical offset from the player cylinder center at rest down to just
+   * above the supporting ground face, avoiding z-fighting on the start pad.
+   * Derived: the spawn rise `playerConfig.spawnPosition[1]` (half height +
+   * contact skin) minus a z-fight margin, cut to two decimals. */
   readonly startMarkerDrop: number
   /** Color of the ring drawn under the spawn point. */
   readonly startMarkerColor: number
@@ -27,8 +29,8 @@ interface WorldConfig {
 }
 
 export const worldConfig: WorldConfig = {
-  // 1.1 half height + 0.05 contact skin − 0.02.
-  startMarkerDrop: 1.13,
+  // Spawn rise minus a 0.02 z-fight margin, cut to two decimals.
+  startMarkerDrop: Number((playerConfig.spawnPosition[1] - 0.02).toFixed(2)),
   startMarkerColor: 0x33dd88,
   startMarkerInnerRadius: 0.65,
   startMarkerOuterRadius: 0.9,

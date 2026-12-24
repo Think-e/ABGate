@@ -1,6 +1,7 @@
 import type { GameFlowState } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
-import { keysOf, keysOfAll } from './KeyLabels'
+import { addButton, el } from './dom'
+import { keysOf, keysOfAll, mouseLabel, WHEEL_LABEL } from './KeyLabels'
 
 /**
  * The slice of `GameSession` the manual drives; `GameSession` satisfies it
@@ -26,7 +27,8 @@ interface ManualSection {
 
 /**
  * The manual's content: how the game is played, rules only, no tuning
- * numbers. Bound keys are looked up here, so the text follows `ACTIONS`.
+ * numbers. Bound keys and mouse buttons are looked up here, so the text
+ * follows `ACTIONS` and `MOUSE_ACTIONS`.
  */
 function manualSections(): ManualSection[] {
   return [
@@ -42,7 +44,7 @@ function manualSections(): ManualSection[] {
       lines: [
         { keys: keysOfAll('moveForward', 'moveLeft', 'moveBackward', 'moveRight'), text: '移动' },
         { keys: keysOf('jump'), text: '跳跃' },
-        { keys: '右键拖拽', text: '转动视角' },
+        { keys: mouseLabel('lookAround', '拖拽'), text: '转动视角' },
         { keys: keysOf('toggleViewMode'), text: '切换第一 / 第三人称' },
         { keys: keysOf('toggleLevelMenu'), text: '暂停并打开选关菜单，再按一次继续' },
         { text: '角色不会上台阶：顶面比脚下高的积木都是墙，要跳上去。' },
@@ -54,10 +56,10 @@ function manualSections(): ManualSection[] {
         {
           text: '场景由积木搭成。只有顶上没有压着别的积木、并且离角色不远的积木才能操作：鼠标指上去时，绿框表示可以选，红框表示不行。',
         },
-        { keys: '左键单击', text: '选中 / 松开积木' },
+        { keys: mouseLabel('grabBlock', '单击'), text: '选中 / 松开积木' },
         { text: '选中后积木悬在空中不再下落，直到松开；角色离它太远会自动松手。' },
         {
-          keys: '滚轮',
+          keys: WHEEL_LABEL,
           text: '沿当前轴拉伸或缩短（水平方向从中间向两端伸缩，竖直方向底面不动）',
         },
         {
@@ -139,36 +141,26 @@ export class Manual {
   constructor(controller: ManualController, container: HTMLElement) {
     this.controller = controller
 
-    this.root = document.createElement('div')
-    this.root.className = 'manual'
+    this.root = el('div', 'manual')
 
-    this.openButton = document.createElement('button')
-    this.openButton.className = 'manual__open'
-    this.openButton.textContent = '用户手册'
+    this.openButton = el('button', 'ui-button manual__open', '用户手册')
     this.openButton.addEventListener('click', () => this.controller.openManual())
 
-    this.panel = document.createElement('div')
-    this.panel.className = 'manual__panel'
+    this.panel = el('div', 'manual__panel')
 
-    const sheet = document.createElement('div')
-    sheet.className = 'manual__sheet'
+    const sheet = el('div', 'manual__sheet')
 
-    const title = document.createElement('div')
-    title.className = 'manual__title'
-    title.textContent = '用户手册'
+    const title = el('div', 'manual__title', '用户手册')
 
-    const content = document.createElement('div')
-    content.className = 'manual__content'
+    const content = el('div', 'manual__content')
     for (const section of manualSections()) {
       content.appendChild(this.addSection(section))
     }
 
-    const backButton = document.createElement('button')
-    backButton.className = 'manual__back'
-    backButton.textContent = '返回'
-    backButton.addEventListener('click', () => this.controller.closeManual())
-
-    sheet.append(title, content, backButton)
+    // The sheet is a column: title, scrolling content, then the back button —
+    // `addButton` appends right away, so its call has to come after the append.
+    sheet.append(title, content)
+    addButton(sheet, 'ui-button manual__back', '返回', () => this.controller.closeManual())
     this.panel.appendChild(sheet)
 
     this.root.append(this.openButton, this.panel)
@@ -202,25 +194,17 @@ export class Manual {
 
   /** Add one titled section: a heading over its lines of prose and controls. */
   private addSection(section: ManualSection): HTMLDivElement {
-    const element = document.createElement('div')
-    element.className = 'manual__section'
+    const element = el('div', 'manual__section')
 
-    const heading = document.createElement('div')
-    heading.className = 'manual__heading'
-    heading.textContent = section.title
+    const heading = el('div', 'manual__heading', section.title)
 
-    const list = document.createElement('ul')
-    list.className = 'manual__list'
+    const list = el('ul', 'manual__list')
     for (const { keys, text } of section.lines) {
-      const item = document.createElement('li')
-      item.className = 'manual__item'
+      const item = el('li', 'manual__item')
       if (keys !== undefined) {
         // A control row lines its keys up in a column of their own.
         item.classList.add('manual__item--control')
-        const keyCell = document.createElement('span')
-        keyCell.className = 'manual__keys'
-        keyCell.textContent = keys
-        item.appendChild(keyCell)
+        item.appendChild(el('span', 'manual__keys', keys))
       }
       item.appendChild(document.createTextNode(text))
       list.appendChild(item)

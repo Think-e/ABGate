@@ -86,7 +86,7 @@ function cleared(): HTMLElement {
 }
 
 function clickButton(label: string, scope: ParentNode = container): void {
-  const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>('.level-menu__button'))
+  const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>('.ui-button'))
   const button = buttons.find((candidate) => candidate.textContent === label)
   if (!button) {
     throw new Error(`no button labeled ${label}`)
@@ -159,9 +159,9 @@ describe('LevelMenu', () => {
     session.currentLevel = LEVEL_A
     eventBus.emit('game:stateChanged', { state: 'cleared', previous: 'playing' })
 
-    const next = Array.from(
-      cleared().querySelectorAll<HTMLButtonElement>('.level-menu__button'),
-    ).find((button) => button.textContent === '下一关')!
+    const next = Array.from(cleared().querySelectorAll<HTMLButtonElement>('.ui-button')).find(
+      (button) => button.textContent === '下一关',
+    )!
     expect(next.style.display).not.toBe('none')
 
     next.click()
@@ -174,9 +174,9 @@ describe('LevelMenu', () => {
     session.currentLevel = LEVEL_B
     eventBus.emit('game:stateChanged', { state: 'cleared', previous: 'playing' })
 
-    const next = Array.from(
-      cleared().querySelectorAll<HTMLButtonElement>('.level-menu__button'),
-    ).find((button) => button.textContent === '下一关')!
+    const next = Array.from(cleared().querySelectorAll<HTMLButtonElement>('.ui-button')).find(
+      (button) => button.textContent === '下一关',
+    )!
 
     expect(next.style.display).toBe('none')
   })

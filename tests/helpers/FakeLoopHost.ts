@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 
+import { cameraConfig } from '../../src/config/camera'
+import { engineConfig } from '../../src/config/engine'
 import type { Engine } from '../../src/core/Engine'
 
 // The engine's fixed step.
-const FIXED_DT = 1 / 60
+const FIXED_DT = engineConfig.fixedDeltaTime
 type FrameCallback = (deltaTime: number) => void
 
 /**
@@ -15,10 +17,10 @@ export class FakeLoopHost {
   // Matches the Engine's camera, so pointer-ray math in tests behaves like the
   // game. Node-run tests have no window; fall back to the game's 16:9 aspect.
   private readonly camera = new THREE.PerspectiveCamera(
-    75,
+    cameraConfig.fovDegrees,
     typeof window === 'undefined' ? 16 / 9 : window.innerWidth / window.innerHeight,
-    0.1,
-    1000,
+    cameraConfig.near,
+    cameraConfig.far,
   )
   private readonly fixedCallbacks = new Set<FrameCallback>()
   private readonly frameCallbacks = new Set<FrameCallback>()

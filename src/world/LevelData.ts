@@ -2,6 +2,13 @@ import * as THREE from 'three'
 
 import type { LevelTuning } from '../config/level'
 
+/**
+ * The level data model: the JSON-serializable types one level definition is
+ * made of, plus the tuple → Vector3 conversion its consumers share. Level
+ * generation (the boundary walls, in World) and gameplay judgment (the goal
+ * check, in GameSession) live with their consumers.
+ */
+
 /** Plain three-component vector tuple so level definitions stay JSON-serializable. */
 type Vec3 = readonly [number, number, number]
 
@@ -77,7 +84,7 @@ interface LevelEnvironmentSpec {
  * Playable interior bounds for auto-generating non-overlapping invisible air
  * walls around the level perimeter and overhead.
  */
-interface LevelBoundsSpec {
+export interface LevelBoundsSpec {
   readonly minX: number
   readonly maxX: number
   readonly minZ: number
@@ -114,89 +121,4 @@ export interface LevelData {
 /** Convert a plain Vec3 tuple into a fresh THREE.Vector3. */
 export function toVector3(tuple: Vec3): THREE.Vector3 {
   return new THREE.Vector3(tuple[0], tuple[1], tuple[2])
-}
-
-/**
- * Generate non-overlapping invisible air walls enclosing the given interior box
- * (four side walls plus a ceiling, and an optional floor placed 0.1 m below
- * `minY` so it never forms a spurious face-flush support with level geometry).
- */
-export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
-  const thickness = bounds.thickness ?? 1
-  const width = bounds.maxX - bounds.minX
-  const depth = bounds.maxZ - bounds.minZ
-  const height = bounds.maxY - bounds.minY
-  const midX = (bounds.minX + bounds.maxX) / 2
-  const midY = (bounds.minY + bounds.maxY) / 2
-  const midZ = (bounds.minZ + bounds.maxZ) / 2
-
-  const walls: LevelBlockSpec[] = [
-    // North (-Z) and south (+Z) walls cover the corners too.
-    {
-      center: [midX, midY, bounds.minZ - thickness / 2],
-      size: [width + thickness * 2, height, thickness],
-      fixed: true,
-      invisible: true,
-    },
-    {
-      center: [midX, midY, bounds.maxZ + thickness / 2],
-      size: [width + thickness * 2, height, thickness],
-      fixed: true,
-      invisible: true,
-    },
-    // East (+X) and west (-X) walls fit cleanly between north and south.
-    {
-      center: [bounds.maxX + thickness / 2, midY, midZ],
-      size: [thickness, height, depth],
-      fixed: true,
-      invisible: true,
-    },
-    {
-      center: [bounds.minX - thickness / 2, midY, midZ],
-      size: [thickness, height, depth],
-      fixed: true,
-      invisible: true,
-    },
-    // Ceiling sits flush above the four side walls.
-    {
-      center: [midX, bounds.maxY + thickness / 2, midZ],
-      size: [width + thickness * 2, thickness, depth + thickness * 2],
-      fixed: true,
-      invisible: true,
-    },
-  ]
-
-  if (bounds.includeFloor) {
-    walls.push({
-      center: [midX, bounds.minY - 0.1 - thickness / 2, midZ],
-      size: [width + thickness * 2, thickness, depth + thickness * 2],
-      fixed: true,
-      invisible: true,
-    })
-  }
-
-  return walls
-}
-
-/**
- * Check whether a vertical cylinder centered at `position` overlaps the
- * axis-aligned goal zone.
- */
-export function isInsideGoal(
-  position: THREE.Vector3,
-  radius: number,
-  halfHeight: number,
-  goal: LevelGoalSpec,
-): boolean {
-  const hx = goal.size[0] / 2
-  const hy = goal.size[1] / 2
-  const hz = goal.size[2] / 2
-  const minY = goal.center[1] - hy
-  const maxY = goal.center[1] + hy
-  if (position.y + halfHeight < minY || position.y - halfHeight > maxY) {
-    return false
-  }
-  const dx = Math.max(0, Math.abs(position.x - goal.center[0]) - hx)
-  const dz = Math.max(0, Math.abs(position.z - goal.center[2]) - hz)
-  return dx * dx + dz * dz <= radius * radius
 }

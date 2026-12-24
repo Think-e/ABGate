@@ -2,6 +2,7 @@ import type { GameFlowState } from '../core/EventBus'
 import { eventBus } from '../core/EventBus'
 import { LEVELS } from '../levels'
 import type { LevelData } from '../world/LevelData'
+import { addButton, el, setText } from './dom'
 
 /**
  * The slice of `GameSession` the menu drives; `GameSession` satisfies it
@@ -13,13 +14,6 @@ export interface LevelMenuController {
   startLevel(level: LevelData): void
   restart(): void
   openMenu(): void
-}
-
-/** Update a DOM text node only when its string has changed. */
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text
-  }
 }
 
 /**
@@ -56,53 +50,41 @@ export class LevelMenu {
   constructor(session: LevelMenuController, container: HTMLElement) {
     this.session = session
 
-    this.root = document.createElement('div')
-    this.root.className = 'level-menu'
+    this.root = el('div', 'level-menu')
 
-    this.panel = document.createElement('div')
-    this.panel.className = 'level-menu__panel'
+    this.panel = el('div', 'level-menu__panel')
 
-    const title = document.createElement('div')
-    title.className = 'level-menu__title'
-    title.textContent = '选择关卡'
+    const title = el('div', 'level-menu__title', '选择关卡')
 
-    const cards = document.createElement('div')
-    cards.className = 'level-menu__cards'
+    const cards = el('div', 'level-menu__cards')
     for (const level of LEVELS) {
       cards.appendChild(this.addCard(level))
     }
 
     this.panel.append(title, cards)
 
-    this.cleared = document.createElement('div')
-    this.cleared.className = 'level-menu__cleared'
+    this.cleared = el('div', 'level-menu__cleared')
 
-    const clearedTitle = document.createElement('div')
-    clearedTitle.className = 'level-menu__cleared-title'
-    clearedTitle.textContent = '过关！'
-    this.clearedLevel = document.createElement('span')
-    this.clearedLevel.className = 'level-menu__cleared-level'
+    const clearedTitle = el('div', 'level-menu__cleared-title', '过关！')
+    this.clearedLevel = el('span', 'level-menu__cleared-level')
 
-    const clearedActions = document.createElement('div')
-    clearedActions.className = 'level-menu__actions'
-    this.addButton(clearedActions, '重玩', () => this.session.restart())
-    this.nextButton = this.addButton(clearedActions, '下一关', () => {
+    const clearedActions = el('div', 'level-menu__actions')
+    addButton(clearedActions, 'ui-button', '重玩', () => this.session.restart())
+    this.nextButton = addButton(clearedActions, 'ui-button', '下一关', () => {
       const next = this.nextLevel()
       if (next) {
         this.session.startLevel(next)
       }
     })
-    this.addButton(clearedActions, '选关', () => this.session.openMenu())
+    addButton(clearedActions, 'ui-button', '选关', () => this.session.openMenu())
 
     this.cleared.append(clearedTitle, this.clearedLevel, clearedActions)
 
-    this.status = document.createElement('div')
-    this.status.className = 'level-menu__status'
-    this.levelName = document.createElement('span')
-    this.levelName.className = 'level-menu__level-name'
+    this.status = el('div', 'level-menu__status')
+    this.levelName = el('span', 'level-menu__level-name')
     this.status.appendChild(this.levelName)
-    this.addButton(this.status, '重开', () => this.session.restart())
-    this.addButton(this.status, '选关', () => this.session.openMenu())
+    addButton(this.status, 'ui-button', '重开', () => this.session.restart())
+    addButton(this.status, 'ui-button', '选关', () => this.session.openMenu())
 
     this.root.append(this.panel, this.cleared, this.status)
     container.appendChild(this.root)
@@ -151,29 +133,12 @@ export class LevelMenu {
 
   /** Add one level card; clicking it starts that level. */
   private addCard(level: LevelData): HTMLButtonElement {
-    const card = document.createElement('button')
-    card.className = 'level-menu__card'
-
-    const name = document.createElement('span')
-    name.className = 'level-menu__card-name'
-    name.textContent = level.name
-
-    const description = document.createElement('span')
-    description.className = 'level-menu__card-desc'
-    description.textContent = level.description ?? ''
+    const card = el('button', 'level-menu__card')
+    const name = el('span', 'level-menu__card-name', level.name)
+    const description = el('span', 'level-menu__card-desc', level.description ?? '')
 
     card.append(name, description)
     card.addEventListener('click', () => this.session.startLevel(level))
     return card
-  }
-
-  /** Add one plain button running `onClick`. */
-  private addButton(parent: HTMLElement, label: string, onClick: () => void): HTMLButtonElement {
-    const button = document.createElement('button')
-    button.className = 'level-menu__button'
-    button.textContent = label
-    button.addEventListener('click', onClick)
-    parent.appendChild(button)
-    return button
   }
 }

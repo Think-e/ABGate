@@ -1,13 +1,16 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
+import { engineConfig } from '../../src/config/engine'
+import { physicsConfig } from '../../src/config/physics'
+import { playerConfig } from '../../src/config/player'
 import { eventBus } from '../../src/core/EventBus'
 import { LEVELS, SANDBOX } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import type { LevelData } from '../../src/world/LevelData'
-import { buildBoundaryWalls, isInsideGoal, toVector3 } from '../../src/world/LevelData'
+import { toVector3 } from '../../src/world/LevelData'
 import { Searchlights } from '../../src/world/Searchlights'
-import { World } from '../../src/world/World'
+import { buildBoundaryWalls, World } from '../../src/world/World'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 
 // 17 visible solids, plus 14 invisible colliders enclosing the world: 4 side
@@ -15,9 +18,15 @@ import { FakeLoopHost } from '../helpers/FakeLoopHost'
 // air ceiling.
 const EXPECTED_VISIBLE_BLOCKS = 17
 const EXPECTED_COLLIDERS = 31
-// The character cylinder standing at a level's spawn, sized as `Player` shapes
-// it.
-const CHARACTER_SHAPE = { radius: 0.5, halfHeight: 1.1 }
+// The engine's fixed step, and the character cylinder standing at a level's
+// spawn, the gravity it falls with, and the contact gap it keeps — all as the
+// game reads them from src/config.
+const DT = engineConfig.fixedDeltaTime
+const CHARACTER_SHAPE = playerConfig.characterShape
+const GRAVITY = playerConfig.gravityPerSecondSquared
+const SKIN = physicsConfig.contactSkin
+// Rest height of the character standing on a surface whose top is at y = 0.
+const REST_HEIGHT = CHARACTER_SHAPE.halfHeight + SKIN
 
 /**
  * Build a world over `level`, by default the sandbox the block counts above
@@ -31,28 +40,39 @@ function buildWorld(level: LevelData = SANDBOX) {
   return { host, scene: host.getScene(), physics, world }
 }
 
+/**
+ * Every descendant of the scene that is a `kind`, wherever the world nested
+ * it: level objects gather under the world's `levelRoot` group, while the
+ * renderers' pools sit at the scene's top level.
+ */
+function descendants<T extends THREE.Object3D>(
+  scene: THREE.Scene,
+  kind: abstract new (...args: never[]) => T,
+): T[] {
+  const found: T[] = []
+  scene.traverse((child) => {
+    if (child instanceof kind) found.push(child)
+  })
+  return found
+}
+
 /** The level's sun (or moon): the one directional light. */
 function directionalLightOf(scene: THREE.Scene): THREE.DirectionalLight {
-  const light = scene.children.find(
-    (child): child is THREE.DirectionalLight => child instanceof THREE.DirectionalLight,
-  )
+  const light = descendants(scene, THREE.DirectionalLight)[0]
   expect(light, 'the level should bring a directional light').toBeDefined()
   return light!
 }
 
 /** Every light that owns a shadow map: the directional light and the searchlights. */
 function shadowCasters(scene: THREE.Scene): (THREE.DirectionalLight | THREE.SpotLight)[] {
-  return scene.children.filter(
-    (child): child is THREE.DirectionalLight | THREE.SpotLight =>
-      (child instanceof THREE.DirectionalLight || child instanceof THREE.SpotLight) &&
-      child.castShadow,
-  )
+  return [
+    ...descendants(scene, THREE.DirectionalLight),
+    ...descendants(scene, THREE.SpotLight),
+  ].filter((light) => light.castShadow)
 }
 
 function instancedMeshes(scene: THREE.Scene): THREE.InstancedMesh[] {
-  return scene.children.filter(
-    (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
-  )
+  return descendants(scene, THREE.InstancedMesh)
 }
 
 describe('World', () => {
@@ -63,7 +83,7 @@ describe('World', () => {
     const instanceCount = meshes.reduce((sum, mesh) => sum + mesh.count, 0)
     expect(instanceCount).toBe(EXPECTED_VISIBLE_BLOCKS)
     expect(physics.blockCount).toBe(EXPECTED_COLLIDERS)
-    const lights = scene.children.filter((child) => child instanceof THREE.Light)
+    const lights = descendants(scene, THREE.Light)
     expect(lights).toHaveLength(4) // ambient + directional + two searchlight spots
     const spots = lights.filter((light) => light instanceof THREE.SpotLight)
     expect(spots).toHaveLength(2)
@@ -77,7 +97,7 @@ describe('World', () => {
     // Same zero-bias rule as the searchlights: no light leak at contacts.
     expect(directional.shadow.bias).toBe(0)
     expect(directional.shadow.normalBias).toBe(0)
-    expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(1)
+    expect(descendants(scene, THREE.GridHelper)).toHaveLength(1)
     expect(meshes.length).toBeGreaterThan(0)
     // Invisible air walls exist only as colliders: a ray aimed -z from inside
     // the arena hits the north wall's inner face 1 m away, and a ray fired
@@ -157,13 +177,42 @@ describe('World', () => {
     const { physics } = buildWorld()
     const position = new THREE.Vector3(0, 1.15, 0)
 
-    const result = physics.moveCharacter(position, new THREE.Vector3(0, -1, 0), 1 / 60, {
-      radius: CHARACTER_SHAPE.radius,
-      halfHeight: CHARACTER_SHAPE.halfHeight,
-    })
+    const result = physics.moveCharacter(position, new THREE.Vector3(0, -1, 0), DT, CHARACTER_SHAPE)
 
     expect(result.grounded).toBe(true)
     expect(position.y).toBeCloseTo(1.15)
+  })
+
+  /** Walk the loaded sandbox from `start`: hold forward, re-apply gravity, as the player does. */
+  function walk(physics: PhysicsWorld, start: THREE.Vector3, steps: number): THREE.Vector3 {
+    const velocity = new THREE.Vector3()
+    for (let step = 0; step < steps; step++) {
+      velocity.set(5, Math.max(velocity.y - GRAVITY * DT, -30), 0)
+      physics.moveCharacter(start, velocity, DT, CHARACTER_SHAPE)
+    }
+    return start
+  }
+
+  it('stops a walking character at the boundary air walls', () => {
+    const { physics } = buildWorld()
+    // Invisible walls stand at x = ±24, so a minute's walk forward ends
+    // against the east one instead of leaving the level.
+    const position = walk(physics, new THREE.Vector3(0, REST_HEIGHT, 0), 3600)
+
+    expect(position.x).toBeCloseTo(24 - CHARACTER_SHAPE.radius - SKIN)
+    expect(position.y).toBeCloseTo(REST_HEIGHT)
+    expect(position.z).toBeCloseTo(0)
+  })
+
+  it('stops a character walking the pit floor at the trench end plugs', () => {
+    const { physics } = buildWorld()
+    // The trench (pit floor top at y = -2.5) is capped at both ends, so the
+    // player cannot walk out under the side air walls.
+    const position = walk(physics, new THREE.Vector3(0, REST_HEIGHT - 2.5, -8.5), 3600)
+
+    expect(position.x).toBeCloseTo(24 - CHARACTER_SHAPE.radius - SKIN)
+    expect(position.y).toBeCloseTo(REST_HEIGHT - 2.5)
+    expect(position.z).toBeCloseTo(-8.5)
   })
 
   it('loads nothing on construction, so no load happens before a listener exists', () => {
@@ -264,7 +313,7 @@ describe('World', () => {
     // 2 visible blocks + 5 generated boundary walls (4 sides + ceiling).
     expect(physics.blockCount).toBe(7)
     expect(world.blockRenderer.instanceCount).toBe(2)
-    expect(scene.children.filter((child) => child instanceof THREE.GridHelper)).toHaveLength(0)
+    expect(descendants(scene, THREE.GridHelper)).toHaveLength(0)
     expect(physics.checkInvariants()).toEqual([])
 
     // Unload clears scene and physics, while keeping the world reusable.
@@ -284,10 +333,7 @@ describe('World', () => {
 
       expect(physics.checkInvariants(), level.id).toEqual([])
       const pos = toVector3(level.spawn.position)
-      const result = physics.moveCharacter(pos, new THREE.Vector3(0, -1, 0), 1 / 60, {
-        radius: CHARACTER_SHAPE.radius,
-        halfHeight: CHARACTER_SHAPE.halfHeight,
-      })
+      const result = physics.moveCharacter(pos, new THREE.Vector3(0, -1, 0), DT, CHARACTER_SHAPE)
       expect(result.grounded, `${level.id} spawn should have support`).toBe(true)
       // Lamps stand at their initial yaw right after load: a fresh spawn must
       // open out of every beam, or the level starts as an instant damage tick.
@@ -376,16 +422,5 @@ describe('World', () => {
       })
     }
     expect(physics.checkInvariants()).toEqual([])
-  })
-
-  it('isInsideGoal detects cylinder overlap with the goal zone', () => {
-    const goal = { center: [0, 1.5, -10] as const, size: [3, 3, 3] as const }
-    expect(isInsideGoal(new THREE.Vector3(0, 1.15, -10), 0.5, 1.1, goal)).toBe(true)
-    // Edge overlap within cylinder radius (goal x extends to ±1.5).
-    expect(isInsideGoal(new THREE.Vector3(1.9, 1.15, -10), 0.5, 1.1, goal)).toBe(true)
-    // Outside horizontally.
-    expect(isInsideGoal(new THREE.Vector3(2.2, 1.15, -10), 0.5, 1.1, goal)).toBe(false)
-    // Above vertically (goal y extends to 3.0; feet at 3.2).
-    expect(isInsideGoal(new THREE.Vector3(0, 4.3, -10), 0.5, 1.1, goal)).toBe(false)
   })
 })
