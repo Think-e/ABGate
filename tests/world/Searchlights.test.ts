@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import type { DamageSource } from '../../src/config/damage'
 import { resolveLevelTuning } from '../../src/config/level'
-import type { DamageSource } from '../../src/core/EventBus'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import type { LevelSearchlightSpec } from '../../src/world/LevelData'
 import { Searchlights } from '../../src/world/Searchlights'

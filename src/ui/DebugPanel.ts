@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 
 import { uiConfig } from '../config/ui'
-import { eventBus } from '../core/EventBus'
 import { isActionKey } from '../core/InputManager'
 import type { Player } from '../entities/Player'
 import type { PlayerRenderer } from '../entities/PlayerRenderer'
+import { eventBus } from '../events'
 import { el, setText } from './dom'
 
 /** Format a number to fixed decimal places without a signed "-0" display. */

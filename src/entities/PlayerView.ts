@@ -3,9 +3,9 @@ import * as THREE from 'three'
 import type { ViewMode } from '../config/camera'
 import type { ViewPitchSpec } from '../config/player'
 import { playerConfig } from '../config/player'
-import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
 import { wrapAngle } from '../core/math'
+import { eventBus } from '../events'
 
 /**
  * The player's view state, held by `Player`: the view mode (third person

@@ -1,3 +1,6 @@
+/** Where a health deduction came from — declared beside the rules it names. */
+export type DamageSource = 'fall' | 'headImpact' | 'searchlight'
+
 /**
  * Settle-frame damage rules, applied by `PlayerDamage`
  * (src/entities/PlayerDamage.ts), which the wiring feeds the events' numbers.

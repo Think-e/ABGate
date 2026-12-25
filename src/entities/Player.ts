@@ -1,11 +1,38 @@
 import * as THREE from 'three'
 
 import { playerConfig } from '../config/player'
-import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
 import { yawForward, yawRight } from '../core/math'
+import { eventBus } from '../events'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { PlayerView } from './PlayerView'
+
+/**
+ * The player's movement-line events, declared by their emitter; the full
+ * catalog is the aggregate in `src/events.ts`.
+ */
+export interface PlayerEvents {
+  'player:spawned': { position: THREE.Vector3 }
+  /**
+   * The character transitioned from airborne to grounded; fall damage is
+   * derived from `fallDistance`.
+   */
+  'player:landed': { fallDistance: number }
+  /**
+   * A wall removed more than the impact threshold of speed this step; raised
+   * once per impact — a held key pressing into the wall keeps removing only a
+   * damped residue, below the threshold, so it does not re-raise this. The
+   * payload is the removed speed beyond that threshold: the amount both
+   * reactions (camera shake, impact sound) scale with.
+   */
+  'player:hitWall': { excessSpeed: number }
+  /**
+   * The character launched into a jump this fixed step. Buffered jumps
+   * (pressed slightly before landing) and coyote jumps (pressed shortly after
+   * leaving ground) count; a press that never finds ground does not.
+   */
+  'player:jumped': Record<string, never>
+}
 
 /**
  * The player's simulation: smoothed movement, gravity, and jumping at the

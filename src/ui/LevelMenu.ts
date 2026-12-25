@@ -1,6 +1,6 @@
-import type { GameFlowState } from '../core/EventBus'
-import { eventBus } from '../core/EventBus'
+import { eventBus } from '../events'
 import { LEVELS } from '../levels'
+import type { GameFlowState } from '../session/GameSession'
 import type { LevelData } from '../world/LevelData'
 import { addButton, el, setText } from './dom'
 

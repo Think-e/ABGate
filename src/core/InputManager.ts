@@ -1,5 +1,3 @@
-import { eventBus } from './EventBus'
-
 // Logical actions mapped to the physical KeyboardEvent.codes that trigger
 // them; rebinding a control means editing this table.
 export const ACTIONS = {
@@ -66,10 +64,35 @@ export function isMouseActionButton(button: number, action: MouseActionName): bo
   return (MOUSE_ACTIONS[action] as readonly number[]).includes(button)
 }
 
+/**
+ * The events core itself emits: raw keyboard and mouse forwarding, under the
+ * DOM names. They carry physical codes and button numbers only — no action
+ * name crosses the bus.
+ */
+export interface InputEvents {
+  'input:keyDown': { code: string }
+  'input:keyUp': { code: string }
+  'input:keyRepeat': { code: string }
+  'input:mouseDown': { button: number }
+  'input:mouseUp': { button: number }
+  'input:mouseMove': { deltaX: number; deltaY: number }
+  'input:wheel': { deltaY: number }
+}
+
+/**
+ * The slice of the event bus the input manager emits through, injected at
+ * `init` — core holds no bus import. The full-catalog `eventBus`
+ * (src/events.ts) satisfies this structurally.
+ */
+export interface InputEventSink {
+  emit<K extends keyof InputEvents>(event: K, payload: InputEvents[K]): void
+}
+
 export class InputManager {
   private readonly pressedKeys = new Set<string>()
   private readonly pressedMouseButtons = new Set<number>()
   private canvas: HTMLElement | null = null
+  private sink: InputEventSink | null = null
   private isInitialized = false
   private lastMouseX = 0
   private lastMouseY = 0
@@ -94,12 +117,12 @@ export class InputManager {
     }
 
     if (event.repeat) {
-      eventBus.emit('input:keyRepeat', { code: event.code })
+      this.sink?.emit('input:keyRepeat', { code: event.code })
       return
     }
 
     this.pressedKeys.add(event.code)
-    eventBus.emit('input:keyDown', { code: event.code })
+    this.sink?.emit('input:keyDown', { code: event.code })
   }
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
@@ -119,7 +142,7 @@ export class InputManager {
       return
     }
 
-    eventBus.emit('input:keyUp', { code: event.code })
+    this.sink?.emit('input:keyUp', { code: event.code })
   }
 
   private readonly handleBlur = (_event: FocusEvent): void => {
@@ -143,7 +166,7 @@ export class InputManager {
 
     this.pressedMouseButtons.add(event.button)
     this.updateMousePosition(event)
-    eventBus.emit('input:mouseDown', { button: event.button })
+    this.sink?.emit('input:mouseDown', { button: event.button })
   }
 
   private readonly handleMouseUp = (event: MouseEvent): void => {
@@ -152,7 +175,7 @@ export class InputManager {
     }
 
     this.updateMousePosition(event)
-    eventBus.emit('input:mouseUp', { button: event.button })
+    this.sink?.emit('input:mouseUp', { button: event.button })
   }
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
@@ -164,7 +187,7 @@ export class InputManager {
     const deltaY = this.hasMousePosition ? event.clientY - this.lastMouseY : 0
     this.updateMousePosition(event)
 
-    eventBus.emit('input:mouseMove', { deltaX, deltaY })
+    this.sink?.emit('input:mouseMove', { deltaX, deltaY })
   }
 
   private readonly handleWheel = (event: WheelEvent): void => {
@@ -174,7 +197,7 @@ export class InputManager {
       return
     }
 
-    eventBus.emit('input:wheel', { deltaY: event.deltaY })
+    this.sink?.emit('input:wheel', { deltaY: event.deltaY })
   }
 
   private readonly handleContextMenu = (event: MouseEvent): void => {
@@ -195,13 +218,13 @@ export class InputManager {
    */
   private releaseAll(): void {
     for (const code of this.pressedKeys) {
-      eventBus.emit('input:keyUp', { code })
+      this.sink?.emit('input:keyUp', { code })
     }
 
     this.pressedKeys.clear()
 
     for (const button of this.pressedMouseButtons) {
-      eventBus.emit('input:mouseUp', { button })
+      this.sink?.emit('input:mouseUp', { button })
     }
 
     this.pressedMouseButtons.clear()
@@ -217,13 +240,15 @@ export class InputManager {
   /**
    * Attach keyboard and mouse listeners, and block the context menu on the canvas.
    * @param canvas The renderer canvas whose context menu is suppressed.
+   * @param sink The event bus slice the input events are emitted through.
    */
-  init(canvas: HTMLElement): void {
+  init(canvas: HTMLElement, sink: InputEventSink): void {
     if (this.isInitialized) {
       return
     }
 
     this.canvas = canvas
+    this.sink = sink
     window.addEventListener('keydown', this.handleKeyDown)
     window.addEventListener('keyup', this.handleKeyUp)
     window.addEventListener('blur', this.handleBlur)
@@ -321,6 +346,7 @@ export class InputManager {
       this.isInitialized = false
     }
 
+    this.sink = null
     this.pressedKeys.clear()
     this.pressedMouseButtons.clear()
     this.hasMousePosition = false

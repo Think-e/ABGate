@@ -4,10 +4,9 @@ import type { ResolvedLevelTuning } from '../config/level'
 import type { ManaCosts } from '../config/manipulation'
 import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
-import type { ManipulationStepFeedback } from '../core/EventBus'
-import { eventBus } from '../core/EventBus'
 import { input, isActionKey, isMouseActionButton } from '../core/InputManager'
 import { toLocal, wrapAngle, yawForward, yawRight } from '../core/math'
+import { eventBus } from '../events'
 import type { Block, BlockShape } from '../systems/Blocks'
 import { blockVolume, distanceToFootprint } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
@@ -18,6 +17,43 @@ import { SelectionHighlight } from './SelectionHighlight'
 // The mana costs are instance state: a level tunes them (see `applyTuning`,
 // wired to `world:loaded` in game.ts); every other number comes from
 // src/config/manipulation.ts, read directly at its use site.
+
+/**
+ * Per-step feedback of the held-block manipulations that run while a key is
+ * held (rotation, keyboard carry). Shared by `manipulation:rotated` and
+ * `manipulation:moved`; the position is the held block's live simulation
+ * position.
+ */
+export interface ManipulationStepFeedback {
+  /** The held block's live simulation position; not retained by subscribers. */
+  position: THREE.Vector3
+  /** The held block's full volume in m³. */
+  volume: number
+  /** What this step actually applied: radians turned, or meters moved. */
+  applied: number
+  /** Whether the step was fully stopped by an obstruction (nothing applied). */
+  blocked: boolean
+}
+
+/**
+ * The manipulation events, declared by their emitter. The payloads reuse one
+ * scratch object per event, so subscribers must read them in the handler and
+ * never retain references.
+ */
+export interface ManipulationEvents {
+  /** A free block was taken into the hold. `volume` is the block's full volume in m³. */
+  'manipulation:selected': { position: THREE.Vector3; volume: number }
+  /** One stretch notch was committed; `amount` is the signed meters applied. */
+  'manipulation:stretched': { position: THREE.Vector3; volume: number; amount: number }
+  /**
+   * Raised every fixed step while a rotation key is held and affordable:
+   * `applied` is the radians actually turned this step, `blocked` is whether
+   * none was (the block is pressed against a neighbor or the character).
+   */
+  'manipulation:rotated': ManipulationStepFeedback
+  /** Same contract as `rotated`, for the arrow-key carry: `applied` is meters. */
+  'manipulation:moved': ManipulationStepFeedback
+}
 
 /**
  * The pool manipulation costs are charged to, kept narrow so any vitals

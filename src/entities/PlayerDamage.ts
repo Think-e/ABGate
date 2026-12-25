@@ -1,7 +1,6 @@
-import type { DamageConfig } from '../config/damage'
+import type { DamageConfig, DamageSource } from '../config/damage'
 import { damageConfig } from '../config/damage'
 import type { ResolvedLevelTuning } from '../config/level'
-import type { DamageSource } from '../core/EventBus'
 import type { PlayerVitals } from './PlayerVitals'
 
 /**

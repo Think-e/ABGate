@@ -1,5 +1,5 @@
-import type { GameFlowState } from '../core/EventBus'
-import { eventBus } from '../core/EventBus'
+import { eventBus } from '../events'
+import type { GameFlowState } from '../session/GameSession'
 import { addButton, el } from './dom'
 import { keysOf, keysOfAll, mouseLabel, WHEEL_LABEL } from './KeyLabels'
 

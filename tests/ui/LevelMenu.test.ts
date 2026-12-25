@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GameFlowState } from '../../src/core/EventBus'
-import { eventBus } from '../../src/core/EventBus'
+import { eventBus } from '../../src/events'
+import type { GameFlowState } from '../../src/session/GameSession'
 import type { LevelMenuController } from '../../src/ui/LevelMenu'
 import { LevelMenu } from '../../src/ui/LevelMenu'
 import type { LevelData } from '../../src/world/LevelData'

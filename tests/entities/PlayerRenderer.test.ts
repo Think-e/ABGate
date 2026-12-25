@@ -6,6 +6,7 @@ import { input } from '../../src/core/InputManager'
 import type { CharacterBody, CharacterFrameState } from '../../src/entities/character/CharacterBody'
 import { Player } from '../../src/entities/Player'
 import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
+import { eventBus } from '../../src/events'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { press, release } from '../helpers/inputEvents'
@@ -47,7 +48,7 @@ function jump(): void {
 }
 
 beforeEach(() => {
-  input.init(document.createElement('canvas'))
+  input.init(document.createElement('canvas'), eventBus)
   host = new FakeLoopHost()
   spawnOn(GROUND)
 })

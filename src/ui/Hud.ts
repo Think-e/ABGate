@@ -1,7 +1,7 @@
 import { uiConfig } from '../config/ui'
-import { eventBus } from '../core/EventBus'
 import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
+import { eventBus } from '../events'
 import { el, setText } from './dom'
 import { keysOf } from './KeyLabels'
 

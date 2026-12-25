@@ -4,10 +4,11 @@ import { Engine } from './core/Engine'
 import { input } from './core/InputManager'
 import { WebAudioSink } from './core/WebAudioSink'
 import { loadCharacter } from './entities/character/MixamoAssets'
+import { eventBus } from './events'
 import { createGame } from './game'
 
 const engine = new Engine()
-input.init(engine.getRenderer().domElement)
+input.init(engine.getRenderer().domElement, eventBus)
 
 // Every system, wired together in createGame; the game opens in the level menu.
 // The rigged character replaces the capsule once the GLB is loaded; until

@@ -3,11 +3,11 @@ import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
-import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { freeManaPool, Manipulation } from '../../src/entities/Manipulation'
 import { Player } from '../../src/entities/Player'
 import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
+import { eventBus } from '../../src/events'
 import { blocksOverlap, distanceToFootprint } from '../../src/systems/Blocks'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -31,7 +31,7 @@ let manipulation: Manipulation
 let target: ReturnType<PhysicsWorld['addBlock']>
 
 beforeEach(() => {
-  input.init(document.createElement('canvas'))
+  input.init(document.createElement('canvas'), eventBus)
   host = new FakeLoopHost()
   physics = new PhysicsWorld()
   physics.addBlock({

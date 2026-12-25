@@ -2,10 +2,10 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { eventBus } from '../../src/core/EventBus'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { Player } from '../../src/entities/Player'
 import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
+import { eventBus } from '../../src/events'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
 import { mouse, press, release } from '../helpers/inputEvents'
@@ -78,7 +78,7 @@ function expectPosition(x: number, y: number, z: number): void {
 }
 
 beforeEach(() => {
-  input.init(document.createElement('canvas'))
+  input.init(document.createElement('canvas'), eventBus)
   host = new FakeLoopHost()
   spawnOn(GROUND)
 })

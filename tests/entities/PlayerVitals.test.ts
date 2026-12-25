@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import type { DamageSource } from '../../src/config/damage'
 import { resolveLevelTuning } from '../../src/config/level'
 import type { VitalsConfig } from '../../src/config/vitals'
-import type { DamageSource } from '../../src/core/EventBus'
-import { eventBus } from '../../src/core/EventBus'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
+import { eventBus } from '../../src/events'
 
 // Slightly above the fixed step, so a single step registers as elapsed time.
 const STEP = 1 / 60 + 1e-9

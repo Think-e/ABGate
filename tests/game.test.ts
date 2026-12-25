@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cameraConfig } from '../src/config/camera'
 import type { LevelTuning } from '../src/config/level'
-import { eventBus } from '../src/core/EventBus'
 import { input, MouseButton } from '../src/core/InputManager'
 import { CameraShake } from '../src/entities/camera/CameraShake'
 import type { CharacterBody } from '../src/entities/character/CharacterBody'
+import { eventBus } from '../src/events'
 import type { Game } from '../src/game'
 import { createGame } from '../src/game'
 import { LEVELS } from '../src/levels'
@@ -60,7 +60,7 @@ let game: Game
 let crate: Block
 
 beforeEach(() => {
-  input.init(document.createElement('canvas'))
+  input.init(document.createElement('canvas'), eventBus)
   host = new FakeLoopHost()
   game = createGame(host.asEngine(), { initialLevel: makeLevel('a') })
   // The game opens in the menu over its backdrop level; start that level, as

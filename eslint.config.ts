@@ -8,19 +8,24 @@ import tseslint from 'typescript-eslint'
 // The directory layers of src/, bottom first (design.md, 代码结构): a module
 // imports only from its own layer and the layers below it, `import type`
 // included. Names in one row share a layer and may import each other. Adding a
-// layer, or allowing an exception, is a change to this table.
+// layer, or allowing an exception, is a change to this table. `ui` / `audio`
+// sit above `session` because they listen to its `game:*` events; `session`
+// imports neither of them (2026-12-24 swap).
 const LAYERS = [
   ['config'],
   ['core'],
   ['systems'],
   ['entities', 'world'],
   ['levels'],
-  ['ui', 'audio'],
   ['session'],
+  ['ui', 'audio'],
 ]
 
 // src/game.ts and src/main.ts sit above every layer, `game` below `main`. They
-// get no rule of their own: nothing above them is worth sealing.
+// get no rule of their own: nothing above them is worth sealing. src/events.ts
+// sits above every layer too (the event-catalog aggregate and the shared
+// `eventBus` singleton) but is imported from every layer, so it deliberately
+// stays out of the blocked set.
 const TOP_FILES = ['game', 'main']
 
 /** The lint config of one layer: reject every import that would reach upward. */

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 
+import type { DamageSource } from '../config/damage'
 import type { ResolvedLevelTuning } from '../config/level'
 import type { SearchlightTuning } from '../config/searchlights'
 import { searchlightsConfig } from '../config/searchlights'
-import type { DamageSource } from '../core/EventBus'
 import { lookDirection } from '../core/math'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import type { LevelSearchlightSpec } from './LevelData'

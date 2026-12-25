@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { worldConfig } from '../config/world'
 import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
-import { eventBus } from '../core/EventBus'
+import { eventBus } from '../events'
 import { computeAabb } from '../systems/Blocks'
 import type { PhysicsWorld } from '../systems/PhysicsWorld'
 import { BlockRenderer } from './BlockRenderer'
@@ -17,6 +17,20 @@ import type {
 import { toVector3 } from './LevelData'
 import { SearchlightRenderer } from './SearchlightRenderer'
 import type { Searchlights } from './Searchlights'
+
+/** The world's load-cycle events, declared by their emitter. */
+export interface WorldEvents {
+  /**
+   * The level is about to be unloaded. Sent before anything is cleared, so
+   * listeners can still release blocks into the level they belong to.
+   */
+  'world:unloading': Record<string, never>
+  /**
+   * A level finished loading. Sent after `World.currentLevel` is updated, so
+   * listeners can apply level-scoped numbers to the level they belong to.
+   */
+  'world:loaded': Record<string, never>
+}
 
 /**
  * Center and radius of everything in a level: the bounding-sphere radius of

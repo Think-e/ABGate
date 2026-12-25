@@ -1,8 +1,16 @@
+import type { DamageSource } from '../config/damage'
 import type { ResolvedLevelTuning } from '../config/level'
 import type { VitalsConfig } from '../config/vitals'
 import { vitalsConfig } from '../config/vitals'
-import type { DamageSource } from '../core/EventBus'
-import { eventBus } from '../core/EventBus'
+import { eventBus } from '../events'
+
+/** The pool's announcements, declared by their emitter. */
+export interface PlayerVitalsEvents {
+  /** Health was deducted; `health` is the remaining value after the deduction. */
+  'player:damaged': { amount: number; health: number; source: DamageSource }
+  /** Health reached zero; raised once per death. */
+  'player:died': Record<string, never>
+}
 
 /**
  * The character's health (red) and mana (blue) pools, simulated at the fixed

@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { audioConfig } from '../../src/config/audio'
 import type { AudioBus, AudioClipName, AudioSink, PlayOptions } from '../../src/core/AudioSink'
-import { eventBus } from '../../src/core/EventBus'
 import { input } from '../../src/core/InputManager'
+import { eventBus } from '../../src/events'
 import type { Game } from '../../src/game'
 import { createGame } from '../../src/game'
 import type { BlockLanding } from '../../src/systems/PhysicsWorld'
@@ -76,7 +76,7 @@ let game: Game
 let sink: RecordingSink
 
 beforeEach(() => {
-  input.init(document.createElement('canvas'))
+  input.init(document.createElement('canvas'), eventBus)
   sink = new RecordingSink()
   host = new FakeLoopHost()
   game = createGame(host.asEngine(), {

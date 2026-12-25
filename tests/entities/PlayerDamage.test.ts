@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { DamageConfig } from '../../src/config/damage'
+import type { DamageConfig, DamageSource } from '../../src/config/damage'
 import { damageConfig } from '../../src/config/damage'
 import { resolveLevelTuning } from '../../src/config/level'
-import type { DamageSource } from '../../src/core/EventBus'
-import { eventBus } from '../../src/core/EventBus'
 import { PlayerDamage } from '../../src/entities/PlayerDamage'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
+import { eventBus } from '../../src/events'
 
 /**
  * Fresh rules on fresh pools running custom damage numbers: `applyTuning`

@@ -2,11 +2,36 @@ import type * as THREE from 'three'
 
 import { playerConfig } from '../config/player'
 import type { Engine } from '../core/Engine'
-import type { GameFlowState } from '../core/EventBus'
-import { eventBus } from '../core/EventBus'
 import { input, isActionKey } from '../core/InputManager'
+import { eventBus } from '../events'
 import type { LevelData, LevelGoalSpec } from '../world/LevelData'
 import { toVector3 } from '../world/LevelData'
+
+/**
+ * Game flow phases, owned by `GameSession`. Declared by the emitter, in the
+ * layer the session owns, so ui and audio — the layer above it — import them
+ * downward. `manual` is the user manual laid over the flow: it pauses like
+ * the menu and returns to the state it was opened from.
+ */
+export type GameFlowState = 'menu' | 'playing' | 'manual' | 'cleared'
+
+/** The flow's announcements, declared by their emitter. */
+export interface SessionEvents {
+  /**
+   * The game flow entered `state`, leaving `previous`. The initial state is
+   * never announced, so `previous` is always a real state.
+   */
+  'game:stateChanged': { state: GameFlowState; previous: GameFlowState }
+  /**
+   * A fresh run started: the level was loaded, the character respawned, both
+   * pools refilled, and the statistics zeroed. Sent unconditionally at the end
+   * of every `GameSession.startLevel`, including restarts that leave the flow
+   * state at `playing` (those change nothing, so `game:stateChanged` stays
+   * silent). Death respawns are not a new run — the statistics survive them —
+   * and announce through `player:spawned` / the world events instead.
+   */
+  'game:runStarted': { levelId: string }
+}
 
 /**
  * Check whether a vertical cylinder centered at `position` overlaps the

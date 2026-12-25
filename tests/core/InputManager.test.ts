@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { eventBus, type GameEvents } from '../../src/core/EventBus'
 import { InputManager, isActionKey, MouseButton } from '../../src/core/InputManager'
+import { eventBus, type GameEvents } from '../../src/events'
 import { key, mouse } from '../helpers/inputEvents'
 
 let manager: InputManager
@@ -17,7 +17,7 @@ function on<K extends keyof GameEvents>(event: K, handler: (payload: GameEvents[
 beforeEach(() => {
   manager = new InputManager()
   canvas = document.createElement('canvas')
-  manager.init(canvas)
+  manager.init(canvas, eventBus)
 })
 
 afterEach(() => {
@@ -255,7 +255,7 @@ describe('InputManager', () => {
   })
 
   it('attaches its listeners only once', () => {
-    manager.init(canvas)
+    manager.init(canvas, eventBus)
     const keyDown = vi.fn()
     on('input:keyDown', keyDown)
 
