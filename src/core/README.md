@@ -4,9 +4,7 @@
 
 ## `Engine.ts`
 
-场景、相机、渲染器、帧循环：固定步（1/60 s，累积器，每帧最多补 5 步）加每帧回调，`fixedAlpha` 供渲染插值，回调和渲染各自隔离异常；渲染器开启 PCFSoft 阴影贴图；`setSimulationPaused()` 暂停固定步（暂停时不清累积器，画面停在最后一次画的那一帧；每帧照常渲染）；`viewportWidth` / `viewportHeight` 实时读出视口尺寸（2026-12-23，评审 W6：指针拾取改从这里取，entities 不再碰 DOM 全局）
-
-已知问题（暂不修）：three r187 已移除 `PCFSoftShadowMap`，这里设的旧值会被 `WebGLShadowMap.render` 警告一次并降级成 `PCFShadowMap`。
+场景、相机、渲染器、帧循环：固定步（1/60 s，累积器，每帧最多补 5 步）加每帧回调，`fixedAlpha` 供渲染插值，回调和渲染各自隔离异常；渲染器开启 PCF 阴影贴图（`PCFSoftShadowMap` 已从 three 移除，设旧值只会在第一次渲染时被警告一次并降级成 `PCFShadowMap`——2026-12-26 改正）；色调映射与曝光取 `engineConfig`（`toneMapping` / `toneMappingExposure`）：曲线在每个材质的片元着色器里跑，先于 sRGB 输出和雾，所以雾色不变；`setSimulationPaused()` 暂停固定步（暂停时不清累积器，画面停在最后一次画的那一帧；每帧照常渲染）；`viewportWidth` / `viewportHeight` 实时读出视口尺寸（2026-12-23，评审 W6：指针拾取改从这里取，entities 不再碰 DOM 全局）
 
 依赖：three
 

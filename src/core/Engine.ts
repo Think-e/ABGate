@@ -52,8 +52,11 @@ export class Engine {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
     // Searchlight beams cast real shadows; soft edges hide the low map resolution.
+    // PCFSoftShadowMap is gone from three: it warns and falls back to this.
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.toneMapping = engineConfig.toneMapping
+    this.renderer.toneMappingExposure = engineConfig.toneMappingExposure
     document.body.appendChild(this.renderer.domElement)
 
     this.timer = new THREE.Timer()
