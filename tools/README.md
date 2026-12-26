@@ -17,7 +17,7 @@
 
 把 three.js 官方编辑器（threejs.org/editor）存出的场景转成关卡数据文件。流程：在编辑器里摆几何，File > Save 存到 `assets/levels/<id>.json`，然后在仓库根目录跑 `node tools/scene_to_level.mjs assets/levels/<id>.json`，生成 `src/levels/<id>.ts`（文件头写明再生命令和每个数值的来源）。`assets/` 不进 git，入库的是生成结果。
 
-- 映射（脚本文件头有完整说明）：Box 网格进 `blocks`，世界位置是 `center`，几何尺寸乘缩放是 `size`，绕 Y 轴的旋转是 `yaw`（绕 X / Z 的倾斜被丢弃并在报告里列出，物理只收绕竖轴旋转的积木）。物体 userData 的 `movable`、`invisible` 改积木属性，`angularSpeed` 设灯的转速。名为 `SPAWN` 的物体给出 `spawn`（脚本把原点抬高到圆柱中心，绕 Y 的旋转是朝向）；名为 `GOAL` 的 Box 给出 `goal`。SpotLight 给出探照灯（`distance` 是射程，`angle` 是半角，朝向取自它的 Target 物体）；PointLight 只有位置和射程。AmbientLight、DirectionalLight 和场景背景色进 `environment`。灯的颜色和强度不读：编辑器的默认值和游戏默认值不是一个量纲。
+- 映射（脚本文件头有完整说明）：Box 网格进 `blocks`，世界位置是 `center`，几何尺寸乘缩放是 `size`，绕 Y 轴的旋转是 `yaw`（绕 X / Z 的倾斜被丢弃并在报告里列出，物理只收绕竖轴旋转的积木）。物体 userData 的 `movable`、`invisible` 改积木属性，`angularSpeed` 设灯的转速。名为 `SPAWN` 的物体给出 `spawn`（脚本把原点抬高到圆柱中心，绕 Y 的旋转是朝向）；名为 `GOAL` 的 Box 给出 `goal`。SpotLight 给出探照灯（`distance` 是射程，`angle` 是半角，朝向取自它的 Target 物体）；PointLight 只有位置和射程。AmbientLight、DirectionalLight 和场景背景色进 `environment`。雾不由场景给出：生成的关卡不写 `fog`，用 `worldConfig` 的默认距离和本关天色，要改就手调生成文件里的 `environment.fog`。灯的颜色和强度不读：编辑器的默认值和游戏默认值不是一个量纲。
 - 编辑器表达不了的参数写在手写的 `assets/levels/<id>.meta.json`（和场景一样不进 git）：`name`、`description`、`angularSpeed`、`tuning`（按关覆盖的数值）。
 - 场景没写的一律取第一关的值，包括仍是编辑器默认白色的积木的配色。积木默认可动，`--fixed` 反转。场景没有地板时自动生成地面（顶面 y = 0、厚 1 米，在最外侧积木和出生点之外留 3 米）和 `bounds`（空气墙贴地面边缘，顶棚比最高积木顶高 20 米）；`--no-ground` 关掉。
 - 脚本用 Node 直接读 src 里的共享模块取默认值，不手抄。Node 的相对导入必须带扩展名，所以它直接导入的 `core/math.ts`、`config/player.ts`、`levels/palette.ts`、`levels/level1.ts` 里的相对导入都带 `.ts`。

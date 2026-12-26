@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { engineConfig } from '../../src/config/engine'
 import { physicsConfig } from '../../src/config/physics'
 import { playerConfig } from '../../src/config/player'
+import { worldConfig } from '../../src/config/world'
 import { eventBus } from '../../src/events'
 import { LEVELS, SANDBOX } from '../../src/levels'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
@@ -61,6 +62,12 @@ function directionalLightOf(scene: THREE.Scene): THREE.DirectionalLight {
   const light = descendants(scene, THREE.DirectionalLight)[0]
   expect(light, 'the level should bring a directional light').toBeDefined()
   return light!
+}
+
+/** The scene's fog, as the linear fog the world sets. */
+function fogOf(scene: THREE.Scene): THREE.Fog {
+  expect(scene.fog, 'the level should bring a fog').toBeInstanceOf(THREE.Fog)
+  return scene.fog as THREE.Fog
 }
 
 /** Every light that owns a shadow map: the directional light and the searchlights. */
@@ -224,6 +231,29 @@ describe('World', () => {
     expect(physics.blockCount).toBe(0)
     expect(host.getScene().children).toHaveLength(0)
     expect(host.getScene().background).toBeNull()
+    expect(host.getScene().fog).toBeNull()
+  })
+
+  it('fogs every level in its own sky color, at the config distances unless the level states its own', () => {
+    const { scene, world } = buildWorld()
+
+    // The sandbox states no fog: the config distances, in its own sky color.
+    const fog = fogOf(scene)
+    expect(fog.near).toBe(worldConfig.fogNear)
+    expect(fog.far).toBe(worldConfig.fogFar)
+    expect(fog.color.getHex()).toBe(SANDBOX.environment.skyColor)
+
+    world.load({
+      ...SANDBOX,
+      environment: { ...SANDBOX.environment, skyColor: 0x101820, fog: { far: 45 } },
+    })
+
+    // A field the level leaves out still takes its default.
+    const narrowed = fogOf(scene)
+    expect(narrowed).not.toBe(fog)
+    expect(narrowed.near).toBe(worldConfig.fogNear)
+    expect(narrowed.far).toBe(45)
+    expect(narrowed.color.getHex()).toBe(0x101820)
   })
 
   it('announces world:loaded once the new level is in place, the first load included', () => {
@@ -278,6 +308,7 @@ describe('World', () => {
 
     expect(scene.children).toHaveLength(0)
     expect(scene.background).toBeNull()
+    expect(scene.fog).toBeNull()
     expect(physics.blockCount).toBe(0)
     expect(world.currentLevel).toBeNull()
     expect(host.subscriberCount).toBe(0)
@@ -320,11 +351,13 @@ describe('World', () => {
     world.unload()
     expect(physics.blockCount).toBe(0)
     expect(scene.children).toHaveLength(0)
+    expect(scene.fog).toBeNull()
     expect(world.currentLevel).toBeNull()
 
     world.load(customLevel)
     expect(physics.blockCount).toBe(7)
     expect(world.blockRenderer.instanceCount).toBe(2)
+    expect(scene.fog).toBeInstanceOf(THREE.Fog)
   })
 
   it('validates every registered level in LEVELS', () => {

@@ -69,7 +69,20 @@ interface LevelGridSpec {
   readonly y?: number
 }
 
-/** Sky, base lighting, and optional ground grid for a level. */
+/**
+ * Linear distance fog: clear up to `near` meters from the camera, the fog
+ * color from `far` on. Every field is optional — the distances default to
+ * `worldConfig`, the color to the level's `skyColor` — so every level is
+ * fogged, and a level states a field only to widen or narrow the range.
+ */
+interface LevelFogSpec {
+  readonly near?: number
+  readonly far?: number
+  /** RGB hex color (defaults to the environment's `skyColor`). */
+  readonly color?: number
+}
+
+/** Sky, fog, base lighting, and optional ground grid for a level. */
 interface LevelEnvironmentSpec {
   readonly skyColor: number
   readonly ambientColor: number
@@ -77,6 +90,8 @@ interface LevelEnvironmentSpec {
   readonly directionalColor: number
   readonly directionalIntensity: number
   readonly directionalPosition: Vec3
+  /** Fog distances and color; each field left out takes its default. */
+  readonly fog?: LevelFogSpec
   readonly grid?: LevelGridSpec
 }
 

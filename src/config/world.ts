@@ -1,6 +1,9 @@
 import { playerConfig } from './player'
 
-/** Level dressing (start marker, goal pad) and level-wide shadow parameters. */
+/**
+ * Level dressing (start marker, goal pad), fog, and level-wide shadow
+ * parameters.
+ */
 interface WorldConfig {
   /** Vertical offset from the player cylinder center at rest down to just
    * above the supporting ground face, avoiding z-fighting on the start pad.
@@ -21,6 +24,15 @@ interface WorldConfig {
   /** Opacity of the goal pad and of the translucent beacon column. */
   readonly goalPadOpacity: number
   readonly goalBeamOpacity: number
+  /**
+   * Where the night fog starts and ends, in meters of view depth: clear up to
+   * `fogNear`, the sky color from `fogFar` on, three's smoothstep in between.
+   * Sized for the built-in levels, which reach about 60 m: the play area
+   * stays clear and only the far end sinks into the night (about a third at
+   * 60 m). A level widens or narrows the range in its `environment.fog`.
+   */
+  readonly fogNear: number
+  readonly fogFar: number
   /** Resolution of the sun/moon shadow map covering the whole level extent. */
   readonly directionalShadowMapSize: number
   /** Extra shadow-frustum margin beyond the level's xz half-diagonal, so
@@ -39,6 +51,8 @@ export const worldConfig: WorldConfig = {
   goalPadHeight: 0.08,
   goalPadOpacity: 0.85,
   goalBeamOpacity: 0.22,
+  fogNear: 25,
+  fogFar: 110,
   directionalShadowMapSize: 2048,
   directionalShadowMargin: 2,
 }

@@ -6,25 +6,25 @@ import type { Engine } from '../core/Engine'
 import { lookDirection, wrapAngle } from '../core/math'
 import type { SearchlightState } from './Searchlights'
 
-/** One searchlight's rendered pieces: real light, lamp body, volumetric shell. */
+/** One searchlight's rendered pieces: real light, lamp base and head. */
 interface SearchlightVisual {
   state: SearchlightState
   light: THREE.SpotLight
   target: THREE.Object3D
-  cone: THREE.Mesh
   base: THREE.Mesh
   head: THREE.Mesh
 }
 
 /**
  * Renders the simulation's searchlights: one real shadow-casting SpotLight per
- * lamp (so lit surfaces receive the same occlusion the damage raycast models),
- * a small lamp base and beam-aligned head, and a translucent additive cone
- * shell making the beam volume readable in the dark.
+ * lamp (so lit surfaces receive the same occlusion the damage raycast models)
+ * and a small lamp base and beam-aligned head. The beam volume itself is not
+ * drawn: the former unlit shell ignored the light's shadow map, so it showed
+ * through blocks into the very shadows the player hides in (removed 2026-12-26).
  *
  * Per frame `update()` blends each lamp's facing between its last two fixed-step
- * yaws (the simulation sweeps in discrete steps) and re-aims the light target,
- * head, and cone. Visuals are rebuilt on `load()` and torn down on `clear()`,
+ * yaws (the simulation sweeps in discrete steps) and re-aims the light target
+ * and head. Visuals are rebuilt on `load()` and torn down on `clear()`,
  * mirroring the world's level lifecycle. The renderer does not subscribe to
  * the loop itself: the composition root's per-frame pipeline (see
  * `createGame`) calls `update()`.
@@ -35,7 +35,6 @@ export class SearchlightRenderer {
   private readonly visuals: SearchlightVisual[] = []
   // Scratch state, so a frame allocates nothing.
   private readonly direction = new THREE.Vector3()
-  private readonly downAxis = new THREE.Vector3(0, -1, 0)
   private readonly upAxis = new THREE.Vector3(0, 1, 0)
   private isDisposed = false
 
@@ -76,24 +75,6 @@ export class SearchlightRenderer {
       const target = new THREE.Object3D()
       light.target = target
 
-      const coneMaterial = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: searchlightsConfig.coneOpacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-      // Apex at the lamp origin, shell opening toward -Y; update() aims -Y along
-      // the interpolated beam, so the shell always wraps the simulated cone.
-      const coneRadius = Math.tan(state.spec.halfAngle) * state.spec.range
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(coneRadius, state.spec.range, 24, 1, true),
-        coneMaterial,
-      )
-      cone.geometry.translate(0, -state.spec.range / 2, 0)
-      cone.position.copy(state.position)
-
       const { lamp } = searchlightsConfig
       const bodyMaterial = new THREE.MeshStandardMaterial({
         color: lamp.color,
@@ -108,8 +89,8 @@ export class SearchlightRenderer {
       base.position.copy(state.position)
       const head = new THREE.Mesh(new THREE.CylinderGeometry(...lamp.head, 12), bodyMaterial)
 
-      this.scene.add(light, target, cone, base, head)
-      this.visuals.push({ state, light, target, cone, base, head })
+      this.scene.add(light, target, base, head)
+      this.visuals.push({ state, light, target, base, head })
     }
   }
 
@@ -124,10 +105,9 @@ export class SearchlightRenderer {
       const blended = previousYaw + wrapAngle(yaw - previousYaw) * alpha
       lookDirection(blended, spec.pitch, this.direction)
 
-      // Any point along the beam axis aims the spotlight; the head and the
-      // cone shell rotate to wrap it exactly.
+      // Any point along the beam axis aims the spotlight; the head turns to
+      // face along it.
       visual.target.position.copy(position).addScaledVector(this.direction, 10)
-      visual.cone.quaternion.setFromUnitVectors(this.downAxis, this.direction)
       visual.head.position
         .copy(position)
         .addScaledVector(this.direction, searchlightsConfig.headOffset)
@@ -143,11 +123,10 @@ export class SearchlightRenderer {
       visual.light.removeFromParent()
       visual.light.dispose() // releases the shadow map
       visual.target.removeFromParent()
-      visual.cone.removeFromParent()
       visual.base.removeFromParent()
       visual.head.removeFromParent()
       // The base and the head share one material; it is released once.
-      disposeObject3D(visual.cone, visual.base, visual.head)
+      disposeObject3D(visual.base, visual.head)
     }
     this.visuals.length = 0
   }

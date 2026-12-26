@@ -129,11 +129,11 @@ export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
 
 /**
  * Loads and unloads level definitions into the Three.js scene, physics world,
- * and instanced block renderer. Owns the level's sky, base lights, optional
- * reference grid, start/goal markers, and both renderers (the block pool and
- * the searchlight visuals) — it builds them on its engine and releases them in
- * `dispose()`. Everything a level adds to the scene except the sky color
- * gathers under one `levelRoot` group, so an unload is a single removal from
+ * and instanced block renderer. Owns the level's sky, fog, base lights,
+ * optional reference grid, start/goal markers, and both renderers (the block
+ * pool and the searchlight visuals) — it builds them on its engine and
+ * releases them in `dispose()`. Everything a level adds to the scene except
+ * the sky color and the fog gathers under one `levelRoot` group, so an unload is a single removal from
  * the scene plus one disposal pass. The searchlight simulation is the one
  * injected piece, because its wiring and consumers live outside the world: the
  * composition root wires its damage sink, and the fixed step reads the lit
@@ -198,6 +198,15 @@ export class World {
 
     const { environment } = level
     this.scene.background = new THREE.Color(environment.skyColor)
+    // The fog is the sky's color: the background itself is never fogged, so
+    // geometry at `far` sinks into it without a visible edge. What the level
+    // leaves out is the config default.
+    const fog = environment.fog
+    this.scene.fog = new THREE.Fog(
+      fog?.color ?? environment.skyColor,
+      fog?.near ?? worldConfig.fogNear,
+      fog?.far ?? worldConfig.fogFar,
+    )
 
     const ambientLight = new THREE.AmbientLight(
       environment.ambientColor,
@@ -309,6 +318,7 @@ export class World {
     this.levelRoot.clear()
 
     this.scene.background = null
+    this.scene.fog = null
     this.level = null
   }
 

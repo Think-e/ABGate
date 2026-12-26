@@ -33,7 +33,7 @@ function buildRenderer() {
 }
 
 describe('SearchlightRenderer', () => {
-  it('builds a shadow-casting spotlight, cone shell, and lamp body per searchlight', () => {
+  it('builds a shadow-casting spotlight and lamp body per searchlight', () => {
     const { scene } = buildRenderer()
 
     const spot = scene.children.find(
@@ -50,15 +50,10 @@ describe('SearchlightRenderer', () => {
     expect(spot!.shadow.bias).toBe(0)
     expect(spot!.shadow.normalBias).toBe(0)
 
-    // Cone geometry: apex translated to the lamp origin, opening over the range.
-    const cone = scene.children.find(
-      (child): child is THREE.Mesh =>
-        child instanceof THREE.Mesh && child.material instanceof THREE.MeshBasicMaterial,
-    )
-    expect(cone).toBeDefined()
-    const coneMaterial = cone!.material as THREE.MeshBasicMaterial
-    expect(coneMaterial.transparent).toBe(true)
-    expect(coneMaterial.depthWrite).toBe(false)
+    // The beam volume is not drawn: an unlit shell ignores the light's shadow
+    // map, so it showed through blocks into the shadows the player hides in.
+    const meshes = scene.children.filter((child) => child instanceof THREE.Mesh)
+    expect(meshes).toHaveLength(2)
     // Two body meshes (base + head) share one standard material.
     const bodies = scene.children.filter(
       (child): child is THREE.Mesh =>
@@ -68,11 +63,10 @@ describe('SearchlightRenderer', () => {
     // Regression: the lamp head sits inside its own light's shadow frustum, so
     // a casting head would shade the whole beam and the light would illuminate
     // nothing. Only blocks and the player may cast into the light's depth map.
-    expect(cone!.castShadow).toBe(false)
     expect(bodies.every((body) => !body.castShadow)).toBe(true)
   })
 
-  it('aims the light target and cone along the interpolated facing each frame', () => {
+  it('aims the light target along the interpolated facing each frame', () => {
     const { host, scene, searchlights, renderer } = buildRenderer()
     const player = new THREE.Vector3(0, 0, 0)
 
