@@ -55,6 +55,27 @@ const LAMP_OVER_GOAL: LevelSearchlightSpec = {
   angularSpeed: 0,
 }
 
+/** A promise the test settles by hand. */
+function deferred<T>(): {
+  readonly promise: Promise<T>
+  resolve(value: T): void
+  reject(reason?: unknown): void
+} {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** Drain pending microtasks created by promise chains. */
+async function flushPromises(): Promise<void> {
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
 let host: FakeLoopHost
 let game: Game
 let crate: Block
@@ -506,27 +527,11 @@ describe('createGame', () => {
   })
 
   describe('character body factory', () => {
-    interface Deferred<T> {
-      readonly promise: Promise<T>
-      resolve(value: T): void
-      reject(reason?: unknown): void
-    }
-
     interface FakeBody extends CharacterBody {
       updates: number
       resets: number
       disposes: number
       readonly parentOnDispose: Array<THREE.Object3D | null>
-    }
-
-    function deferred<T>(): Deferred<T> {
-      let resolve!: (value: T) => void
-      let reject!: (reason?: unknown) => void
-      const promise = new Promise<T>((res, rej) => {
-        resolve = res
-        reject = rej
-      })
-      return { promise, resolve, reject }
     }
 
     function makeFakeBody(): FakeBody {
@@ -560,12 +565,6 @@ describe('createGame', () => {
         }
       })
       return found
-    }
-
-    /** Drain pending microtasks created by promise chains. */
-    async function flushPromises(): Promise<void> {
-      await Promise.resolve()
-      await Promise.resolve()
     }
 
     afterEach(() => {
@@ -676,6 +675,85 @@ describe('createGame', () => {
       } finally {
         syncGame.dispose()
       }
+    })
+  })
+
+  // The block texture rides the same async-asset path as the character body.
+  describe('block texture factory', () => {
+    /** Every block material of a game; all of them should carry the texture. */
+    function blockMaterials(of: Game): THREE.MeshStandardMaterial[] {
+      return of.world.blockRenderer.instancedMeshes.map(
+        (mesh) => mesh.material as THREE.MeshStandardMaterial,
+      )
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('textures the blocks once the factory resolves and releases the texture on teardown', async () => {
+      const albedo = new THREE.Texture()
+      let releases = 0
+      albedo.addEventListener('dispose', () => {
+        releases += 1
+      })
+      const localHost = new FakeLoopHost()
+      const localGame = createGame(localHost.asEngine(), {
+        initialLevel: makeLevel('tex'),
+        blockTextures: () => Promise.resolve(albedo),
+      })
+
+      try {
+        // The blocks exist before the texture does, flat-colored until then.
+        const materials = blockMaterials(localGame)
+        expect(materials.length).toBeGreaterThan(0)
+        expect(materials.every((material) => material.map === null)).toBe(true)
+
+        await flushPromises()
+
+        expect(materials.every((material) => material.map === albedo)).toBe(true)
+      } finally {
+        localGame.dispose()
+      }
+
+      expect(releases).toBe(1)
+    })
+
+    it('keeps the blocks flat-colored when the factory rejects, silently so after disposal', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const localHost = new FakeLoopHost()
+      const localGame = createGame(localHost.asEngine(), {
+        initialLevel: makeLevel('tex-fail'),
+        blockTextures: () => Promise.reject(new Error('404')),
+      })
+
+      try {
+        await flushPromises()
+
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(warn.mock.calls[0][0]).toBe('Failed to load block textures; keeping flat colors:')
+        expect(blockMaterials(localGame).every((material) => material.map === null)).toBe(true)
+      } finally {
+        localGame.dispose()
+      }
+
+      // A texture that arrives once the game is gone is released, not applied.
+      const pending = deferred<THREE.Texture>()
+      const lateGame = createGame(new FakeLoopHost().asEngine(), {
+        initialLevel: makeLevel('tex-disposed'),
+        blockTextures: () => pending.promise,
+      })
+      const late = new THREE.Texture()
+      let lateReleases = 0
+      late.addEventListener('dispose', () => {
+        lateReleases += 1
+      })
+      lateGame.dispose()
+      pending.resolve(late)
+      await flushPromises()
+
+      expect(lateReleases).toBe(1)
+      expect(warn).toHaveBeenCalledTimes(1)
     })
   })
 })

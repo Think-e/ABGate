@@ -25,6 +25,7 @@ $contentTypes = @{
     '.js' = 'text/javascript'
     '.css' = 'text/css'
     '.svg' = 'image/svg+xml'
+    '.png' = 'image/png'
     '.ogg' = 'audio/ogg'
     '.mp3' = 'audio/mpeg'
     '.flac' = 'audio/flac'

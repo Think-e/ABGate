@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from 'three'
+import type { PerspectiveCamera, Texture } from 'three'
 
 import { GameAudio } from './audio/GameAudio'
 import { resolveLevelTuning } from './config/level'
@@ -63,6 +63,12 @@ interface CreateGameOptions {
    * when the promise resolves, the result is disposed directly.
    */
   readonly character?: () => Promise<CharacterBody>
+  /**
+   * Async factory producing the blocks' surface color map. The blocks stay
+   * flat-colored while it loads or after a failure; a texture that resolves
+   * once the game is disposed is released directly.
+   */
+  readonly blockTextures?: () => Promise<Texture>
   /**
    * The audio output layer. Defaults to a silent sink — happy-dom (the tests)
    * has no AudioContext — so only `main.ts` passes the Web Audio one.
@@ -246,19 +252,30 @@ export function createGame(engine: Engine, options: CreateGameOptions): Game {
   player.spawn(toVector3(initialLevel.spawn.position), initialLevel.spawn.yaw)
 
   let isDisposed = false
-  if (options.character) {
+  /**
+   * Run an async asset factory against the running game: while the game lives
+   * its result is `apply`d, a result that arrives after disposal is
+   * `release`d instead, and a failure warns and leaves whatever fallback is on
+   * screen (the capsule, the flat-colored blocks).
+   */
+  const loadAsset = <T>(
+    factory: (() => Promise<T>) | undefined,
+    apply: (asset: T) => void,
+    release: (asset: T) => void,
+    fallbackWarning: string,
+  ): void => {
+    if (!factory) return
     const warnFailure = (error: unknown): void => {
-      console.warn('Failed to load character body; keeping default capsule:', error)
+      console.warn(fallbackWarning, error)
     }
     try {
-      options.character().then(
-        (body) => {
+      factory().then(
+        (asset) => {
           if (isDisposed) {
-            body.object.removeFromParent()
-            body.dispose()
+            release(asset)
             return
           }
-          playerRenderer.setBody(body)
+          apply(asset)
         },
         (error) => {
           if (!isDisposed) {
@@ -270,6 +287,21 @@ export function createGame(engine: Engine, options: CreateGameOptions): Game {
       warnFailure(error)
     }
   }
+  loadAsset(
+    options.character,
+    (body) => playerRenderer.setBody(body),
+    (body) => {
+      body.object.removeFromParent()
+      body.dispose()
+    },
+    'Failed to load character body; keeping default capsule:',
+  )
+  loadAsset(
+    options.blockTextures,
+    (albedo) => world.blockRenderer.setTextures(albedo),
+    (albedo) => albedo.dispose(),
+    'Failed to load block textures; keeping flat colors:',
+  )
 
   return {
     player,

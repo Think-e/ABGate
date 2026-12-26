@@ -14,7 +14,7 @@
 
 ## `game.ts`
 
-组装：`createGame(engine, options)` 构造并接线全部系统，背景关卡经 `options.initialLevel` 指定（缺省 `DEFAULT_LEVEL`；2026-12-23，评审 W9 把中间的可选位置参数收进 options，`main.ts` 不再传 `undefined`），返回 `Game`（各系统句柄加 `dispose()`）；可选 `options.character` 异步工厂加载角色身体（加载中或失败保留默认胶囊，完成后经 `playerRenderer.setBody()` 替换，游戏已销毁时直接释放加载结果）；构造 `Manipulation` 后把选中积木接给角色的抬臂姿势（`playerRenderer.setHeldBlockSource(() => manipulation.selectedBlock)`，经提供函数而不让渲染线依赖整个系统）；固定步和每帧各只向 `Engine` 注册一次，各系统的步进函数按执行顺序排进一个数组（`fixedSteps` / `frameSteps`，见"更新顺序"）；2026-12-21 起每帧同理，评审 W2——此前每帧顺序靠各系统构造的先后），伤害规则不在组装层（2026-12-21，评审 W1）：第 1 步把 `physics.step` 的砸头速度逐个交给 `playerDamage.applyHeadImpact()`，第 6 步深渊只判 `player.feetY <= fallDeathY`、扣血走 `playerDamage.applyFallDeath()`，落地扣血由 `player:landed` 的订阅交给 `playerDamage.applyFall()`，探照灯以 `PlayerDamage` 为它的 `DamageSink`——四个源都经 `src/entities/PlayerDamage.ts` 进血池，数值随关卡 `tuning` 更新；回蓝与深渊的触发判定留在流水线里，一步才有的结果直接递给音频（第 1 步把 `landings` 交给 `audio.blocksLanded()`，第 4 步把 `isPlayerLit` 交给 `audio.setSearchlightLit()`，不造总线事件）；监听 `world:loaded` 把每关解析出的四组数值下发给各系统（含 `playerDamage`；订阅之后才 `world.load(initialLevel)`，首关靠同一个事件下发，不再手工补一次）；玩家按模拟 / 渲染两条线构造（2026-12-23，`Player` 纯模拟 + `PlayerRenderer` 渲染线）；相机整步交给 `CameraDriver`——位姿表、抖动公式、移动下限与它的两条总线订阅都收在那个类里（2026-12-21，评审 W1）——每帧管线里排 `PlayerRenderer.update` 之后、指针拾取之前，落点收缩和拾取射线读到的都是叠加后的最终位姿；音效导演 `GameAudio` 在 `DebugPanel` 之后构造（脚步节拍读渲染线的位置、接地读模拟），输出层经 `options.audio` 注入（缺省静音实现——happy-dom 没有 `AudioContext`，`main.ts` 传 `WebAudioSink`），`Game` 句柄含 `audio`，`dispose()` 里随导演退订并拆除输出层（2026-12-23，评审 W10 后走 `sink.dispose()`）
+组装：`createGame(engine, options)` 构造并接线全部系统，背景关卡经 `options.initialLevel` 指定（缺省 `DEFAULT_LEVEL`；2026-12-23，评审 W9 把中间的可选位置参数收进 options，`main.ts` 不再传 `undefined`），返回 `Game`（各系统句柄加 `dispose()`）；可选 `options.character` 异步工厂加载角色身体（加载中或失败保留默认胶囊，完成后经 `playerRenderer.setBody()` 替换，游戏已销毁时直接释放加载结果）；可选 `options.blockTextures` 以同一段处理加载积木的表面贴图（加载中或失败保持纯色，完成后经 `world.blockRenderer.setTextures()` 挂到所有方块材质上）；构造 `Manipulation` 后把选中积木接给角色的抬臂姿势（`playerRenderer.setHeldBlockSource(() => manipulation.selectedBlock)`，经提供函数而不让渲染线依赖整个系统）；固定步和每帧各只向 `Engine` 注册一次，各系统的步进函数按执行顺序排进一个数组（`fixedSteps` / `frameSteps`，见"更新顺序"）；2026-12-21 起每帧同理，评审 W2——此前每帧顺序靠各系统构造的先后），伤害规则不在组装层（2026-12-21，评审 W1）：第 1 步把 `physics.step` 的砸头速度逐个交给 `playerDamage.applyHeadImpact()`，第 6 步深渊只判 `player.feetY <= fallDeathY`、扣血走 `playerDamage.applyFallDeath()`，落地扣血由 `player:landed` 的订阅交给 `playerDamage.applyFall()`，探照灯以 `PlayerDamage` 为它的 `DamageSink`——四个源都经 `src/entities/PlayerDamage.ts` 进血池，数值随关卡 `tuning` 更新；回蓝与深渊的触发判定留在流水线里，一步才有的结果直接递给音频（第 1 步把 `landings` 交给 `audio.blocksLanded()`，第 4 步把 `isPlayerLit` 交给 `audio.setSearchlightLit()`，不造总线事件）；监听 `world:loaded` 把每关解析出的四组数值下发给各系统（含 `playerDamage`；订阅之后才 `world.load(initialLevel)`，首关靠同一个事件下发，不再手工补一次）；玩家按模拟 / 渲染两条线构造（2026-12-23，`Player` 纯模拟 + `PlayerRenderer` 渲染线）；相机整步交给 `CameraDriver`——位姿表、抖动公式、移动下限与它的两条总线订阅都收在那个类里（2026-12-21，评审 W1）——每帧管线里排 `PlayerRenderer.update` 之后、指针拾取之前，落点收缩和拾取射线读到的都是叠加后的最终位姿；音效导演 `GameAudio` 在 `DebugPanel` 之后构造（脚步节拍读渲染线的位置、接地读模拟），输出层经 `options.audio` 注入（缺省静音实现——happy-dom 没有 `AudioContext`，`main.ts` 传 `WebAudioSink`），`Game` 句柄含 `audio`，`dispose()` 里随导演退订并拆除输出层（2026-12-23，评审 W10 后走 `sink.dispose()`）
 
 依赖：全部（`Engine` 由调用方创建）
 
@@ -26,9 +26,9 @@
 
 ## `main.ts`
 
-入口：创建 `Engine`、初始化输入（`input.init(canvas, eventBus)`）、`createGame(engine, { character: () => loadCharacter(), audio: new WebAudioSink() })`（GLB 加载失败或未完成时角色是绿色胶囊）、启动帧循环，DEV 下把 `Game` 挂到 `window.__game`
+入口：创建 `Engine`、初始化输入（`input.init(canvas, eventBus)`）、`createGame(engine, { character: () => loadCharacter(), blockTextures: () => loadBlockAlbedo(engine.getRenderer()), audio: new WebAudioSink() })`（GLB 加载失败或未完成时角色是绿色胶囊；贴图加载失败或未完成时积木是纯色）、启动帧循环，DEV 下把 `Game` 挂到 `window.__game`
 
-依赖：Engine、InputManager、WebAudioSink、loadCharacter、game
+依赖：Engine、InputManager、WebAudioSink、loadCharacter、loadBlockAlbedo、game
 
 ## 固定步与每帧管线
 

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import type { Engine } from '../core/Engine'
 import type { Block } from '../systems/Blocks'
+import { applyBlockSurface } from './BlockMaterial'
 
 // Internal parameters of the pooling, not gameplay tuning. Blocks pool into
 // one InstancedMesh per (32 m chunk × material): each pool is a single draw
@@ -38,6 +39,10 @@ interface BlockGroup {
  * never registered; the selection highlight is a separate wireframe and does
  * not touch instance colors.
  *
+ * The surface color map arrives through `setTextures()`, normally once its
+ * image has loaded; materials made before or after that call all carry it, and
+ * until then they are flat-colored.
+ *
  * Per frame `update()` blends every block between its last two fixed-step poses
  * and uploads only the instance matrices that actually changed. Growing a
  * group re-allocates its instance buffer with doubled capacity. The renderer
@@ -52,6 +57,9 @@ export class BlockRenderer {
   private readonly groups = new Map<string, BlockGroup>()
   private readonly entries = new Map<Block, InstanceEntry>()
   private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
+  // The surface color map every block material carries; null until it has
+  // loaded.
+  private albedo: THREE.Texture | null = null
   // Scratch state, so a frame allocates nothing.
   private readonly scratchInterpolatedPosition = new THREE.Vector3()
   private readonly scratchMatrix = new THREE.Matrix4()
@@ -117,6 +125,19 @@ export class BlockRenderer {
   }
 
   /**
+   * Give every block material the surface color map, including the materials
+   * created after this call. A map adds a define to a material's program, so
+   * each existing one compiles again.
+   */
+  setTextures(albedo: THREE.Texture): void {
+    this.albedo = albedo
+    for (const material of this.materials.values()) {
+      material.map = albedo
+      material.needsUpdate = true
+    }
+  }
+
+  /**
    * Blend every instance between its block's last two fixed-step poses and
    * upload only the matrices that changed since the previous frame.
    */
@@ -150,6 +171,7 @@ export class BlockRenderer {
       material.dispose()
     }
     this.materials.clear()
+    this.albedo?.dispose()
     this.isDisposed = true
   }
 
@@ -157,7 +179,8 @@ export class BlockRenderer {
   private material(color: number): THREE.MeshStandardMaterial {
     let material = this.materials.get(color)
     if (!material) {
-      material = new THREE.MeshStandardMaterial({ color })
+      material = new THREE.MeshStandardMaterial({ color, map: this.albedo })
+      applyBlockSurface(material)
       this.materials.set(color, material)
     }
     return material

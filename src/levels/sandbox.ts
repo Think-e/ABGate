@@ -1,10 +1,10 @@
 import type { LevelBlockSpec, LevelData, LevelSearchlightSpec } from '../world/LevelData'
 import { NIGHT_ENVIRONMENT, OBSTACLE_COLOR, PLANK_COLOR, WALL_COLOR } from './palette'
 
-// This level's own shade: a lighter ground green than the palette's. The
-// palette's dim cool moonlight makes the searchlight beams and their shadows
-// the dominant visual.
-const GROUND_COLOR = 0x8fb573
+// This level's own shade: a lighter ground than the palette's. The palette's
+// cool moonlight keeps the searchlight beams and their shadows the dominant
+// visual.
+const GROUND_COLOR = 0xfcf7ec
 
 const AIR_WALL_HEIGHT = 20
 const AIR_SKIRT_BOTTOM = -3.5

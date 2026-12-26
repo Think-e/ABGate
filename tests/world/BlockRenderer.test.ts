@@ -135,4 +135,43 @@ describe('BlockRenderer', () => {
 
     renderer.dispose()
   })
+
+  it('gives every material the surface texture and releases it once on dispose', () => {
+    const physics = new PhysicsWorld()
+    const host = new FakeLoopHost()
+    const renderer = new BlockRenderer(host.asEngine())
+    const first = physics.addBlock({
+      center: new THREE.Vector3(0, 1, 0),
+      size: new THREE.Vector3(1, 1, 1),
+      fixed: true,
+    })
+    renderer.register(first, 0x123456)
+
+    const albedo = new THREE.Texture()
+    let releases = 0
+    albedo.addEventListener('dispose', () => {
+      releases += 1
+    })
+    // A material made before the texture arrived picks it up and compiles
+    // again; `needsUpdate` is write-only in three, the version is what it bumps.
+    const existing = renderer.instancedMeshes[0].material as THREE.MeshStandardMaterial
+    const versionBefore = existing.version
+    renderer.setTextures(albedo)
+    expect(existing.map).toBe(albedo)
+    expect(existing.version).toBe(versionBefore + 1)
+
+    // One made after it carries the texture from the start.
+    const second = physics.addBlock({
+      center: new THREE.Vector3(4, 2, -3),
+      size: new THREE.Vector3(2, 2, 2),
+      fixed: true,
+    })
+    renderer.register(second, 0x00aa00)
+    const created = renderer.instancedMeshes[1].material as THREE.MeshStandardMaterial
+    expect(created.map).toBe(albedo)
+
+    renderer.dispose()
+    renderer.dispose()
+    expect(releases).toBe(1)
+  })
 })

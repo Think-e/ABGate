@@ -15,8 +15,8 @@ import {
 // flat run-jump ~3.3 m, run-jump from a 1 m perch down ~4.4 m, plus ~0.5 m of
 // cylinder support tolerance.
 
-// This level's own shade: a dark blue-grey pit floor that reads as depth.
-const PIT_COLOR = 0x39434f
+// This level's own shade: a dark pit floor that reads as depth.
+const PIT_COLOR = 0x7a6a52
 
 // Act 1, dark start (z 8 .. -12): the tutorial wall spans the full playable
 // width and stands 2.25 m. A jump off one 1 m crate peaks at ~2.09 and fails,
