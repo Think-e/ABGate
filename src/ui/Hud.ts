@@ -1,12 +1,7 @@
 import { uiConfig } from '../config/ui'
-import type { Manipulation, StretchAxis } from '../entities/Manipulation'
 import type { PlayerVitals } from '../entities/PlayerVitals'
 import { eventBus } from '../events'
 import { el, setText } from './dom'
-import { keysOf } from './KeyLabels'
-
-// Uppercase letter shown for each stretch axis.
-const AXIS_LABELS: Record<StretchAxis, string> = { x: 'X', z: 'Z', y: 'Y' }
 
 /** Clamp a bar ratio into [0, 1]. */
 function clamp01(ratio: number): number {
@@ -22,25 +17,24 @@ function setFillWidth(element: HTMLElement, ratio: number): void {
 }
 
 /**
- * Bottom-left HUD: health (red) and mana (blue) bars with their values, the
- * current stretch axis while a block is selected, and a red vignette flash on
- * damage. Pure display: every element ignores pointer events so clicks pass
- * through to the canvas. The controls themselves are in the user manual
- * (`Manual`), reached from the bottom-right corner.
+ * Bottom-left HUD: health (red) and mana (blue) bars with their values, and a
+ * red vignette flash on damage. Pure display: every element ignores pointer
+ * events so clicks pass through to the canvas. The controls themselves are in
+ * the user manual (`Manual`), reached from the bottom-right corner; the
+ * manipulation's stretch state reads off the block's own highlight, so the
+ * HUD carries no axis hint of its own.
  *
  * The HUD needs no engine: the composition root's per-frame pipeline (see
  * `createGame`) calls `update()`.
  */
 export class Hud {
   private readonly vitals: PlayerVitals
-  private readonly manipulation: Manipulation
   private readonly root: HTMLDivElement
   private readonly vignette: HTMLDivElement
   private readonly healthFill: HTMLDivElement
   private readonly healthValue: HTMLSpanElement
   private readonly manaFill: HTMLDivElement
   private readonly manaValue: HTMLSpanElement
-  private readonly axisHint: HTMLDivElement
   private hurtFlashTimer: ReturnType<typeof setTimeout> | null = null
   private readonly unsubscribeDamaged: () => void
   private isDisposed = false
@@ -48,14 +42,11 @@ export class Hud {
   /**
    * Create the HUD and mount it into `container`.
    * @param vitals The pools displayed by the two bars.
-   * @param manipulation The manipulation system, for the stretch-axis hint
-   *   shown while a block is selected.
    * @param container DOM element that hosts the overlay (`document.body` in
    *   the game).
    */
-  constructor(vitals: PlayerVitals, manipulation: Manipulation, container: HTMLElement) {
+  constructor(vitals: PlayerVitals, container: HTMLElement) {
     this.vitals = vitals
-    this.manipulation = manipulation
 
     this.root = el('div', 'hud')
     this.vignette = el('div', 'hud__vignette')
@@ -64,9 +55,7 @@ export class Hud {
     ;[this.healthFill, this.healthValue] = this.addBar(status, 'hud__bar--health')
     ;[this.manaFill, this.manaValue] = this.addBar(status, 'hud__bar--mana')
 
-    this.axisHint = el('div', 'hud__axis')
-
-    this.root.append(this.vignette, status, this.axisHint)
+    this.root.append(this.vignette, status)
     container.appendChild(this.root)
 
     this.unsubscribeDamaged = eventBus.on('player:damaged', () => this.flashHurt())
@@ -88,8 +77,8 @@ export class Hud {
   }
 
   /**
-   * Refresh the bars and the axis hint from the current simulation state.
-   * Driven by the composition root's per-frame pipeline (see `createGame`).
+   * Refresh the bars from the current simulation state. Driven by the
+   * composition root's per-frame pipeline (see `createGame`).
    */
   update(): void {
     if (this.isDisposed) return
@@ -98,15 +87,6 @@ export class Hud {
     setText(this.healthValue, `${Math.ceil(this.vitals.health)} / ${this.vitals.maxHealth}`)
     setFillWidth(this.manaFill, this.vitals.mana / this.vitals.maxMana)
     setText(this.manaValue, `${Math.ceil(this.vitals.mana)} / ${this.vitals.maxMana}`)
-
-    const selected = this.manipulation.selectedBlock
-    this.axisHint.classList.toggle('hud__axis--visible', selected !== null)
-    if (selected) {
-      setText(
-        this.axisHint,
-        `拉伸轴 ${AXIS_LABELS[this.manipulation.axis]}（${keysOf('cycleStretchAxis')} 键切换）`,
-      )
-    }
   }
 
   /** Light the damage vignette up instantly, then let CSS fade it back out. */

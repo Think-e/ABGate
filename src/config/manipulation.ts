@@ -37,9 +37,8 @@ interface ManipulationConfig {
   readonly manaRotationPerSecondPerVolume: number
   readonly manaMovePerSecondPerVolume: number
   readonly manaStretchPerVolume: number
-  /** Highlight colors: operable, not operable, and currently selected. */
+  /** Highlight colors: an operable hover, and the currently selected hold. */
   readonly colorOperable: number
-  readonly colorBlocked: number
   readonly colorSelected: number
 }
 
@@ -59,7 +58,6 @@ export const manipulationConfig: ManipulationConfig = {
   manaMovePerSecondPerVolume: 1.5,
   manaStretchPerVolume: 0.5,
   colorOperable: 0x22cc55,
-  colorBlocked: 0xcc3344,
   colorSelected: 0xeecc33,
 }
 

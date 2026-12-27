@@ -5,7 +5,7 @@ import type { ManaCosts } from '../config/manipulation'
 import { defaultManaCosts, manipulationConfig } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
 import { input, isActionKey, isMouseActionButton } from '../core/InputManager'
-import { toLocal, wrapAngle, yawForward, yawRight } from '../core/math'
+import { wrapAngle, yawForward, yawRight } from '../core/math'
 import { eventBus } from '../events'
 import type { Block, BlockShape } from '../systems/Blocks'
 import { blockVolume, distanceToFootprint } from '../systems/Blocks'
@@ -84,12 +84,17 @@ export const freeManaPool: ManaPool = {
   depleteMana() {},
 }
 
-/** The axis a stretch acts along: a block-local horizontal axis or vertical. */
-export type StretchAxis = 'x' | 'z' | 'y'
+/**
+ * The axis a stretch acts along: a block-local horizontal axis or vertical,
+ * or `'none'` for the empty stretch state, where the wheel does nothing.
+ */
+export type StretchAxis = 'none' | 'x' | 'y' | 'z'
 
 /**
  * Lets the player operate free blocks: hover highlighting, click selection,
- * wheel stretching along a chosen axis, Q / E rotation around the center, and
+ * wheel stretching along an axis chosen with X (the key cycles
+ * none → x → y → z, and the wheel does nothing until an axis is picked), Q / E
+ * rotation around the center, and
  * arrow-key movement relative to the player's facing (R / C for height). A
  * selected block is held: it ignores gravity, so all three
  * manipulations compose freely until deselection releases it — by clicking
@@ -136,15 +141,13 @@ export class Manipulation {
   private readonly scratchMoveDirection = new THREE.Vector3()
   private readonly scratchFacingA = new THREE.Vector3()
   private readonly scratchFacingB = new THREE.Vector3()
-  // Overwritten on selection: the direction from the character to the block,
-  // in the block's own frame.
-  private readonly scratchLocal = new THREE.Vector3()
   // Scratch for the footprint distance in the reach test.
   private readonly scratchFootprint = new THREE.Vector3()
 
   private hovered: Block | null = null
   private selected: Block | null = null
-  private stretchAxis: StretchAxis = 'x'
+  // The wheel acts only once an axis is picked; every hold starts without one.
+  private stretchAxis: StretchAxis = 'none'
   // Stretch requested by wheel notches since the last fixed step, in meters.
   private pendingStretch = 0
   // A left click arrived since the last fixed step; the step picks with it.
@@ -222,15 +225,23 @@ export class Manipulation {
     })
 
     this.unsubscribeWheel = eventBus.on('input:wheel', ({ deltaY }) => {
-      if (!this.selected) return
+      // The empty stretch state ignores the wheel: X must pick an axis first.
+      if (!this.selected || this.stretchAxis === 'none') return
 
       this.pendingStretch += (deltaY < 0 ? 1 : -1) * manipulationConfig.stretchNotch
     })
 
     this.unsubscribeKeyDown = eventBus.on('input:keyDown', ({ code }) => {
       if (isActionKey(code, 'cycleStretchAxis') && this.selected) {
-        // Cycle: first horizontal axis -> other horizontal axis -> vertical.
-        this.stretchAxis = this.stretchAxis === 'x' ? 'z' : this.stretchAxis === 'z' ? 'y' : 'x'
+        // Cycle: no stretch -> x -> y -> z -> no stretch.
+        this.stretchAxis =
+          this.stretchAxis === 'none'
+            ? 'x'
+            : this.stretchAxis === 'x'
+              ? 'y'
+              : this.stretchAxis === 'y'
+                ? 'z'
+                : 'none'
       }
     })
 
@@ -278,7 +289,7 @@ export class Manipulation {
     return this.selected
   }
 
-  /** The axis the next wheel notch stretches along. */
+  /** The stretch state: the axis the next wheel notch acts along, or `'none'`. */
   get axis(): StretchAxis {
     return this.stretchAxis
   }
@@ -296,7 +307,9 @@ export class Manipulation {
         this.releaseSelected()
         this.physics.hold(picked)
         this.selected = picked
-        this.stretchAxis = this.defaultStretchAxis(picked)
+        // The empty stretch state: the full highlight reads "nothing to
+        // stretch yet", and the wheel stays inert until X picks an axis.
+        this.stretchAxis = 'none'
         // Audio feedback: the pickup, pitched by the block's size.
         this.selectedPayload.position = picked.position
         this.selectedPayload.volume = blockVolume(picked.halfExtents)
@@ -675,19 +688,26 @@ export class Manipulation {
 
     const target = this.selected ?? this.hovered
     if (!target) {
-      this.highlight.update(null, 'blocked')
+      this.highlight.update(null, 'operable')
       return
     }
 
-    // The judgment: the held block reads as selected; a hovered one as
-    // operable or not, measured from the rendered position (what the pointer
-    // sees).
-    const judgment = this.selected
-      ? 'selected'
-      : this.isOperable(target, this.playerRenderer.position)
-        ? 'operable'
-        : 'blocked'
-    this.highlight.update(target, judgment)
+    // The judgment: the held block reads as selected, outlining the whole box
+    // in the empty stretch state and only the chosen axis's edges otherwise;
+    // a hovered block reads as operable (green) or draws nothing — an
+    // out-of-reach one is not announced anymore. Hover measures from the
+    // rendered position (what the pointer sees).
+    if (this.selected) {
+      this.highlight.update(
+        target,
+        'selected',
+        this.stretchAxis === 'none' ? 'full' : this.stretchAxis,
+      )
+    } else if (this.isOperable(target, this.playerRenderer.position)) {
+      this.highlight.update(target, 'operable', 'full')
+    } else {
+      this.highlight.update(null, 'operable')
+    }
   }
 
   /** The camera ray through the current pointer position. */
@@ -760,23 +780,5 @@ export class Manipulation {
       playerPosition.y - (position.y + halfExtents.y),
     )
     return Math.hypot(horizontal, vertical)
-  }
-
-  /**
-   * The block-local horizontal axis most aligned with the character-to-block
-   * direction, so the first wheel notch stretches toward where the player
-   * looks.
-   */
-  private defaultStretchAxis(block: Block): StretchAxis {
-    // The simulation position: selection runs inside the fixed step.
-    toLocal(
-      block.yaw,
-      block.position.x - this.player.simulationPosition.x,
-      block.position.z - this.player.simulationPosition.z,
-      this.scratchLocal,
-    )
-    const alongX = Math.abs(this.scratchLocal.x)
-    const alongZ = Math.abs(this.scratchLocal.z)
-    return alongX >= alongZ ? 'x' : 'z'
   }
 }

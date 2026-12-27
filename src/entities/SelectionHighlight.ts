@@ -1,54 +1,75 @@
 import * as THREE from 'three'
 
 import { manipulationConfig } from '../config/manipulation'
-import { disposeObject3D } from '../core/dispose'
 import type { Engine } from '../core/Engine'
 import type { Block } from '../systems/Blocks'
 
 /**
  * How the highlight reads the block it draws, judged by `Manipulation`: the
- * held block, a hovered one the player could operate, or one out of reach.
+ * held block, or a hovered one the player could operate. An out-of-reach
+ * block draws nothing.
  */
-export type HighlightJudgment = 'selected' | 'operable' | 'blocked'
+export type HighlightJudgment = 'selected' | 'operable'
 
 /**
- * Renders the manipulation system's selection highlight: a wireframe box
- * grown slightly past the block so it does not z-fight with it, drawn over
- * the hovered or held block in the judgment's color. This is the rendering
+ * Which edges of the block the highlight outlines: the whole box, or only the
+ * four edges along one stretch axis (the axis the wheel would act on). The
+ * empty stretch state and every hover draw the full box.
+ */
+export type HighlightOutline = 'full' | 'x' | 'y' | 'z'
+
+/**
+ * Renders the manipulation system's selection highlight: a wireframe grown
+ * slightly past the block so it does not z-fight with it, drawn over the
+ * hovered or held block in the judgment's color and the requested outline —
+ * the full box, or only the chosen axis's four edges, which is how the
+ * stretch axis is shown now that no HUD hint names it. This is the rendering
  * line of the manipulation pair — the simulation (`Manipulation`) picks the
- * target and judges it, and this class only draws what it is told. Per frame
- * `update()` follows the block's blended pose, matching the block meshes. It
- * does not subscribe to the loop itself: the composition root's per-frame
- * pipeline (see `createGame`) reaches it through `Manipulation.update`.
+ * target, judges it, and knows the stretch state, and this class only draws
+ * what it is told. Per frame `update()` follows the block's blended pose,
+ * matching the block meshes. It does not subscribe to the loop itself: the
+ * composition root's per-frame pipeline (see `createGame`) reaches it through
+ * `Manipulation.update`.
  */
 export class SelectionHighlight {
   private readonly engine: Engine
   private readonly wireframe: THREE.LineSegments
   private readonly material: THREE.LineBasicMaterial
+  // The outline geometries, keyed by outline: the full 12-edge box, or the
+  // four edges parallel to one axis of the unit box. Swapped per frame, so
+  // one LineSegments carries whichever shape the judgment asked for.
+  private readonly geometries: Record<HighlightOutline, THREE.BufferGeometry>
   // The judgment-to-color palette, from the manipulation config.
   private readonly colors: Record<HighlightJudgment, number> = {
     selected: manipulationConfig.colorSelected,
     operable: manipulationConfig.colorOperable,
-    blocked: manipulationConfig.colorBlocked,
   }
   private isDisposed = false
 
   constructor(engine: Engine) {
     this.engine = engine
     this.material = new THREE.LineBasicMaterial({ color: manipulationConfig.colorOperable })
-    this.wireframe = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-      this.material,
-    )
+    this.geometries = {
+      full: new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      x: axisEdgesGeometry('x'),
+      y: axisEdgesGeometry('y'),
+      z: axisEdgesGeometry('z'),
+    }
+    this.wireframe = new THREE.LineSegments(this.geometries.full, this.material)
     this.wireframe.visible = false
     engine.getScene().add(this.wireframe)
   }
 
   /**
-   * Draw the wireframe over `target`'s blended pose in `judgment`'s color, or
-   * hide it when `target` is null (`judgment` is ignored then).
+   * Draw the wireframe over `target`'s blended pose in `judgment`'s color and
+   * `outline`'s shape, or hide it when `target` is null (`judgment` and
+   * `outline` are ignored then).
    */
-  update(target: Block | null, judgment: HighlightJudgment): void {
+  update(
+    target: Block | null,
+    judgment: HighlightJudgment,
+    outline: HighlightOutline = 'full',
+  ): void {
     if (this.isDisposed) return
 
     if (!target) {
@@ -58,6 +79,7 @@ export class SelectionHighlight {
 
     this.material.color.setHex(this.colors[judgment])
     this.wireframe.visible = true
+    this.wireframe.geometry = this.geometries[outline]
     // Follow the interpolated render pose, matching the block meshes.
     const alpha = this.engine.fixedAlpha
     this.wireframe.position.lerpVectors(target.previousPosition, target.position, alpha)
@@ -75,7 +97,34 @@ export class SelectionHighlight {
     if (this.isDisposed) return
 
     this.wireframe.removeFromParent()
-    disposeObject3D(this.wireframe)
+    // Every cached outline geometry, not just the one the wireframe ends with.
+    for (const geometry of Object.values(this.geometries)) {
+      geometry.dispose()
+    }
+    this.material.dispose()
     this.isDisposed = true
   }
+}
+
+/**
+ * The unit box's four edges parallel to `axis`, as a line-segment geometry:
+ * the box spans [-0.5, 0.5] on every axis, and each edge sits at one corner
+ * pair of the other two.
+ */
+function axisEdgesGeometry(axis: 'x' | 'y' | 'z'): THREE.BufferGeometry {
+  const positions: number[] = []
+  for (const first of [-0.5, 0.5]) {
+    for (const second of [-0.5, 0.5]) {
+      if (axis === 'x') {
+        positions.push(-0.5, first, second, 0.5, first, second)
+      } else if (axis === 'y') {
+        positions.push(first, -0.5, second, first, 0.5, second)
+      } else {
+        positions.push(first, second, -0.5, first, second, 0.5)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  return geometry
 }

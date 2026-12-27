@@ -127,7 +127,7 @@ export function createGame(engine: Engine, options: CreateGameOptions): Game {
   // to aim the right arm, so the wiring goes through a provider instead of
   // giving the renderer a whole-system dependency.
   playerRenderer.setHeldBlockSource(() => manipulation.selectedBlock)
-  const hud = new Hud(vitals, manipulation, document.body)
+  const hud = new Hud(vitals, document.body)
   const debugPanel = new DebugPanel(player, playerRenderer, camera, document.body)
   // The audio director: subscribes to the bus, writes the listener pose and
   // the footstep cadence per rendered frame, drains its loops' activity, and

@@ -91,6 +91,19 @@ function wheel(deltaY: number): void {
   window.dispatchEvent(new WheelEvent('wheel', { deltaY }))
 }
 
+/** The manipulation highlight's wireframe, found by its palette colors. */
+function findHighlight():
+  THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined {
+  const found = host
+    .getScene()
+    .getObjectsByProperty('type', 'LineSegments')
+    .find((object) => {
+      const material = (object as THREE.LineSegments).material as THREE.LineBasicMaterial
+      return [0x22cc55, 0xeecc33].includes(material?.color?.getHex())
+    })
+  return found as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined
+}
+
 describe('Manipulation', () => {
   it('hovers the free block under the pointer', () => {
     expect(manipulation.hoveredBlock).toBe(target)
@@ -113,20 +126,60 @@ describe('Manipulation', () => {
 
     expect(manipulation.hoveredBlock).toBeNull()
     // The wireframe highlight (recognized by its colors) stays hidden.
-    const highlight = host
-      .getScene()
-      .getObjectsByProperty('type', 'LineSegments')
-      .find((object) => {
-        const material = (object as THREE.LineSegments).material as THREE.LineBasicMaterial
-        return [0x22cc55, 0xcc3344, 0xeecc33].includes(material?.color?.getHex())
-      })
-    expect(highlight?.visible).toBe(false)
+    expect(findHighlight()?.visible).toBe(false)
+  })
+
+  it('draws no highlight for a hovered block out of reach', () => {
+    // Beyond the 8 m interaction range: hoverable, but not operable, and
+    // inoperable blocks are not announced anymore.
+    const far = physics.addBlock({
+      center: new THREE.Vector3(0, 0.5, -20),
+      size: new THREE.Vector3(1.5, 1, 1.5),
+    })
+    host.getCamera().position.set(0, 2, 0)
+    host.getCamera().lookAt(far.position)
+    mouse('mousemove', { clientX: CENTER_X, clientY: CENTER_Y })
+    host.render()
+
+    expect(manipulation.hoveredBlock).toBe(far)
+    expect(findHighlight()?.visible).toBe(false)
+  })
+
+  it('outlines the whole block until an axis is picked, then only that axis edges', () => {
+    // Hover: the full 12-edge box in operable green.
+    expect(findHighlight()?.visible).toBe(true)
+    expect(findHighlight()?.material.color.getHex()).toBe(0x22cc55)
+    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
+
+    click()
+    host.render()
+    // The empty stretch state: still the full box, now in the selected yellow.
+    expect(findHighlight()?.visible).toBe(true)
+    expect(findHighlight()?.material.color.getHex()).toBe(0xeecc33)
+    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
+
+    press('KeyX') // none -> x
+    release('KeyX')
+    host.render()
+    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(8)
+
+    press('KeyX') // x -> y
+    release('KeyX')
+    press('KeyX') // y -> z
+    release('KeyX')
+    host.render()
+    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(8)
+
+    press('KeyX') // z -> none: back to the full box
+    release('KeyX')
+    host.render()
+    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
   })
 
   it('selects on a click and deselects on a second click', () => {
     click()
     expect(manipulation.selectedBlock).toBe(target)
-    expect(manipulation.axis).toBe('z') // the block lies straight ahead
+    expect(manipulation.axis).toBe('none') // a fresh hold starts without a stretch axis
     // Selection holds the block: no gravity, pressing nothing.
     expect(target.state).toBe('held')
 
@@ -173,6 +226,8 @@ describe('Manipulation', () => {
 
   it('drops the selection when the world announces its teardown', () => {
     click()
+    press('KeyX') // pick an axis so the queued notch has a direction
+    release('KeyX')
     wheel(-120) // a notch queued for the next fixed step
     expect(manipulation.hoveredBlock).toBe(target)
 
@@ -183,7 +238,7 @@ describe('Manipulation', () => {
     expect(manipulation.hoveredBlock).toBeNull()
     expect(target.state).toBe('resting') // released over its support, while still in the world
     host.step(STEP)
-    expect(target.halfExtents.z).toBeCloseTo(0.75) // the queued notch went with the hold
+    expect(target.halfExtents.x).toBeCloseTo(0.75) // the queued notch went with the hold
   })
 
   it('rotates continuously while Q or E is held and wraps into [-π, π)', () => {
@@ -278,21 +333,57 @@ describe('Manipulation', () => {
 
   it('stretches along the chosen axis per wheel notch', () => {
     click()
+    press('KeyX') // none -> x
+    release('KeyX')
     wheel(-120) // scroll up: grow
     host.step(STEP)
 
-    expect(target.halfExtents.z).toBeCloseTo(1)
-    expect(target.halfExtents.x).toBeCloseTo(0.75)
+    expect(target.halfExtents.x).toBeCloseTo(1)
+    expect(target.halfExtents.z).toBeCloseTo(0.75)
     expect(target.halfExtents.y).toBeCloseTo(0.5)
 
     wheel(120) // scroll down: shrink back
     host.step(STEP)
+    expect(target.halfExtents.x).toBeCloseTo(0.75)
+  })
+
+  it('ignores the wheel while the stretch axis is unset', () => {
+    click()
+    expect(manipulation.axis).toBe('none')
+    wheel(-120)
+    host.step(STEP)
+
+    // No axis picked yet: the notch is dropped, nothing grows.
+    expect(target.halfExtents.x).toBeCloseTo(0.75)
     expect(target.halfExtents.z).toBeCloseTo(0.75)
+  })
+
+  it('cycles the stretch state none -> x -> y -> z -> none with X', () => {
+    click()
+    press('KeyX')
+    release('KeyX')
+    expect(manipulation.axis).toBe('x')
+    press('KeyX')
+    release('KeyX')
+    expect(manipulation.axis).toBe('y')
+    press('KeyX')
+    release('KeyX')
+    expect(manipulation.axis).toBe('z')
+    press('KeyX')
+    release('KeyX')
+    expect(manipulation.axis).toBe('none')
+
+    // Back in the empty state the wheel is inert again.
+    wheel(-120)
+    host.step(STEP)
+    expect(target.halfExtents.x).toBeCloseTo(0.75)
   })
 
   it('anchors vertical stretches at the bottom face', () => {
     click()
-    press('KeyX') // z -> y
+    press('KeyX') // none -> x
+    release('KeyX')
+    press('KeyX') // x -> y
     release('KeyX')
     expect(manipulation.axis).toBe('y')
 
@@ -304,25 +395,10 @@ describe('Manipulation', () => {
     expect(target.position.y).toBeCloseTo(0.75)
   })
 
-  it('grows past the next horizontal axis when X is pressed twice', () => {
-    click()
-    press('KeyX')
-    release('KeyX')
-    press('KeyX')
-    release('KeyX')
-    expect(manipulation.axis).toBe('x')
-
-    wheel(-120)
-    host.step(STEP)
-    expect(target.halfExtents.x).toBeCloseTo(1)
-  })
-
   it('clamps stretch to the half-extent limits', () => {
     click()
-    press('KeyX')
+    press('KeyX') // stretch along x: away from the character standing at z = 0
     release('KeyX')
-    press('KeyX')
-    release('KeyX') // stretch along x: away from the character standing at z = 0
     for (let i = 0; i < 40; i++) {
       wheel(-120) // 40 notches × 0.25 m = 10 m, beyond the 12 m size cap
     }
@@ -337,6 +413,12 @@ describe('Manipulation', () => {
       size: new THREE.Vector3(1.5, 1, 1.5),
     })
     click()
+    press('KeyX') // none -> x -> y -> z: stretch toward the neighbor
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
     for (let i = 0; i < 40; i++) {
       wheel(-120)
     }
@@ -353,6 +435,12 @@ describe('Manipulation', () => {
 
   it('stops stretching against the character', () => {
     click()
+    press('KeyX') // none -> x -> y -> z: stretch back toward the character
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
     for (let i = 0; i < 100; i++) {
       wheel(-120)
     }
@@ -416,7 +504,9 @@ describe('Manipulation', () => {
     click()
     expect(manipulation.selectedBlock).toBe(top)
 
-    press('KeyX') // default horizontal axis -> vertical
+    press('KeyX') // none -> x
+    release('KeyX')
+    press('KeyX') // x -> y: stretch vertically
     release('KeyX')
     for (let i = 0; i < 40; i++) {
       wheel(-120)
@@ -751,7 +841,7 @@ describe('Manipulation', () => {
     // The target block: 1.5 × 1 × 1.5 → a full volume of 2.25 m³. Per fixed
     // step: upkeep (1/60)·3 = 0.05, one rotation step (1/60)·2.25·1.2 = 0.045,
     // one carried step (1/60)·2.25·1.5 = 0.05625; a full stretch notch to
-    // half-extent z = 1.0 grows the block to 1.5 × 1 × 2 and costs 3·0.5 = 1.5.
+    // half-extent x = 1.0 grows the block to 2 × 1 × 1.5 and costs 3·0.5 = 1.5.
     const UPKEEP = 0.05
     const ROTATION_STEP = 0.045
     const MOVE_STEP = 0.05625
@@ -850,10 +940,12 @@ describe('Manipulation', () => {
 
     it('charges one notch of stretch for the volume it grows into', () => {
       click()
+      press('KeyX') // none -> x
+      release('KeyX')
       wheel(-120)
       host.step(STEP)
 
-      expect(target.halfExtents.z).toBeCloseTo(1)
+      expect(target.halfExtents.x).toBeCloseTo(1)
       expect(pool.mana).toBeCloseTo(10 - UPKEEP - FULL_NOTCH, 6)
     })
 
@@ -865,6 +957,12 @@ describe('Manipulation', () => {
         size: new THREE.Vector3(1.5, 1, 1.5),
       })
       click()
+      press('KeyX') // none -> x -> y -> z: stretch toward the neighbor
+      release('KeyX')
+      press('KeyX')
+      release('KeyX')
+      press('KeyX')
+      release('KeyX')
       wheel(-120)
       host.step(STEP)
 
@@ -874,11 +972,13 @@ describe('Manipulation', () => {
 
     it('skips a stretch the pool cannot pay for, without touching mana', () => {
       click()
+      press('KeyX') // none -> x
+      release('KeyX')
       pool.mana = UPKEEP + FULL_NOTCH / 2 // after upkeep: half of one notch's cost
       wheel(-120)
       host.step(STEP)
 
-      expect(target.halfExtents.z).toBeCloseTo(0.75)
+      expect(target.halfExtents.x).toBeCloseTo(0.75)
       expect(pool.mana).toBeCloseTo(FULL_NOTCH / 2, 6)
       // The selection survives: only a depleted pool drops the hold.
       expect(manipulation.selectedBlock).toBe(target)
@@ -886,11 +986,13 @@ describe('Manipulation', () => {
 
     it('releases the hold once a stretch spends the last mana', () => {
       click()
+      press('KeyX') // none -> x
+      release('KeyX')
       pool.mana = UPKEEP + FULL_NOTCH // exactly one step of upkeep plus one notch
       wheel(-120)
       host.step(STEP)
 
-      expect(target.halfExtents.z).toBeCloseTo(1)
+      expect(target.halfExtents.x).toBeCloseTo(1)
       expect(pool.mana).toBe(0)
       expect(manipulation.selectedBlock).toBeNull()
     })
@@ -957,6 +1059,8 @@ describe('Manipulation', () => {
 
     it('announces every committed stretch notch with its sign', () => {
       click()
+      press('KeyX') // none -> x
+      release('KeyX')
       const amounts: number[] = []
       const off = eventBus.on('manipulation:stretched', ({ amount }) => amounts.push(amount))
       try {

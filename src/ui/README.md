@@ -10,7 +10,7 @@ UI 层共用的 DOM 小助手（2026-12-24，评审 W16）：`el(tag, className,
 
 ## `Hud.ts`
 
-左下红/蓝条与数值、当前拉伸轴提示、受击红边闪烁；纯显示，全元素 `pointer-events: none`（按键说明不在这里，在 `Manual` 的用户手册里）；不取 `Engine`，每帧 `update()` 由组装层的每帧管线驱动（2026-12-21，评审 W2）
+左下红/蓝条与数值、受击红边闪烁（拉伸轴提示已删，2026-12-27——黄框整框 / 四条棱本身表达伸缩状态）；纯显示，全元素 `pointer-events: none`（按键说明不在这里，在 `Manual` 的用户手册里）；不取 `Engine`，每帧 `update()` 由组装层的每帧管线驱动（2026-12-21，评审 W2）
 
 依赖：EventBus、KeyLabels、dom、Manipulation（类型）、PlayerVitals（类型）
 

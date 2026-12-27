@@ -8,7 +8,7 @@ export const ACTIONS = {
   jump: ['Space'],
   rotateBlockLeft: ['KeyQ'],
   rotateBlockRight: ['KeyE'],
-  // Cycle the stretch axis: x -> z -> y -> x.
+  // Cycle the stretch state: no stretch -> x -> y -> z -> no stretch.
   cycleStretchAxis: ['KeyX'],
   // Block movement, relative to the player's facing.
   moveBlockForward: ['ArrowUp'],

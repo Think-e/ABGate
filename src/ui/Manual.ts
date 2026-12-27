@@ -54,17 +54,17 @@ function manualSections(): ManualSection[] {
       title: '积木',
       lines: [
         {
-          text: '场景由积木搭成。只有顶上没有压着别的积木、并且离角色不远的积木才能操作：鼠标指上去时，绿框表示可以选，红框表示不行。',
+          text: '场景由积木搭成。只有顶上没有压着别的积木、并且离角色不远的积木才能操作：鼠标指上去时，绿框表示可以选；不能操作的积木不显示框线。',
         },
         { keys: mouseLabel('grabBlock', '单击'), text: '选中 / 松开积木' },
         { text: '选中后积木悬在空中不再下落，直到松开；角色离它太远会自动松手。' },
         {
           keys: WHEEL_LABEL,
-          text: '沿当前轴拉伸或缩短（水平方向从中间向两端伸缩，竖直方向底面不动）',
+          text: '沿当前轴拉伸或缩短（水平方向从中间向两端伸缩，竖直方向底面不动）；未选轴时滚轮无效',
         },
         {
           keys: keysOf('cycleStretchAxis'),
-          text: '切换拉伸轴（一条水平轴，到另一条，再到竖直轴，循环）',
+          text: '切换拉伸轴：不伸缩 → X → Y → Z 循环；刚选中时不伸缩（黄框勾整块，选轴后只勾该轴方向的四条棱）',
         },
         {
           keys: `${keysOf('rotateBlockLeft')} / ${keysOf('rotateBlockRight')}`,

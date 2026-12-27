@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ACTIONS } from '../../src/core/InputManager'
-import type { Manipulation } from '../../src/entities/Manipulation'
 import { PlayerVitals } from '../../src/entities/PlayerVitals'
 import { Hud } from '../../src/ui/Hud'
 import { FakeLoopHost } from '../helpers/FakeLoopHost'
@@ -18,11 +16,7 @@ beforeEach(() => {
   vitals = new PlayerVitals()
   container = document.createElement('div')
   document.body.appendChild(container)
-  // Hud only reads selectedBlock and axis; a structural stub keeps this
-  // display-only instead of wiring a real Manipulation (same shape as the
-  // selected case below).
-  const manipulation = { selectedBlock: null, axis: 'x' } as unknown as Manipulation
-  hud = new Hud(vitals, manipulation, container)
+  hud = new Hud(vitals, container)
   // The HUD takes no engine: its per-frame refresh is driven by the
   // composition root's pipeline, which the test stands in for (whichever
   // `hud` is current).
@@ -99,26 +93,6 @@ describe('Hud', () => {
     expect(vignette?.classList.contains('hud__vignette--active')).toBe(true)
     vi.advanceTimersByTime(100)
     expect(vignette?.classList.contains('hud__vignette--active')).toBe(false)
-  })
-
-  it('keeps the axis hint hidden while no block is selected', () => {
-    host.render()
-
-    const axis = container.querySelector<HTMLDivElement>('.hud__axis')
-    expect(axis?.classList.contains('hud__axis--visible')).toBe(false)
-  })
-
-  it('names the bound stretch-axis key in the axis hint', () => {
-    // Hud only reads selectedBlock and axis; a structural stub keeps this
-    // display-only instead of wiring a real Manipulation.
-    const manipulation = { selectedBlock: {}, axis: 'x' } as unknown as Manipulation
-    hud.dispose()
-    hud = new Hud(vitals, manipulation, container)
-    host.render()
-
-    const axis = container.querySelector<HTMLDivElement>('.hud__axis')!
-    expect(axis.classList.contains('hud__axis--visible')).toBe(true)
-    expect(axis.textContent).toContain(`${ACTIONS.cycleStretchAxis[0].slice(3)} 键切换`)
   })
 
   it('stops updating and removes itself on dispose()', () => {
