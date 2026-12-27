@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
+import { searchlightsConfig } from '../../src/config/searchlights'
 import { PhysicsWorld } from '../../src/systems/PhysicsWorld'
 import { SearchlightRenderer } from '../../src/world/SearchlightRenderer'
 import { Searchlights } from '../../src/world/Searchlights'
@@ -54,11 +55,18 @@ describe('SearchlightRenderer', () => {
     expect(spot!.angle).toBeCloseTo(SPEC.halfAngle)
     expect(spot!.distance).toBe(SPEC.range)
     expect(spot!.position).toEqual(new THREE.Vector3(...SPEC.position))
-    expect(spot!.shadow.mapSize.x).toBe(1024)
+    expect(spot!.shadow.mapSize.x).toBe(searchlightsConfig.shadowMapSize)
     // Regression: a depth bias leaks light where a caster meets its shadow (an
     // octagonal patch under the character's feet), so it stays at zero.
     expect(spot!.shadow.bias).toBe(0)
-    expect(spot!.shadow.normalBias).toBe(0)
+    // One texel of normal offset at mid-range clears the grazing-angle
+    // stripes the beam paints on the character.
+    expect(spot!.shadow.normalBias).toBeCloseTo(
+      ((SPEC.range * Math.tan(SPEC.halfAngle)) / searchlightsConfig.shadowMapSize) *
+        searchlightsConfig.shadowNormalBiasTexels,
+    )
+    // The PCF filter disk is widened from its one-texel default.
+    expect(spot!.shadow.radius).toBe(searchlightsConfig.shadowRadius)
 
     // The beam volume is not drawn: an unlit shell ignores the light's shadow
     // map, so it showed through blocks into the shadows the player hides in.

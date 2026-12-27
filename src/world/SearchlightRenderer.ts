@@ -77,7 +77,15 @@ export class SearchlightRenderer {
       // of the distance from the lamp, and -0.0005 (~8 cm at 9 m) lit a hole
       // under the character's feet (browser-verified).
       light.shadow.bias = 0
-      light.shadow.normalBias = 0
+      // Grazing acne goes to normalBias instead: one texel of offset along
+      // the surface normal, with the texel taken at mid-range because the
+      // cone's texel world size grows with the distance from the lamp. The
+      // PCF disk widens from its one-texel default to soften the outline
+      // staircase.
+      light.shadow.normalBias =
+        ((state.spec.range * Math.tan(state.spec.halfAngle)) / searchlightsConfig.shadowMapSize) *
+        searchlightsConfig.shadowNormalBiasTexels
+      light.shadow.radius = searchlightsConfig.shadowRadius
       const target = new THREE.Object3D()
       light.target = target
 

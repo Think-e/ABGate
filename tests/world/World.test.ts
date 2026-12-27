@@ -102,8 +102,12 @@ describe('World', () => {
     expect(directional.shadow.camera.right).toBeGreaterThan(25)
     expect(directional.shadow.camera.far).toBeGreaterThan(20)
     // Same zero-bias rule as the searchlights: no light leak at contacts.
+    // Grazing acne is normalBias's job instead: one world texel of the
+    // level's shadow map, so it depends on the frustum the level gets.
     expect(directional.shadow.bias).toBe(0)
-    expect(directional.shadow.normalBias).toBe(0)
+    expect(directional.shadow.normalBias).toBeGreaterThan(0)
+    // The PCF filter disk is widened from its one-texel default.
+    expect(directional.shadow.radius).toBeGreaterThan(1)
     expect(descendants(scene, THREE.GridHelper)).toHaveLength(1)
     expect(meshes.length).toBeGreaterThan(0)
     // Invisible air walls exist only as colliders: a ray aimed -z from inside

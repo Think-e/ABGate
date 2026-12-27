@@ -170,6 +170,13 @@ describe('BlockRenderer', () => {
     const created = renderer.instancedMeshes[1].material as THREE.MeshStandardMaterial
     expect(created.map).toBe(albedo)
 
+    // Both store front faces into the shadow maps: at a shadow boundary
+    // hugging a block base the back-face depth's occlusion margin shrinks to
+    // zero and the PCF disk bleeds lit samples into the contact (see
+    // BlockRenderer.material).
+    expect(existing.shadowSide).toBe(THREE.FrontSide)
+    expect(created.shadowSide).toBe(THREE.FrontSide)
+
     renderer.dispose()
     renderer.dispose()
     expect(releases).toBe(1)

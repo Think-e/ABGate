@@ -41,11 +41,30 @@ interface WorldConfig {
    */
   readonly fogNear: number
   readonly fogFar: number
-  /** Resolution of the sun/moon shadow map covering the whole level extent. */
+  /** Resolution of the sun/moon shadow map covering the whole level extent.
+   * 4096 (2026-12-27 tuning): the texel world size is frustum span / mapSize,
+   * so this halves every shadow distance vs 2048 — outline steps, blur radii,
+   * and the contact shrink the normalBias buys. ~64 MB of depth texture per
+   * light. */
   readonly directionalShadowMapSize: number
   /** Extra shadow-frustum margin beyond the level's xz half-diagonal, so
    * blocks hugging the boundary still cast into the frustum. */
   readonly directionalShadowMargin: number
+  /** Radius of the PCF filter disk, in shadow-map texels. r187's PCF scatters
+   * five taps over this disk; wider = softer shadow outlines, but on grazing
+   * lit faces stored by front-face depth the uphill neighbor texels sit
+   * `tan(incidence) × radius` depth-texels nearer the light, so each texel of
+   * radius wants about a texel of `directionalShadowNormalBiasTexels` to stay
+   * acne-free. Kept at 1.25 for the moon (its outlines are already fine at
+   * 4096); the contact light-leak band is not part of this coupling —
+   * front-face storage (`BlockRenderer.material`) kills it regardless of
+   * radius. */
+  readonly directionalShadowRadius: number
+  /** The directional light's `normalBias`, as a multiple of the shadow map's
+   * world texel size (frustum span / mapSize). One texel of offset along the
+   * surface normal clears grazing-angle acne; the scale is here so the offset
+   * always tracks the level's texel size. */
+  readonly directionalShadowNormalBiasTexels: number
 }
 
 export const worldConfig: WorldConfig = {
@@ -62,6 +81,8 @@ export const worldConfig: WorldConfig = {
   goalHaloOpacity: 0.35,
   fogNear: 25,
   fogFar: 110,
-  directionalShadowMapSize: 2048,
+  directionalShadowMapSize: 4096,
   directionalShadowMargin: 2,
+  directionalShadowRadius: 1.25,
+  directionalShadowNormalBiasTexels: 1,
 }

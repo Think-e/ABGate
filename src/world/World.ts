@@ -223,10 +223,6 @@ export class World {
       worldConfig.directionalShadowMapSize,
       worldConfig.directionalShadowMapSize,
     )
-    // No depth bias: back-face depth keeps the closed blocks from self-shadowing
-    // (same reasoning as the searchlights in SearchlightRenderer).
-    directionalLight.shadow.bias = 0
-    directionalLight.shadow.normalBias = 0
 
     const directionalTarget = new THREE.Object3D()
     const extent = levelExtent(level)
@@ -249,6 +245,18 @@ export class World {
     shadowCamera.near = extent.radius
     shadowCamera.far = 3 * extent.radius
     shadowCamera.updateProjectionMatrix()
+
+    // No depth bias: back-face depth keeps the closed blocks from self-shadowing
+    // (same reasoning as the searchlights in SearchlightRenderer). Grazing
+    // acne instead goes to normalBias, one world texel along the surface
+    // normal — the texel the frustum span gives is the coarsest this level's
+    // shadow map can see. The PCF disk widens from its one-texel default to
+    // soften the outline staircase.
+    directionalLight.shadow.bias = 0
+    directionalLight.shadow.normalBias =
+      ((2 * extent.radius) / worldConfig.directionalShadowMapSize) *
+      worldConfig.directionalShadowNormalBiasTexels
+    directionalLight.shadow.radius = worldConfig.directionalShadowRadius
 
     directionalLight.target = directionalTarget
     this.levelRoot.add(ambientLight, directionalLight, directionalTarget)

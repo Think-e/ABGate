@@ -11,9 +11,30 @@ interface SearchlightsConfig {
    * the point (a plank resting on the head) counts as blocking instead of
    * borderline. */
   readonly occlusionSkin: number
-  /** Shadow map resolution per searchlight; keeps the lights inside the
-   * texture-unit budget while staying crisp enough for gameplay shadows. */
+  /** Shadow map resolution per searchlight. The beam paints grazing-angle
+   * acne stripes on the character at 1024 (the cone's footprint reaches
+   * ~100 m across, so a texel is 5-10 cm); 2048 halves that, 4096 halves it
+   * again and also halves the world size of every shadow distance — blur,
+   * leak bands, and the contact shrink the normalBias buys (2026-12-27
+   * tuning). ~64 MB of depth texture per lamp. */
   readonly shadowMapSize: number
+  /** Radius of the PCF filter disk, in shadow-map texels. Wider = softer
+   * beam-shadow edges, but the acne headroom the disk needs grows with it:
+   * on a grazing lit face stored by front-face depth, uphill neighbor texels
+   * sit `tan(incidence) × radius` depth-texels nearer the light, and each
+   * texel of radius wants about a texel of `shadowNormalBiasTexels` to stay
+   * clean (browser-verified 2026-12-27: radius 2.5 with 1-texel normalBias
+   * at 2048 regressed to −12% + per-pixel stipple; radius 3 with 2 texels at
+   * 4096 reads clean). The contact light-leak band is not part of this
+   * coupling: front-face storage (`BlockRenderer.material`) kills it
+   * regardless of radius. */
+  readonly shadowRadius: number
+  /** The spotlight's `normalBias`, as a multiple of the cone's texel size at
+   * mid-range (`range·tan(halfAngle) / mapSize`). The texel's world size
+   * grows with the distance from the lamp, so mid-range is the value the
+   * play area mostly sees. Keep it tracking `shadowRadius` — the disk's
+   * uphill taps eat normalBias as headroom. */
+  readonly shadowNormalBiasTexels: number
   /** Softness of the spotlight edge; the simulation damages on the hard cone,
    * so the penumbra stays a thin visual band rather than a gameplay margin. */
   readonly edgePenumbra: number
@@ -66,7 +87,9 @@ export const searchlightsConfig: SearchlightsConfig = {
   damagePerSecond: 40,
   shape: playerConfig.characterShape,
   occlusionSkin: 0.05,
-  shadowMapSize: 1024,
+  shadowMapSize: 4096,
+  shadowRadius: 3,
+  shadowNormalBiasTexels: 2,
   edgePenumbra: 0.15,
   beamIntensity: 4.5,
   star: {

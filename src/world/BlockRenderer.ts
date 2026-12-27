@@ -180,6 +180,19 @@ export class BlockRenderer {
     let material = this.materials.get(color)
     if (!material) {
       material = new THREE.MeshStandardMaterial({ color, map: this.albedo })
+      // Store front faces into the shadow maps (three defaults to back faces
+      // for FrontSide materials). At a shadow boundary hugging a block base,
+      // the back-face depth is the far wall's exit just above the ground, and
+      // its occlusion margin shrinks to zero at the contact — the PCF disk
+      // straddling the boundary bleeds lit samples into the shadow's first
+      // texels: a bright band hugging the base. The front-face depth is the
+      // lit faces' entry crossing high up on the block, whose margin is the
+      // whole block depth, so the same boundary samples read occluded and the
+      // contact renders solidly shadowed (browser-verified 2026-12-27: the
+      // base-edge row drops 5.7/255). The cost, mild acne on grazing lit
+      // faces, is handled by the lights' normalBias — and a non-watertight
+      // caster like the character keeps back-face storage in its own material.
+      material.shadowSide = THREE.FrontSide
       applyBlockSurface(material)
       this.materials.set(color, material)
     }
