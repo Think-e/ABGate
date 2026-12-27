@@ -17,17 +17,46 @@ interface SearchlightsConfig {
   /** Softness of the spotlight edge; the simulation damages on the hard cone,
    * so the penumbra stays a thin visual band rather than a gameplay margin. */
   readonly edgePenumbra: number
-  /** How far in front of the lamp origin the lamp head sits, along the beam. */
-  readonly headOffset: number
-  /** Lamp body look: one shared standard material and the two cylinders. */
-  readonly lamp: {
-    readonly color: number
-    readonly roughness: number
-    readonly metalness: number
-    /** Base cylinder as [top radius, bottom radius, height], in meters. */
-    readonly base: readonly [number, number, number]
-    /** Head cylinder in the same order. */
-    readonly head: readonly [number, number, number]
+  /**
+   * The lamp itself: the glowing faceted star that sits at the light's origin
+   * and turns with its beam (`world/LampStar.ts`).
+   */
+  readonly star: {
+    /** Distance from the star's centre to each of its four tips, in meters. */
+    readonly tipRadius: number
+    /** Radius where the outline dips between two tips, as a share of the tip radius. */
+    readonly waistRatio: number
+    /** Distance between the two apexes (front and back), in meters. */
+    readonly thickness: number
+    /**
+     * The crease between the steep crown around an apex and the flat apron out
+     * to the outline: how far out it sits, as a share of the way from the
+     * centre to the outline, and how high, as a share of the half thickness.
+     */
+    readonly shoulder: {
+      readonly share: number
+      readonly height: number
+    }
+    /** The thin outline: an orange. */
+    readonly edgeColor: number
+    /** The thick body on the beam face, between outline and apex: a pale yellow. */
+    readonly bodyColor: number
+    /** The warm-white cap around the front apex. */
+    readonly coreColor: number
+    /**
+     * How far from the front apex, in meters, the white cap has faded out;
+     * smaller keeps it tighter.
+     */
+    readonly coreRadius: number
+    /** Brightness of the face the beam leaves from, as a multiplier. */
+    readonly frontBrightness: number
+    /** Brightness of the face behind the lamp, as a multiplier. */
+    readonly backBrightness: number
+    /**
+     * Brightness a facet keeps when it is turned edge-on to the viewer: what
+     * makes the facets read. 1 switches the facet shading off.
+     */
+    readonly facetShade: number
   }
 }
 
@@ -37,13 +66,18 @@ export const searchlightsConfig: SearchlightsConfig = {
   occlusionSkin: 0.05,
   shadowMapSize: 1024,
   edgePenumbra: 0.15,
-  headOffset: 0.3,
-  lamp: {
-    color: 0x2a2d33,
-    roughness: 0.6,
-    metalness: 0.4,
-    base: [0.35, 0.45, 0.6],
-    head: [0.3, 0.22, 0.5],
+  star: {
+    tipRadius: 0.8,
+    waistRatio: 0.5,
+    thickness: 1,
+    shoulder: { share: 0.5, height: 0.3 },
+    edgeColor: 0xf1915c,
+    bodyColor: 0xf4e9b0,
+    coreColor: 0xf3f2e0,
+    coreRadius: 0.4,
+    frontBrightness: 1,
+    backBrightness: 0.55,
+    facetShade: 0.55,
   },
 }
 
