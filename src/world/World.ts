@@ -270,7 +270,7 @@ export class World {
 
     this.addStartMarker(level.spawn)
     if (level.goal) {
-      this.addGoalBeacon(level.goal)
+      this.addGoalOrb(level.goal)
     }
 
     this.searchlights.load(level.searchlights)
@@ -370,32 +370,42 @@ export class World {
     this.levelRoot.add(ring)
   }
 
-  /** Draw a glowing base pad and translucent beacon column for the goal zone. */
-  private addGoalBeacon(goal: LevelGoalSpec): void {
+  /** Draw a floating glowing orb at the centre of the goal zone; the box
+   * volume itself stays the gameplay judge. */
+  private addGoalOrb(goal: LevelGoalSpec): void {
     const [sx, sy, sz] = goal.size
     const [cx, cy, cz] = goal.center
+    // The orb reads smaller than the zone it marks and never leaves the box
+    // the judge checks: capped to half the volume's smallest side.
+    const radius = Math.min(worldConfig.goalSphereRadius, Math.min(sx, sy, sz) / 2)
+    // Unlit, un-tonemapped, unfogged: the orb is a beacon — full fluorescent
+    // blue in the night, exactly as authored, from any distance. Without
+    // depth write the glow shell around the core can layer over it.
+    const shared = {
+      color: worldConfig.goalColor,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+    }
 
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(sx, worldConfig.goalPadHeight, sz),
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 32, 24),
+      new THREE.MeshBasicMaterial({ ...shared, opacity: worldConfig.goalSphereOpacity }),
+    )
+    core.position.set(cx, cy, cz)
+    this.levelRoot.add(core)
+
+    // The fluorescence: a faint additive shell around the core.
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(radius * worldConfig.goalHaloScale, 32, 24),
       new THREE.MeshBasicMaterial({
-        color: worldConfig.goalColor,
-        transparent: true,
-        opacity: worldConfig.goalPadOpacity,
+        ...shared,
+        opacity: worldConfig.goalHaloOpacity,
+        blending: THREE.AdditiveBlending,
       }),
     )
-    pad.position.set(cx, cy - sy / 2 + worldConfig.goalPadHeight / 2, cz)
-    this.levelRoot.add(pad)
-
-    const beam = new THREE.Mesh(
-      new THREE.BoxGeometry(sx, sy, sz),
-      new THREE.MeshBasicMaterial({
-        color: worldConfig.goalColor,
-        transparent: true,
-        opacity: worldConfig.goalBeamOpacity,
-        depthWrite: false,
-      }),
-    )
-    beam.position.set(cx, cy, cz)
-    this.levelRoot.add(beam)
+    halo.position.copy(core.position)
+    this.levelRoot.add(halo)
   }
 }

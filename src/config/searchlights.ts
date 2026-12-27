@@ -17,6 +17,8 @@ interface SearchlightsConfig {
   /** Softness of the spotlight edge; the simulation damages on the hard cone,
    * so the penumbra stays a thin visual band rather than a gameplay margin. */
   readonly edgePenumbra: number
+  /** SpotLight brightness a lamp starts with when its level doesn't say. */
+  readonly beamIntensity: number
   /**
    * The lamp itself: the glowing faceted star that sits at the light's origin
    * and turns with its beam (`world/LampStar.ts`).
@@ -66,15 +68,16 @@ export const searchlightsConfig: SearchlightsConfig = {
   occlusionSkin: 0.05,
   shadowMapSize: 1024,
   edgePenumbra: 0.15,
+  beamIntensity: 4.5,
   star: {
-    tipRadius: 0.8,
+    tipRadius: 1.1,
     waistRatio: 0.5,
-    thickness: 1,
+    thickness: 1.4,
     shoulder: { share: 0.5, height: 0.3 },
     edgeColor: 0xf1915c,
     bodyColor: 0xf4e9b0,
     coreColor: 0xf3f2e0,
-    coreRadius: 0.4,
+    coreRadius: 0.55,
     frontBrightness: 1,
     backBrightness: 0.55,
     facetShade: 0.55,

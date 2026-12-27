@@ -17,13 +17,21 @@ interface WorldConfig {
   readonly startMarkerOuterRadius: number
   /** Opacity of the spawn ring. */
   readonly startMarkerOpacity: number
-  /** Color of the goal pad and its volume edges. */
+  /** Color of the goal orb and its glow shell. */
   readonly goalColor: number
-  /** Thickness of the pad mesh drawn at the bottom of the goal volume. */
-  readonly goalPadHeight: number
-  /** Opacity of the goal pad and of the translucent beacon column. */
-  readonly goalPadOpacity: number
-  readonly goalBeamOpacity: number
+  /**
+   * The goal marker is a floating orb at the goal volume's centre; the box
+   * volume itself stays the gameplay judge. The core's radius is capped per
+   * level to half the volume's smallest side, so the orb stays inside the
+   * box the judge checks (`World.addGoalOrb`).
+   */
+  readonly goalSphereRadius: number
+  /** Opacity of the orb core. */
+  readonly goalSphereOpacity: number
+  /** Radius of the glow shell around the core, as a share of the core radius. */
+  readonly goalHaloScale: number
+  /** Opacity of the additive glow shell. */
+  readonly goalHaloOpacity: number
   /**
    * Where the night fog starts and ends, in meters of view depth: clear up to
    * `fogNear`, the sky color from `fogFar` on, three's smoothstep in between.
@@ -48,9 +56,10 @@ export const worldConfig: WorldConfig = {
   startMarkerOuterRadius: 0.9,
   startMarkerOpacity: 0.7,
   goalColor: 0x33ccff,
-  goalPadHeight: 0.08,
-  goalPadOpacity: 0.85,
-  goalBeamOpacity: 0.22,
+  goalSphereRadius: 0.9,
+  goalSphereOpacity: 0.85,
+  goalHaloScale: 1.5,
+  goalHaloOpacity: 0.35,
   fogNear: 25,
   fogFar: 110,
   directionalShadowMapSize: 2048,

@@ -56,7 +56,7 @@ export class SearchlightRenderer {
     this.clear()
     for (const state of states) {
       const color = state.spec.color ?? 0xfff1cf
-      const intensity = state.spec.intensity ?? 3
+      const intensity = state.spec.intensity ?? searchlightsConfig.beamIntensity
 
       const light = new THREE.SpotLight(
         color,
