@@ -89,6 +89,10 @@ export class PhysicsWorld {
   private readonly hash = new SpatialHash()
   private readonly blockSet = new Set<Block>()
   private readonly falling = new Set<Block>()
+  // Blocks that landed during the latest step(). Their previousPosition still
+  // holds the pre-landing pose — the landing blend's "from" side — and is
+  // snapped onto the rest pose at the start of the next step() (see step()).
+  private readonly landedLastStep = new Set<Block>()
   // Resting blocks whose only support is the character's head. They fall again
   // once the character steps out from under them.
   private readonly characterSupported = new Set<Block>()
@@ -158,6 +162,7 @@ export class PhysicsWorld {
     this.hash.remove(block)
     this.blockSet.delete(block)
     this.falling.delete(block)
+    this.landedLastStep.delete(block)
     this.characterSupported.delete(block)
     this.detachSupports(block)
     for (const supported of block.pressedBy) {
@@ -187,6 +192,7 @@ export class PhysicsWorld {
     this.hash.clear()
     this.blockSet.clear()
     this.falling.clear()
+    this.landedLastStep.clear()
     this.characterSupported.clear()
     this.characterPosition = null
     this.characterShape = null
@@ -393,10 +399,18 @@ export class PhysicsWorld {
   }
 
   /**
-   * Push the character cylinder out of every wall-like block it overlaps,
-   * sliding along the surface. Floor-like tops (at or below foot level) are
-   * steppable and left alone. Corners can push the character back into a
-   * neighbor, so the pass repeats up to physicsConfig.maxPushoutIterations times.
+   * Push the character cylinder out of every wall-like block it overlaps or
+   * stands within the contact skin of, sliding along the surface: the pass
+   * contacts out to the push-out separation (radius plus the contact skin),
+   * so a held key pressing into the wall has its into-wall velocity component
+   * removed every step. Contacting only at bare overlap instead would let the
+   * character drift through the skin gap with the input velocity rebuilt, and
+   * wall contact would then sawtooth that velocity between "input rebuilt"
+   * and "wall removed" every few steps — reading as a high-frequency pose
+   * flicker to anything consuming the velocity, the animation state machine
+   * included. Floor-like tops (at or below foot level) are steppable and left
+   * alone. Corners can push the character back into a neighbor, so the pass
+   * repeats up to physicsConfig.maxPushoutIterations times.
    */
   private resolveHorizontal(
     position: THREE.Vector3,
@@ -404,22 +418,24 @@ export class PhysicsWorld {
     shape: CharacterShape,
     result: CharacterMoveResult,
   ): void {
+    // The separation the push-out targets, and the contact band around it.
+    const separation = shape.radius + physicsConfig.contactSkin
     for (let iteration = 0; iteration < physicsConfig.maxPushoutIterations; iteration++) {
       const feet = position.y - shape.halfHeight
       const head = position.y + shape.halfHeight
       this.scratchBox.min.set(
-        position.x - shape.radius - physicsConfig.contactSkin,
+        position.x - separation,
         feet - physicsConfig.contactSkin,
-        position.z - shape.radius - physicsConfig.contactSkin,
+        position.z - separation,
       )
       this.scratchBox.max.set(
-        position.x + shape.radius + physicsConfig.contactSkin,
+        position.x + separation,
         head + physicsConfig.contactSkin,
-        position.z + shape.radius + physicsConfig.contactSkin,
+        position.z + separation,
       )
 
       // Holder object, for the same narrowing reason as in raycast().
-      const nearest = { block: null as Block | null, distance: shape.radius }
+      const nearest = { block: null as Block | null, distance: separation }
       this.hash.query(this.scratchBox, (block) => {
         if (block.aabb.max.y <= feet + physicsConfig.supportUpTolerance) {
           return // floor-like: standing height or a steppable ledge
@@ -646,6 +662,21 @@ export class PhysicsWorld {
     this.stepHeadImpacts.length = 0
     this.stepLandings.length = 0
 
+    // Last step's landings have had their blend frames, so their stale
+    // pre-landing previousPosition must stop feeding the render blend: a
+    // resting block never moves again, and nobody else would resync the pose
+    // pair — every frame would then draw the block somewhere between the
+    // in-air pose and the rest pose, wherever that frame's leftover
+    // accumulator (the blend fraction) happens to land, which reads as a
+    // small up-down flicker while the frame pacing jitters. Falling blocks
+    // rewrite previousPosition every step; resting ones never do.
+    if (this.landedLastStep.size > 0) {
+      for (const block of this.landedLastStep) {
+        block.previousPosition.copy(block.position)
+      }
+      this.landedLastStep.clear()
+    }
+
     if (this.characterSupported.size > 0) {
       const dropped: Block[] = []
       for (const block of this.characterSupported) {
@@ -706,6 +737,9 @@ export class PhysicsWorld {
         this.hash.update(block)
         block.fallSpeed = 0
         block.state = 'resting'
+        // The landing blend keeps animating this step's descent for the frames
+        // until the next step, which snaps the stale pose pair (see above).
+        this.landedLastStep.add(block)
         const onCharacter = this.characterSupports(block)
         landed.push({ block, onCharacter })
         const landing: BlockLanding = { block, impactSpeed }

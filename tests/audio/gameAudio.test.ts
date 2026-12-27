@@ -365,6 +365,11 @@ describe("batch C: the world's own noises", () => {
   })
 
   it('plays footsteps while walking and stops within a second of standing still', () => {
+    // Open ground beside the base level's crate: the crate sits straight ahead
+    // of the spawn, and pressing into it is standing still — wall contact
+    // holds the character motionless, so it earns no footstep distance.
+    game.player.spawn(new THREE.Vector3(-6, 1.15, 0))
+    host.step(1 / 60)
     press('KeyW')
     for (let i = 0; i < 90; i++) frame() // ~7 m of walking
     const whileWalking = sink.playsOf('footstep').length

@@ -487,6 +487,30 @@ describe('PhysicsWorld', () => {
       expect(physics.checkInvariants()).toEqual([])
     })
 
+    it('retires a landed block render blend at the next step', () => {
+      const { physics } = createWorld()
+      addBlock(physics, 0, -0.5, 0, 10, 1, 10)
+      // Unsupported at creation, so it starts falling immediately.
+      const dropped = addMovable(physics, 0, 6, 0, 1, 1, 1)
+
+      for (let i = 0; i < 240 && dropped.state !== 'resting'; i++) {
+        physics.step(DT)
+      }
+      expect(dropped.state).toBe('resting')
+      // The landing step's blend is still live: previousPosition holds the
+      // pre-landing pose, which the renderers blend away from for this step's
+      // frames (the last stretch of the descent).
+      expect(dropped.previousPosition.y).toBeGreaterThan(dropped.position.y)
+
+      // The next step retires the blend, so the pose pair matches and the
+      // renderers draw the resting pose exactly at any blend fraction —
+      // otherwise the block keeps drawing between the in-air pose and the
+      // rest pose wherever the frame's leftover accumulator lands.
+      physics.step(DT)
+      expect(dropped.previousPosition.equals(dropped.position)).toBe(true)
+      expect(physics.checkInvariants()).toEqual([])
+    })
+
     it('a released block lands on the character below and follows when they step away', () => {
       const { physics, move } = createWorld()
       addBlock(physics, 0, -0.5, 0, 10, 1, 10)

@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { characterConfig } from '../../src/config/character'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { Player } from '../../src/entities/Player'
 import { PlayerRenderer } from '../../src/entities/PlayerRenderer'
@@ -503,6 +504,32 @@ describe('Player', () => {
       unsubscribe()
 
       expect(excessSpeeds).toEqual([])
+    })
+  })
+
+  describe('wall contact velocity', () => {
+    // The wall 3.5 m ahead of the spawn, like the impact tests above.
+    const WALL = { center: new THREE.Vector3(0, 0.5, -4), size: new THREE.Vector3(6, 3, 1) }
+
+    it('keeps a near-perpendicular press below the idle threshold once settled', () => {
+      // Facing 2 degrees off the wall normal. After the approach settles, the
+      // held key rebuilds an into-wall velocity component every step; if the
+      // contact band ever let a step through unremoved, the speed would
+      // sawtooth across the animation's idle threshold every few steps — the
+      // pressed-against-a-wall pose flicker. The settled speed is the steady
+      // tangential drift (5 m/s * sin 2° ≈ 0.17), comfortably under it.
+      spawnOn(GROUND, WALL)
+      player.view.reset(THREE.MathUtils.degToRad(2))
+      press('KeyW')
+      host.step(1) // reach the wall and settle against it
+      let peak = 0
+      for (let i = 0; i < 120; i++) {
+        host.step(STEP)
+        peak = Math.max(peak, Math.hypot(player.velocity.x, player.velocity.z))
+      }
+      release('KeyW')
+
+      expect(peak).toBeLessThan(characterConfig.idleSpeedThreshold)
     })
   })
 
