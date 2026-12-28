@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 
+import type { BlockSurface } from '../config/textures'
 import type { Engine } from '../core/Engine'
 import type { Block } from '../systems/Blocks'
-import { applyBlockSurface } from './BlockMaterial'
+import { applyBlockSurface, type BlockTextureSet } from './BlockMaterial'
 
 // Internal parameters of the pooling, not gameplay tuning. Blocks pool into
 // one InstancedMesh per (32 m chunk × material): each pool is a single draw
@@ -37,11 +38,12 @@ interface BlockGroup {
  * Renders collision blocks in 32 m spatial groups, pooling instances by
  * material so each group draws in one call. Invisible blocks (air walls) are
  * never registered; the selection highlight is a separate wireframe and does
- * not touch instance colors.
+ * not touch instance colors. A pool is one color and one surface kind, so a
+ * ground slab never shares a draw call with sandstone blocks.
  *
- * The surface color map arrives through `setTextures()`, normally once its
- * image has loaded; materials made before or after that call all carry it, and
- * until then they are flat-colored.
+ * The surface color maps arrive through `setTextures()`, normally once their
+ * images have loaded; materials made before or after that call all carry
+ * their surface's map, and until then they are flat-colored.
  *
  * Per frame `update()` blends every block between its last two fixed-step poses
  * and uploads only the instance matrices that actually changed. Growing a
@@ -56,10 +58,13 @@ export class BlockRenderer {
   private readonly geometry = new THREE.BoxGeometry(1, 1, 1)
   private readonly groups = new Map<string, BlockGroup>()
   private readonly entries = new Map<Block, InstanceEntry>()
-  private readonly materials = new Map<number, THREE.MeshStandardMaterial>()
-  // The surface color map every block material carries; null until it has
-  // loaded.
-  private albedo: THREE.Texture | null = null
+  // One shared material per (color, surface): color for the palette tint,
+  // surface for which color map it samples.
+  private readonly materials = new Map<number, Map<BlockSurface, THREE.MeshStandardMaterial>>()
+  // The surface color maps every block material samples; null until they
+  // have loaded, and a surface stays null when its own file failed (its
+  // materials then just keep their flat color).
+  private textures: BlockTextureSet | null = null
   // Scratch state, so a frame allocates nothing.
   private readonly scratchInterpolatedPosition = new THREE.Vector3()
   private readonly scratchMatrix = new THREE.Matrix4()
@@ -72,15 +77,19 @@ export class BlockRenderer {
     this.scene = engine.getScene()
   }
 
-  /** Add a visible block to its 32 m group and material pool. */
-  register(block: Block, color: number): void {
+  /**
+   * Add a visible block to its 32 m group and material pool. `surface` picks
+   * the color map the block samples (default the shared sandstone); blocks of
+   * different surfaces pool separately.
+   */
+  register(block: Block, color: number, surface: BlockSurface = 'block'): void {
     if (this.isDisposed || block.invisible || this.entries.has(block)) return
     const gx = Math.floor(block.position.x / GROUP_SIZE)
     const gz = Math.floor(block.position.z / GROUP_SIZE)
-    const key = `${gx}:${gz}:${color}`
+    const key = `${gx}:${gz}:${color}:${surface}`
     let group = this.groups.get(key)
     if (!group) {
-      const mesh = new THREE.InstancedMesh(this.geometry, this.material(color), 1)
+      const mesh = new THREE.InstancedMesh(this.geometry, this.material(color, surface), 1)
       // Blocks are moved, stretched, and rotated during play, so their
       // matrices change often.
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -125,15 +134,17 @@ export class BlockRenderer {
   }
 
   /**
-   * Give every block material the surface color map, including the materials
-   * created after this call. A map adds a define to a material's program, so
-   * each existing one compiles again.
+   * Give every block material its surface's color map, including the
+   * materials created after this call. A map adds a define to a material's
+   * program, so each existing one compiles again.
    */
-  setTextures(albedo: THREE.Texture): void {
-    this.albedo = albedo
-    for (const material of this.materials.values()) {
-      material.map = albedo
-      material.needsUpdate = true
+  setTextures(textures: BlockTextureSet): void {
+    this.textures = textures
+    for (const bySurface of this.materials.values()) {
+      for (const [surface, material] of bySurface) {
+        material.map = textures[surface]
+        material.needsUpdate = true
+      }
     }
   }
 
@@ -167,19 +178,27 @@ export class BlockRenderer {
 
     this.clear()
     this.geometry.dispose()
-    for (const material of this.materials.values()) {
-      material.dispose()
+    for (const bySurface of this.materials.values()) {
+      for (const material of bySurface.values()) {
+        material.dispose()
+      }
     }
     this.materials.clear()
-    this.albedo?.dispose()
+    this.textures?.block?.dispose()
+    this.textures?.ground?.dispose()
     this.isDisposed = true
   }
 
-  /** Return the shared material for a color, creating it on first use. */
-  private material(color: number): THREE.MeshStandardMaterial {
-    let material = this.materials.get(color)
+  /** Return the shared material for a color and surface, creating it on first use. */
+  private material(color: number, surface: BlockSurface): THREE.MeshStandardMaterial {
+    let bySurface = this.materials.get(color)
+    if (!bySurface) {
+      bySurface = new Map()
+      this.materials.set(color, bySurface)
+    }
+    let material = bySurface.get(surface)
     if (!material) {
-      material = new THREE.MeshStandardMaterial({ color, map: this.albedo })
+      material = new THREE.MeshStandardMaterial({ color, map: this.textures?.[surface] ?? null })
       // Store front faces into the shadow maps (three defaults to back faces
       // for FrontSide materials). At a shadow boundary hugging a block base,
       // the back-face depth is the far wall's exit just above the ground, and
@@ -193,8 +212,8 @@ export class BlockRenderer {
       // faces, is handled by the lights' normalBias — and a non-watertight
       // caster like the character keeps back-face storage in its own material.
       material.shadowSide = THREE.FrontSide
-      applyBlockSurface(material)
-      this.materials.set(color, material)
+      applyBlockSurface(material, surface)
+      bySurface.set(surface, material)
     }
     return material
   }

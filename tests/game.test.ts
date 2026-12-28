@@ -691,32 +691,35 @@ describe('createGame', () => {
       vi.restoreAllMocks()
     })
 
-    it('textures the blocks once the factory resolves and releases the texture on teardown', async () => {
-      const albedo = new THREE.Texture()
+    it('textures the blocks once the factory resolves and releases both maps on teardown', async () => {
+      const blockMap = new THREE.Texture()
+      const groundMap = new THREE.Texture()
       let releases = 0
-      albedo.addEventListener('dispose', () => {
-        releases += 1
-      })
+      for (const texture of [blockMap, groundMap]) {
+        texture.addEventListener('dispose', () => {
+          releases += 1
+        })
+      }
       const localHost = new FakeLoopHost()
       const localGame = createGame(localHost.asEngine(), {
         initialLevel: makeLevel('tex'),
-        blockTextures: () => Promise.resolve(albedo),
+        blockTextures: () => Promise.resolve({ block: blockMap, ground: groundMap }),
       })
 
       try {
-        // The blocks exist before the texture does, flat-colored until then.
+        // The blocks exist before the textures do, flat-colored until then.
         const materials = blockMaterials(localGame)
         expect(materials.length).toBeGreaterThan(0)
         expect(materials.every((material) => material.map === null)).toBe(true)
 
         await flushPromises()
 
-        expect(materials.every((material) => material.map === albedo)).toBe(true)
+        expect(materials.every((material) => material.map === blockMap)).toBe(true)
       } finally {
         localGame.dispose()
       }
 
-      expect(releases).toBe(1)
+      expect(releases).toBe(2)
     })
 
     it('keeps the blocks flat-colored when the factory rejects, silently so after disposal', async () => {
@@ -737,22 +740,25 @@ describe('createGame', () => {
         localGame.dispose()
       }
 
-      // A texture that arrives once the game is gone is released, not applied.
-      const pending = deferred<THREE.Texture>()
+      // Textures that arrive once the game is gone are released, not applied.
+      const pending = deferred<{ block: THREE.Texture; ground: THREE.Texture }>()
       const lateGame = createGame(new FakeLoopHost().asEngine(), {
         initialLevel: makeLevel('tex-disposed'),
         blockTextures: () => pending.promise,
       })
-      const late = new THREE.Texture()
+      const lateBlock = new THREE.Texture()
+      const lateGround = new THREE.Texture()
       let lateReleases = 0
-      late.addEventListener('dispose', () => {
-        lateReleases += 1
-      })
+      for (const texture of [lateBlock, lateGround]) {
+        texture.addEventListener('dispose', () => {
+          lateReleases += 1
+        })
+      }
       lateGame.dispose()
-      pending.resolve(late)
+      pending.resolve({ block: lateBlock, ground: lateGround })
       await flushPromises()
 
-      expect(lateReleases).toBe(1)
+      expect(lateReleases).toBe(2)
       expect(warn).toHaveBeenCalledTimes(1)
     })
   })

@@ -54,8 +54,10 @@
  *
  * Blocks are movable by default (--fixed flips that). Unless the scene draws
  * its own floor (--no-ground), the first block is a ground slab with its top at
- * y = 0, and `bounds` encloses the level: walls flush with the ground, or with
- * the outermost block, the ceiling CEILING_HEADROOM above the highest block top.
+ * y = 0, drawn with the ground surface (`surface: 'ground'`, the floors'
+ * crack-free stone), and `bounds` encloses the level: walls flush with the
+ * ground, or with the outermost block, the ceiling CEILING_HEADROOM above the
+ * highest block top.
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
@@ -278,12 +280,12 @@ function render(level) {
   const vec = (tuple) => `[${tuple.join(', ')}]`
   const hex = (value) => `0x${value.toString(16).padStart(6, '0')}`
   const str = (value) => JSON.stringify(value)
-  const blockText = (block) =>
+  const blockText = (block, surface) =>
     `{ center: ${vec(block.center)}, size: ${vec(block.size)}${
       block.yaw ? `, yaw: ${block.yaw}` : ''
     }${!block.movable ? ', fixed: true' : ''}${
       block.invisible ? ', invisible: true' : ''
-    }, color: ${hex(block.color)} }`
+    }, color: ${hex(block.color)}${surface ? `, surface: '${surface}'` : ''} }`
   const { environment, bounds } = level
 
   const out = [
@@ -337,7 +339,10 @@ function render(level) {
     `  blocks: [`,
   )
   if (level.ground) {
-    out.push(`    // Ground slab: the scene has no floor.`, `    ${blockText(level.ground)},`)
+    out.push(
+      `    // Ground slab: the scene has no floor.`,
+      `    ${blockText(level.ground, 'ground')},`,
+    )
   }
   out.push(`    // Scene blocks, in outliner order.`)
   for (const block of level.blocks) {

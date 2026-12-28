@@ -1,23 +1,32 @@
 /**
- * Generate the blocks' sandstone surface texture.
+ * Generate the blocks' surface textures, one color map per kind of surface.
  *
  * Run from the repo root (npm run textures):
  *
- *   node tools/gen_textures.mjs [--size 2048] [--seed 7]
+ *   node tools/gen_textures.mjs [--size 2048] [--seed 7] [--style all]
  *
- * It writes the file src/config/textures.ts names under public/: a square,
- * seamlessly tiling color map in the hand-painted canyon style the levels go
- * for — soft light and dark patches, wavy strata, a few straight cracks that
- * run on through every seam, faint mottling. The seed fixes every random
- * choice, so the same arguments write the same bytes and regenerating does
- * not churn the repository. The output is committed and loaded by the game at
- * runtime, so playing needs no Node. To restyle the blocks with hand-painted
- * art, overwrite the file with an image of the same size; nothing in the code
- * names a pixel.
+ * It writes the files src/config/textures.ts names under public/: square,
+ * seamlessly tiling color maps, each laid over its own kind of block.
+ * `block` is the hand-painted canyon sandstone — warm sand, soft light and
+ * dark patches, wavy strata, a few straight cracks, faint mottling — and
+ * carries the cracks even though they wind once around the tile: a small
+ * block face only shows a piece of the tile (BlockMaterial offsets every
+ * block differently), so the crack never repeats within one face the way it
+ * does across a wide floor. `ground` is the floors' quiet stone — darker,
+ * far greyer, the dark patches the larger share, the contrast weak, the
+ * patches large and regular — and carries no cracks, because a large floor
+ * re-reads everything that winds the tile every 8 m. The seed fixes every
+ * random choice, so the same arguments write the same bytes and regenerating
+ * does not churn the repository. The output is committed and loaded by the
+ * game at runtime, so playing needs no Node. To restyle a surface with
+ * hand-painted art, overwrite its file with an image of the same size;
+ * nothing in the code names a pixel.
  *
- * --size is a multiple of 1024, and texturesConfig.tileSize grows with it (8 m
- * for 2048) so the texel density stays put: every feature keeps its size in
- * the world, and the tile just stops repeating over a larger area.
+ * Each surface's image size lives in src/config/textures.ts (`pixelSize`),
+ * next to the `tileSize` that grows with it, so the texel density stays put
+ * (4096 pixels for the 16 m sandstone tile, 2048 for the 8 m ground tile —
+ * both 256 pixels per meter) and the tile just stops repeating over a larger
+ * area. `--size` overrides the config for every style, for one-off looks.
  */
 
 import { Buffer } from 'node:buffer'
@@ -31,30 +40,56 @@ import { zlibSync } from 'fflate'
 
 import { texturesConfig } from '../src/config/textures.ts'
 
-// The look, written for a 1024-pixel tile: lengths in tile units or in pixels
-// at 1024 as noted; the counts and periods grow with --size so that a larger
-// tile keeps every feature's size in the world.
-// Sand of the reference canyon, in sRGB.
-const BASE_COLOR = [214, 188, 136]
+// The look of each surface, written for a 1024-pixel tile: lengths in tile
+// units or in pixels at 1024 as noted; the counts and periods grow with
+// --size so that a larger tile keeps every feature's size in the world.
+const STYLES = {
+  // Sand of the reference canyon, in sRGB — the crates, walls and props.
+  block: {
+    BASE_COLOR: [214, 188, 136],
+    // Patches: cells of the coarsest noise layer per 1024 pixels of tile, how
+    // many layers of noise, how much each finer layer adds to the one before,
+    // how far (tile units) a slow bend displaces the noise, and how wide the
+    // fade from one patch into the next is (noise units; smaller is crisper).
+    // PATCH_TONE is their amplitude, PATCH_BIAS shifts them dark (0 keeps
+    // them balanced). The patch structure matches the ground's — the user
+    // found the three-octave, hard-bent mix too busy (2026-12-28) — and only
+    // the tone, hue swing and cracks set the sandstone apart.
+    PATCH_CELLS: 3,
+    PATCH_OCTAVES: 2,
+    PATCH_GAIN: 0.35,
+    PATCH_BEND: 0.12,
+    PATCH_FADE: 0.25,
+    PATCH_TONE: 0.06,
+    PATCH_BIAS: 0,
+    STRATA_STRENGTH: 0.028,
+    STRATA_WAVE: 0.02,
+    MOTTLE_STRENGTH: 0.02,
+    CHANNEL_WEIGHT: [0.9, 1.05, 1.35],
+    CRACKS: true,
+  },
+  // The floors' stone: darker and far less saturated than the sand, the dark
+  // patches the larger share (PATCH_BIAS), the contrast weak, the patches
+  // large and regular (two octaves and a light bend), no cracks.
+  ground: {
+    BASE_COLOR: [158, 151, 138],
+    PATCH_CELLS: 3,
+    PATCH_OCTAVES: 2,
+    PATCH_GAIN: 0.35,
+    PATCH_BEND: 0.12,
+    PATCH_FADE: 0.25,
+    PATCH_TONE: 0.045,
+    PATCH_BIAS: 0.4,
+    STRATA_STRENGTH: 0.02,
+    STRATA_WAVE: 0.02,
+    MOTTLE_STRENGTH: 0.02,
+    CHANNEL_WEIGHT: [0.95, 1.0, 1.12],
+    CRACKS: false,
+  },
+}
+
 // Cracks are inked in a dark warm grey: a brown one reads as ornament.
 const INK_COLOR = [74, 68, 58]
-// Patches: cells of the coarsest noise layer per 1024 pixels of tile, how
-// much each finer layer adds to the one before, how far (tile units) a slow
-// bend displaces the noise, and how wide the fade from one patch into the
-// next is (noise units; smaller is crisper). PATCH_TONE is their amplitude.
-const PATCH_CELLS = 3
-const PATCH_GAIN = 0.5
-const PATCH_BEND = 0.25
-const PATCH_FADE = 0.22
-const PATCH_TONE = 0.06
-// Strata: horizontally stretched noise, bent by a slow wave. Mottling is
-// isotropic. All three are amplitudes.
-const STRATA_STRENGTH = 0.028
-const STRATA_WAVE = 0.02
-const MOTTLE_STRENGTH = 0.03
-// How far each channel follows a tone change: darker patches turn ochre,
-// lighter ones turn pale.
-const CHANNEL_WEIGHT = [0.9, 1.05, 1.35]
 // Cracks: how many cross a tile, and how many of them run top to bottom or
 // corner to corner instead of along its width; how many corners each has and
 // the shortest run between two of them (tile units); how far a corner may
@@ -75,13 +110,16 @@ const CRACK_DARKNESS = 0.9
 // parseArgs reads strings and booleans only; the numbers are converted below.
 const { values } = parseArgs({
   options: {
-    size: { type: 'string', default: '2048' },
+    size: { type: 'string' },
     seed: { type: 'string', default: '7' },
+    style: { type: 'string', default: 'all' },
   },
 })
-const size = Number(values.size)
 const seed = Number(values.seed)
-if (![1024, 2048, 4096].includes(size)) {
+// A --size overrides every style; without it each surface reads its own
+// config. Both routes only take the sizes the encoder and the GPU like.
+const sizeOverride = values.size === undefined ? null : Number(values.size)
+if (sizeOverride !== null && ![1024, 2048, 4096].includes(sizeOverride)) {
   console.error(`--size must be 1024, 2048 or 4096 (got ${values.size})`)
   process.exit(1)
 }
@@ -146,18 +184,22 @@ function createFbm(random, cells, gain, octaves) {
 }
 
 /**
- * The light and dark patches. Three octaves of noise give blobs of no one size
- * or shape; reading them through a slowly bent copy of the tile makes them
- * lean and flow instead of sitting where the lattice put them; a tanh then
- * parts the mid tones into patches that fade into each other rather than meet
- * at an edge. Returns a sampler in [-1, 1].
+ * The light and dark patches. The sandstone takes three octaves of noise —
+ * blobs of no one size or shape — and the ground two, whose shapes stay large
+ * and of a piece; reading them through a slowly bent copy of the tile leans
+ * them off the lattice (more for the sandstone than the ground); a tanh then
+ * parts the mid tones into patches that fade into each other rather than
+ * meet at an edge. Returns a sampler in [-1, 1].
  */
-function createPatches(random, linear) {
+function createPatches(random, linear, style) {
   const bendX = createNoise(random, 2 * linear, 2 * linear)
   const bendY = createNoise(random, 2 * linear, 2 * linear)
-  const blobs = createFbm(random, PATCH_CELLS * linear, PATCH_GAIN, 3)
+  const blobs = createFbm(random, style.PATCH_CELLS * linear, style.PATCH_GAIN, style.PATCH_OCTAVES)
   return (u, v) =>
-    Math.tanh(blobs(u + PATCH_BEND * bendX(u, v), v + PATCH_BEND * bendY(u, v)) / PATCH_FADE)
+    Math.tanh(
+      blobs(u + style.PATCH_BEND * bendX(u, v), v + style.PATCH_BEND * bendY(u, v)) /
+        style.PATCH_FADE,
+    )
 }
 
 /** Ink a disc of `radius` with a one-pixel soft rim, wrapping across the tile edges. */
@@ -287,27 +329,33 @@ function drawCracks(random, size) {
   return alpha
 }
 
-/** The tile as interleaved sRGB bytes. */
-function renderSandstone(size, random) {
+/** The tile of one surface as interleaved sRGB bytes. */
+function renderSandstone(size, random, style) {
   const rgb = new Uint8Array(size * size * 3)
   const linear = size / 1024
-  const patches = createPatches(random, linear)
+  const patches = createPatches(random, linear, style)
   const strataWave = createNoise(random, 2 * linear, 2 * linear)
   const strata = createNoise(random, 2 * linear, 48 * linear)
   const mottle = createNoise(random, 6 * linear, 6 * linear)
-  const cracks = drawCracks(random, size)
+  // Cracks draw last so the samplers above keep their slice of the seed: a
+  // style without them must not shift the random sequence the others were
+  // tuned with.
+  const cracks = style.CRACKS ? drawCracks(random, size) : null
   for (let y = 0; y < size; y++) {
     const v = y / size
     for (let x = 0; x < size; x++) {
       const u = x / size
       const pixel = y * size + x
+      // The bias pushes the patches dark before the tone scales them, so the
+      // dark share grows without the contrast growing with it.
       const tone =
-        PATCH_TONE * patches(u, v) +
-        STRATA_STRENGTH * strata(u, v + STRATA_WAVE * strataWave(u, v)) +
-        MOTTLE_STRENGTH * mottle(u, v)
-      const ink = cracks[pixel] * CRACK_DARKNESS
+        style.PATCH_TONE * (patches(u, v) - style.PATCH_BIAS) +
+        style.STRATA_STRENGTH * strata(u, v + style.STRATA_WAVE * strataWave(u, v)) +
+        style.MOTTLE_STRENGTH * mottle(u, v)
+      const ink = cracks ? cracks[pixel] * CRACK_DARKNESS : 0
       for (let channel = 0; channel < 3; channel++) {
-        const surface = (BASE_COLOR[channel] * (1 + tone * CHANNEL_WEIGHT[channel])) / 255
+        const surface =
+          (style.BASE_COLOR[channel] * (1 + tone * style.CHANNEL_WEIGHT[channel])) / 255
         rgb[pixel * 3 + channel] = Math.round(
           255 * (surface * (1 - ink) + (INK_COLOR[channel] / 255) * ink),
         )
@@ -381,16 +429,31 @@ function encodePng(width, height, rgb) {
   ])
 }
 
-const outPath = path.join(
+const outDir = path.join(
   fileURLToPath(new URL('../', import.meta.url)),
   'public',
   texturesConfig.baseUrl,
-  texturesConfig.albedoFile,
 )
-const png = encodePng(size, size, renderSandstone(size, createRandom(seed)))
-await mkdir(path.dirname(outPath), { recursive: true })
-await writeFile(outPath, png)
-console.log(
-  `wrote ${path.relative(process.cwd(), outPath).split(path.sep).join('/')} ` +
-    `(${size}x${size}, ${(png.length / 1024).toFixed(0)} KB, seed ${seed})`,
-)
+const names = values.style === 'all' ? Object.keys(STYLES) : [values.style]
+for (const name of names) {
+  const style = STYLES[name]
+  if (!style) {
+    console.error(`--style must be all, ${Object.keys(STYLES).join(' or ')} (got ${values.style})`)
+    process.exit(1)
+  }
+  const size = sizeOverride ?? texturesConfig.surfaces[name].pixelSize
+  if (![1024, 2048, 4096].includes(size)) {
+    console.error(`config pixelSize of ${name} must be 1024, 2048 or 4096 (got ${size})`)
+    process.exit(1)
+  }
+  // The file name and the size live in the config, so a rename or a resize
+  // never has to touch this script; each surface starts from the same seed.
+  const outPath = path.join(outDir, texturesConfig.surfaces[name].albedoFile)
+  const png = encodePng(size, size, renderSandstone(size, createRandom(seed), style))
+  await mkdir(path.dirname(outPath), { recursive: true })
+  await writeFile(outPath, png)
+  console.log(
+    `wrote ${path.relative(process.cwd(), outPath).split(path.sep).join('/')} ` +
+      `(${size}x${size}, ${(png.length / 1024).toFixed(0)} KB, seed ${seed}, style ${name})`,
+  )
+}

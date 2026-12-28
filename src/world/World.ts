@@ -351,7 +351,7 @@ export class World {
     })
 
     if (!spec.invisible) {
-      this.blockRenderer.register(block, spec.color ?? 0xffffff)
+      this.blockRenderer.register(block, spec.color ?? 0xffffff, spec.surface)
     }
   }
 

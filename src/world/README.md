@@ -10,13 +10,13 @@
 
 ## `BlockRenderer.ts`
 
-块组实例化渲染（实例网格开投影/受影），支持 `clear()` 切关复用；每种颜色一个共享的 `MeshStandardMaterial`，都经 `BlockMaterial.ts` 注入表面贴图坐标、棱线与块间明暗；表面贴图经 `setTextures()` 异步到达——已有的材质挂上 `map` 并重编译，之后新建的材质自带；`dispose()` 里随材质一起释放贴图（材质与贴图跨关复用，切关不重建）
+块组实例化渲染（实例网格开投影/受影），支持 `clear()` 切关复用；每个「颜色 × 表面」一个共享的 `MeshStandardMaterial`，都经 `BlockMaterial.ts` 注入表面贴图坐标、棱线与块间明暗；两类表面贴图（`block` 砂岩、`ground` 地面石面）经 `setTextures()` 异步到达——已有的材质按自己的表面挂上 `map` 并重编译，之后新建的材质自带；哪张图加载失败，那个表面的材质就保持纯色、另一张照常贴上（2026-12-28）；`dispose()` 里随材质一起释放到手的贴图（材质与贴图跨关复用，切关不重建）。`register(block, color, surface)` 的 `surface` 来自关卡数据的 `LevelBlockSpec.surface`（缺省 `block`），材质表和块组键都带上它，所以同色不同表面的积木各自成组、不共享 draw call
 
 依赖：Engine（类型）、Blocks（类型）、BlockMaterial
 
 ## `BlockMaterial.ts`
 
-积木的表面：`loadBlockAlbedo(renderer)` 加载 `config/textures` 指定的砂岩贴图（图片解码完才返回，材质不会拿着半加载的贴图作画；Repeat 环绕、sRGB、各向异性钳到 GPU 上限）；`applyBlockSurface(material)` 在 three 的标准着色器上注入两处——顶点阶段替换 `uv_vertex` 片段，换成按面积投影的贴图坐标：单位盒的几何 UV 是每面 0..1，26 米的地面和 1 米的箱子会共用同一张图，所以取实例矩阵三个列向量的长度得到积木的实际尺寸，按面法线选面内两个轴向，`vMapUv = 面上坐标(米) / tileSize + 每块偏移`（由 three 原有的 `map_fragment` 采样）；片元阶段接在 `color_fragment` 之后（贴图与顶点色已乘进漫反射色），按到棱边的距离压暗成棱线，并乘上每块的明暗；`customProgramCacheKey` 固定，所有颜色共用一个着色器程序
+积木的表面：`loadBlockTextures(renderer)` 加载 `config/textures` 指定的两张表面贴图（图片各自独立成败：一张 404 只让它自己的表面退回纯色并告警，不拖累另一张；整体 resolve 前两张请求都已落定，材质不会拿着半加载的贴图作画；Repeat 环绕、sRGB、各向异性钳到 GPU 上限）；`applyBlockSurface(material, surface)` 在 three 的标准着色器上注入两处——顶点阶段替换 `uv_vertex` 片段，换成按面积投影的贴图坐标：单位盒的几何 UV 是每面 0..1，26 米的地面和 1 米的箱子会共用同一张图，所以取实例矩阵三个列向量的长度得到积木的实际尺寸，按面法线选面内两个轴向，`vMapUv = 面上坐标(米) / tileSize + 每块偏移`（`tileSize` 取各自表面的配置，由 three 原有的 `map_fragment` 采样）；片元阶段接在 `color_fragment` 之后（贴图与顶点色已乘进漫反射色），按到棱边的距离压暗成棱线，并乘上每块的明暗；`customProgramCacheKey` 固定，所有颜色与两种表面共用一个着色器程序——换表面只是换 uniform 采样器读的图，不是换着色器
 
 依赖：config/textures、three
 
@@ -66,7 +66,7 @@
 - **块间明暗与贴图偏移同源于 `gl_InstanceID`**：编号在每个块组（32 米 × 颜色）内从 0 起，所以不同块组里同槽位的积木明暗相同、取用的贴图片段也相同。积木各自单独成组的稀疏关卡（第 1 关的箱子）读起来明暗一样；块组内积木多的关卡才看得出块块不同。明暗的幅度刻意小于可动与固定积木之间的色调差（约一到两成），否则深一档的箱子会读成浅一档的障碍。
 - **着色器注入挂在 three 的片段名上**：`uv_vertex`、`color_fragment` 改名会让替换静默失效，`tests/world/BlockMaterial.test.ts` 守着。GLSL 能否编译只有浏览器能证明（单测没有 WebGL），改这段后要查 `renderer.info.programs` 里有没有带 `diagnostics` 的程序——首次接线时的两处编译错误（uniform 未声明、uniform 声明在 `main()` 里）都是这样发现的，所以 uniform 与 varying 统一前置在各阶段着色器开头（`SURFACE_VERTEX_DECLARATIONS`、`SURFACE_FRAGMENT_DECLARATIONS`）。
 - three 的 `Material.needsUpdate` 只写：置 `true` 让 `version` 加一，读出来是 `undefined`，断言重编译要看 `version`。
-- **大板上的重复**：一整块 26×40 米的地面是一块积木，贴图每 `tileSize` 米重复一次；2048 像素配 8 米就是为了让这种大板看不出周期。积木颜色改成接近白的浅色调以后，同一光线下不同种的积木主要靠明暗区分（可动最浅、固定障碍最深）。
+- **大板上的重复**：一整块 26×40 米的地面是一块积木，贴图每 `tileSize` 米重复一次；2048 像素配 8 米就是为了让这种大板看不出周期。这条约束主要压在地面图上（2026-12-28 起地面单独用 `ground` 贴图，不带裂纹——裂纹要无缝就得环绕整铺一周，大板每 8 米把它重读一遍；小面不受影响，`block` 贴图保留裂纹，同日起放大到 4096 像素配 16 米，密度不变、面上裂纹密度减到 1/4）。积木颜色改成接近白的浅色调以后，同一光线下不同种的积木主要靠明暗区分（可动最浅、固定障碍最深）。
 
 ## 取舍
 

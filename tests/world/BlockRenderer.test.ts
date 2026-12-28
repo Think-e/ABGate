@@ -136,7 +136,7 @@ describe('BlockRenderer', () => {
     renderer.dispose()
   })
 
-  it('gives every material the surface texture and releases it once on dispose', () => {
+  it('gives every material its surface texture and releases each map once on dispose', () => {
     const physics = new PhysicsWorld()
     const host = new FakeLoopHost()
     const renderer = new BlockRenderer(host.asEngine())
@@ -147,20 +147,27 @@ describe('BlockRenderer', () => {
     })
     renderer.register(first, 0x123456)
 
-    const albedo = new THREE.Texture()
-    let releases = 0
-    albedo.addEventListener('dispose', () => {
-      releases += 1
-    })
-    // A material made before the texture arrived picks it up and compiles
-    // again; `needsUpdate` is write-only in three, the version is what it bumps.
+    const blockMap = new THREE.Texture()
+    const groundMap = new THREE.Texture()
+    const releases = new Map<THREE.Texture, number>()
+    for (const texture of [blockMap, groundMap]) {
+      releases.set(texture, 0)
+      texture.addEventListener('dispose', () => {
+        releases.set(texture, releases.get(texture)! + 1)
+      })
+    }
+    // A material made before the textures arrived picks its own surface's map
+    // up and compiles again; `needsUpdate` is write-only in three, the
+    // version is what it bumps.
     const existing = renderer.instancedMeshes[0].material as THREE.MeshStandardMaterial
     const versionBefore = existing.version
-    renderer.setTextures(albedo)
-    expect(existing.map).toBe(albedo)
+    renderer.setTextures({ block: blockMap, ground: groundMap })
+    expect(existing.map).toBe(blockMap)
     expect(existing.version).toBe(versionBefore + 1)
 
-    // One made after it carries the texture from the start.
+    // Ones made after carry their surface's map from the start: a ground
+    // block reads the ground map even in the same color, and pools apart from
+    // the sandstone block beside it.
     const second = physics.addBlock({
       center: new THREE.Vector3(4, 2, -3),
       size: new THREE.Vector3(2, 2, 2),
@@ -168,17 +175,28 @@ describe('BlockRenderer', () => {
     })
     renderer.register(second, 0x00aa00)
     const created = renderer.instancedMeshes[1].material as THREE.MeshStandardMaterial
-    expect(created.map).toBe(albedo)
+    expect(created.map).toBe(blockMap)
+    const ground = physics.addBlock({
+      center: new THREE.Vector3(4, 0.5, -8),
+      size: new THREE.Vector3(6, 1, 6),
+      fixed: true,
+    })
+    renderer.register(ground, 0x00aa00, 'ground')
+    const groundMaterial = renderer.instancedMeshes[2].material as THREE.MeshStandardMaterial
+    expect(groundMaterial.map).toBe(groundMap)
+    expect(renderer.groupCount).toBe(3)
 
-    // Both store front faces into the shadow maps: at a shadow boundary
+    // All store front faces into the shadow maps: at a shadow boundary
     // hugging a block base the back-face depth's occlusion margin shrinks to
     // zero and the PCF disk bleeds lit samples into the contact (see
     // BlockRenderer.material).
     expect(existing.shadowSide).toBe(THREE.FrontSide)
     expect(created.shadowSide).toBe(THREE.FrontSide)
+    expect(groundMaterial.shadowSide).toBe(THREE.FrontSide)
 
     renderer.dispose()
     renderer.dispose()
-    expect(releases).toBe(1)
+    expect(releases.get(blockMap)).toBe(1)
+    expect(releases.get(groundMap)).toBe(1)
   })
 })

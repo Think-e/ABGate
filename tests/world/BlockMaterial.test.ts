@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { texturesConfig } from '../../src/config/textures'
-import { applyBlockSurface } from '../../src/world/BlockMaterial'
+import { applyBlockSurface, loadBlockTextures } from '../../src/world/BlockMaterial'
 
 type ShaderParameters = Parameters<THREE.MeshStandardMaterial['onBeforeCompile']>[0]
 
@@ -49,7 +49,22 @@ describe('BlockMaterial', () => {
     expect(shader.vertexShader).toContain(
       'vFaceEdge = vec4( faceHalfSize - facePosition, faceHalfSize + facePosition )',
     )
-    expect(shader.uniforms.uTileSize).toEqual({ value: texturesConfig.tileSize })
+    expect(shader.uniforms.uTileSize).toEqual({ value: texturesConfig.surfaces.block.tileSize })
+  })
+
+  it('sizes the ground surface by its own tile', () => {
+    const material = new THREE.MeshStandardMaterial()
+    applyBlockSurface(material, 'ground')
+
+    const shader = stockShaders()
+    material.onBeforeCompile(
+      shader as unknown as ShaderParameters,
+      {} as unknown as THREE.WebGLRenderer,
+    )
+
+    // Each surface's tile size comes from its own config entry, so the two
+    // maps can grow apart (a bigger ground tile against the repetition).
+    expect(shader.uniforms.uTileSize).toEqual({ value: texturesConfig.surfaces.ground.tileSize })
   })
 
   it('declares its uniforms and varyings ahead of both stock shaders', () => {
@@ -114,8 +129,90 @@ describe('BlockMaterial', () => {
   it('gives every block material the same program cache key', () => {
     const first = new THREE.MeshStandardMaterial({ color: 0x123456 })
     const second = new THREE.MeshStandardMaterial({ color: 0x654321 })
+    const ground = new THREE.MeshStandardMaterial({ color: 0x123456 })
     applyBlockSurface(first)
     applyBlockSurface(second)
+    applyBlockSurface(ground, 'ground')
     expect(first.customProgramCacheKey()).toBe(second.customProgramCacheKey())
+    // The surface only swaps which texture a uniform sampler reads, so both
+    // surfaces share the one program.
+    expect(ground.customProgramCacheKey()).toBe(first.customProgramCacheKey())
+  })
+
+  describe('loadBlockTextures', () => {
+    /** A renderer stand-in carrying the one member the loader reads. */
+    const renderer = {
+      capabilities: { getMaxAnisotropy: () => 8 },
+    } as unknown as THREE.WebGLRenderer
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    /** The loader's own texture type; the stub's promises have to line up with it. */
+    type LoadedTexture = THREE.Texture<HTMLImageElement, THREE.TextureEventMap>
+
+    /** A fresh stand-in for one decoded file. */
+    const decoded = (): LoadedTexture =>
+      new THREE.Texture<HTMLImageElement, THREE.TextureEventMap>()
+
+    /**
+     * Route each configured file to its own outcome, the way a broken asset
+     * would: one promise resolving, the other rejecting with the loader's
+     * error.
+     */
+    function stubLoader(block: Promise<LoadedTexture>, ground: Promise<LoadedTexture>): void {
+      vi.spyOn(THREE.TextureLoader.prototype, 'loadAsync').mockImplementation(
+        async (url: string) => {
+          if (url.endsWith(texturesConfig.surfaces.block.albedoFile)) return block
+          if (url.endsWith(texturesConfig.surfaces.ground.albedoFile)) return ground
+          throw new Error(`unexpected texture url: ${url}`)
+        },
+      )
+    }
+
+    it('hands both settled maps to the set, prepared for sampling', async () => {
+      const blockMap = decoded()
+      const groundMap = decoded()
+      stubLoader(Promise.resolve(blockMap), Promise.resolve(groundMap))
+
+      const set = await loadBlockTextures(renderer)
+
+      expect(set.block).toBe(blockMap)
+      expect(set.ground).toBe(groundMap)
+      for (const texture of [set.block, set.ground]) {
+        expect(texture!.wrapS).toBe(THREE.RepeatWrapping)
+        expect(texture!.colorSpace).toBe(THREE.SRGBColorSpace)
+        expect(texture!.anisotropy).toBe(8)
+      }
+    })
+
+    it('keeps a failed file to its own surface instead of losing both', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const blockMap = decoded()
+      stubLoader(Promise.resolve(blockMap), Promise.reject(new Error('404')))
+
+      const set = await loadBlockTextures(renderer)
+
+      // The sandstone still reaches its blocks; only the ground falls back
+      // to flat colors, and the warning names the surface that failed.
+      expect(set.block).toBe(blockMap)
+      expect(set.ground).toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toBe(
+        'Failed to load the ground texture; those blocks stay flat-colored:',
+      )
+    })
+
+    it('warns once per surface when every file fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      stubLoader(Promise.reject(new Error('404')), Promise.reject(new Error('404')))
+
+      const set = await loadBlockTextures(renderer)
+
+      expect(set.block).toBeNull()
+      expect(set.ground).toBeNull()
+      expect(warn).toHaveBeenCalledTimes(2)
+    })
   })
 })

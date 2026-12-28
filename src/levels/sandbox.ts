@@ -15,10 +15,24 @@ const AIR_SKIRT_MID_Y = (AIR_SKIRT_BOTTOM + AIR_SKIRT_TOP) / 2
 // The course runs along -Z from the spawn. A 5 m trench splits the ground
 // across the path at z ∈ [-11, -6]; the pit floor sits 2.5 m down, so the
 // player (head at -0.25) fits under the bridge plank hanging over the trench.
+// The three floor slabs draw the ground surface's quiet stone; cracks would
+// repeat over them every tile.
 const GROUND_AND_OBSTACLES: readonly LevelBlockSpec[] = [
-  { center: [0, -0.5, 9.5], size: [50, 1, 31], color: GROUND_COLOR, fixed: true },
-  { center: [0, -0.5, -18], size: [50, 1, 14], color: GROUND_COLOR, fixed: true },
-  { center: [0, -3, -8.5], size: [50, 1, 5], color: GROUND_COLOR, fixed: true },
+  {
+    center: [0, -0.5, 9.5],
+    size: [50, 1, 31],
+    color: GROUND_COLOR,
+    fixed: true,
+    surface: 'ground',
+  },
+  {
+    center: [0, -0.5, -18],
+    size: [50, 1, 14],
+    color: GROUND_COLOR,
+    fixed: true,
+    surface: 'ground',
+  },
+  { center: [0, -3, -8.5], size: [50, 1, 5], color: GROUND_COLOR, fixed: true, surface: 'ground' },
   { center: [0, 0.2, -4], size: [2, 0.4, 1], color: OBSTACLE_COLOR, fixed: true },
   { center: [-2.5, 0.5, -3], size: [2, 1, 2], color: OBSTACLE_COLOR, fixed: true },
   { center: [0, 1, -13], size: [4, 2, 1], color: WALL_COLOR, fixed: true },

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import type { LevelTuning } from '../config/level'
+import type { BlockSurface } from '../config/textures'
 
 /**
  * The level data model: the JSON-serializable types one level definition is
@@ -24,6 +25,12 @@ export interface LevelBlockSpec {
   readonly invisible?: boolean
   /** RGB hex color for visible blocks (defaults to 0xffffff). */
   readonly color?: number
+  /**
+   * Which surface color map the block draws (defaults to `block`, the shared
+   * sandstone; `ground` is the floors' quiet stone). Purely visual: physics
+   * never reads it.
+   */
+  readonly surface?: BlockSurface
 }
 
 /**

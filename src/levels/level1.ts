@@ -38,13 +38,34 @@ const TRENCH_DEPTH = 6
 const PLANK_LENGTH = 5
 const PIT_TOP = -TRENCH_DEPTH
 
+// The floors: the ground surface's quiet stone, cracks would repeat over
+// them every tile. The pit floor carries it too — it is a floor first, and
+// its own shade still reads as depth.
 const GROUND: readonly LevelBlockSpec[] = [
   // South ground under the first two acts, z in [-32, 8], top at y = 0.
-  { center: [0, -0.5, -12], size: [26, 1, 40], color: GROUND_COLOR, fixed: true },
+  {
+    center: [0, -0.5, -12],
+    size: [26, 1, 40],
+    color: GROUND_COLOR,
+    fixed: true,
+    surface: 'ground',
+  },
   // Pit floor, visible but unreachable: top 6 m down, below the death line.
-  { center: [0, PIT_TOP - 0.5, -35], size: [26, 1, TRENCH_WIDTH], color: PIT_COLOR, fixed: true },
+  {
+    center: [0, PIT_TOP - 0.5, -35],
+    size: [26, 1, TRENCH_WIDTH],
+    color: PIT_COLOR,
+    fixed: true,
+    surface: 'ground',
+  },
   // North ground with the goal, z in [-56, -38], top at y = 0.
-  { center: [0, -0.5, -47], size: [26, 1, 18], color: GROUND_COLOR, fixed: true },
+  {
+    center: [0, -0.5, -47],
+    size: [26, 1, 18],
+    color: GROUND_COLOR,
+    fixed: true,
+    surface: 'ground',
+  },
 ]
 
 // Act 1 props: the full-width wall and the two free crates for the stack.

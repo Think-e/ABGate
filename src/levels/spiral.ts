@@ -31,8 +31,15 @@ export const SPIRAL: LevelData = {
   bounds: { minX: -13, maxX: 16, minZ: -14, maxZ: 18, minY: -1.1, maxY: 26, includeFloor: true },
   blocks: [
     // Ground slab: the scene has no floor. Fixed, so the whole tower has a
-    // base that cannot settle out from under it.
-    { center: [1.5, -0.5, 2], size: [29, 1, 32], fixed: true, color: GROUND_COLOR },
+    // base that cannot settle out from under it. The ground surface's quiet
+    // stone: cracks would repeat over a slab this wide every tile.
+    {
+      center: [1.5, -0.5, 2],
+      size: [29, 1, 32],
+      fixed: true,
+      color: GROUND_COLOR,
+      surface: 'ground',
+    },
     // Scene blocks, in outliner order.
     { center: [0, 0.5, 14], size: [2, 1, 2], color: CRATE_COLOR },
     { center: [5.714, 1.5, 11.117], size: [3, 3, 2], yaw: -0.5686, color: CRATE_COLOR },

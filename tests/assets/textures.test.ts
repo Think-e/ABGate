@@ -1,8 +1,8 @@
-// Probe for the block surface texture behind the textures config: checks that
-// the file the config names exists under public/ as a square power-of-two PNG
+// Probe for the block surface textures behind the textures config: checks that
+// every file the config names exists under public/ as a square power-of-two PNG
 // and that the set stays within its download budget. Skipped entirely when the
-// directory is absent, so a clean checkout still runs the full suite. The file
-// is written by tools/gen_textures.mjs (npm run textures).
+// directory is absent, so a clean checkout still runs the full suite. The files
+// are written by tools/gen_textures.mjs (npm run textures).
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
@@ -13,10 +13,9 @@ import { texturesConfig } from '../../src/config/textures'
 // Vitest runs from the repo root, where `public/` sits.
 const TEXTURE_DIR = path.resolve(process.cwd(), 'public', texturesConfig.baseUrl)
 const dirExists = fs.existsSync(TEXTURE_DIR)
-const ALBEDO_PATH = path.join(TEXTURE_DIR, texturesConfig.albedoFile)
 
-/** The budget for the texture set, in bytes. */
-const BUDGET_BYTES = 1024 * 1024
+/** The budget for the texture set, in bytes: the 4096² sandstone plus the 2048² ground come to ~3.5 MB. */
+const BUDGET_BYTES = 4 * 1024 * 1024
 
 /** Width and height from a PNG's IHDR chunk, the first one after the signature. */
 function readPngSize(file: string): { width: number; height: number } {
@@ -29,13 +28,22 @@ function readPngSize(file: string): { width: number; height: number } {
 const isPowerOfTwo = (n: number): boolean => Number.isInteger(n) && n > 0 && (n & (n - 1)) === 0
 
 describe.skipIf(!dirExists)('texture assets', () => {
-  it('has the configured albedo on disk as a square power-of-two PNG', () => {
-    const { width, height } = readPngSize(ALBEDO_PATH)
-    expect(height).toBe(width)
-    expect(isPowerOfTwo(width)).toBe(true)
+  it('has every configured albedo on disk as a square power-of-two PNG', () => {
+    for (const [surface, config] of Object.entries(texturesConfig.surfaces)) {
+      const { width, height } = readPngSize(path.join(TEXTURE_DIR, config.albedoFile))
+      expect(height, surface).toBe(width)
+      expect(isPowerOfTwo(width), surface).toBe(true)
+      // The image is exactly the size the config asks the generator for —
+      // `tileSize` is meaningful only against this pixel size.
+      expect(width, surface).toBe(config.pixelSize)
+    }
   })
 
   it('keeps the texture set within the download budget', () => {
-    expect(fs.statSync(ALBEDO_PATH).size).toBeLessThan(BUDGET_BYTES)
+    let total = 0
+    for (const config of Object.values(texturesConfig.surfaces)) {
+      total += fs.statSync(path.join(TEXTURE_DIR, config.albedoFile)).size
+    }
+    expect(total).toBeLessThan(BUDGET_BYTES)
   })
 })

@@ -1,4 +1,4 @@
-import type { PerspectiveCamera, Texture } from 'three'
+import type { PerspectiveCamera } from 'three'
 
 import { GameAudio } from './audio/GameAudio'
 import { resolveLevelTuning } from './config/level'
@@ -20,6 +20,7 @@ import { DebugPanel } from './ui/DebugPanel'
 import { Hud } from './ui/Hud'
 import { LevelMenu } from './ui/LevelMenu'
 import { Manual } from './ui/Manual'
+import type { BlockTextureSet } from './world/BlockMaterial'
 import type { LevelData } from './world/LevelData'
 import { toVector3 } from './world/LevelData'
 import { Searchlights } from './world/Searchlights'
@@ -64,11 +65,11 @@ interface CreateGameOptions {
    */
   readonly character?: () => Promise<CharacterBody>
   /**
-   * Async factory producing the blocks' surface color map. The blocks stay
-   * flat-colored while it loads or after a failure; a texture that resolves
-   * once the game is disposed is released directly.
+   * Async factory producing the blocks' surface color maps, one per surface
+   * kind. The blocks stay flat-colored while it loads or after a failure;
+   * textures that resolve once the game is disposed are released directly.
    */
-  readonly blockTextures?: () => Promise<Texture>
+  readonly blockTextures?: () => Promise<BlockTextureSet>
   /**
    * The audio output layer. Defaults to a silent sink — happy-dom (the tests)
    * has no AudioContext — so only `main.ts` passes the Web Audio one.
@@ -298,8 +299,11 @@ export function createGame(engine: Engine, options: CreateGameOptions): Game {
   )
   loadAsset(
     options.blockTextures,
-    (albedo) => world.blockRenderer.setTextures(albedo),
-    (albedo) => albedo.dispose(),
+    (textures) => world.blockRenderer.setTextures(textures),
+    (textures) => {
+      textures.block?.dispose()
+      textures.ground?.dispose()
+    },
     'Failed to load block textures; keeping flat colors:',
   )
 

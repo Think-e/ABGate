@@ -4,12 +4,13 @@
  * the same values, so a recolor here reaches every level and the next one the
  * tool generates.
  *
- * Every block carries the sandstone texture of `src/world/BlockMaterial.ts`,
- * which brings the hue: a block color is only the tint multiplied over it, so
- * the family is near-white and says how light or dark a block reads. Movable
- * blocks read lightest, fixed ones darker. A level may still keep a private
- * shade when its design calls for one (the sandbox's lighter ground, level
- * 1's pit floor).
+ * Every block carries a surface texture of `src/world/BlockMaterial.ts` —
+ * the sandstone unless the level says `surface: 'ground'`, the floors' quieter
+ * stone — which brings the hue: a block color is only the tint multiplied over
+ * it, so the family is near-white and says how light or dark a block reads.
+ * Movable blocks read lightest, fixed ones darker. A level may still keep a
+ * private shade when its design calls for one (the sandbox's lighter ground,
+ * level 1's pit floor).
  *
  * How light the blocks read in the dark is mostly the base lighting, not the
  * tints: they are already close to white, so the last step to white is worth

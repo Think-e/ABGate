@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-import { texturesConfig } from '../config/textures'
+import { type BlockSurface, texturesConfig } from '../config/textures'
 
 // The places in three's stock shaders the surface shader hangs on: the chunk
 // that sets the map coordinates, and the one after which the surface color is
@@ -110,38 +110,75 @@ varying vec4 vFaceEdge;
 `
 
 /**
- * Load the blocks' surface color map for `renderer`: repeating, sRGB, and
- * filtered as sharply as this GPU allows. Resolves once the image is decoded,
- * so no material ever draws with a half-loaded map.
+ * The loaded color maps, one per surface kind, as `setTextures` consumes
+ * them. A surface whose file failed to load is null: its blocks stay
+ * flat-colored while the other surface still gets its map.
  */
-export async function loadBlockAlbedo(renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
-  const texture = await new THREE.TextureLoader().loadAsync(
-    texturesConfig.baseUrl + texturesConfig.albedoFile,
-  )
-  texture.wrapS = THREE.RepeatWrapping
-  texture.wrapT = THREE.RepeatWrapping
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = Math.min(texturesConfig.anisotropy, renderer.capabilities.getMaxAnisotropy())
-  return texture
+export interface BlockTextureSet {
+  readonly block: THREE.Texture | null
+  readonly ground: THREE.Texture | null
+}
+
+/**
+ * Load both surface color maps for `renderer`: repeating, sRGB, and filtered
+ * as sharply as this GPU allows. Each file stands on its own: a file that
+ * fails to load warns and resolves null instead of dragging the other one
+ * down, so one broken texture costs only its own surface's pattern. Resolves
+ * once both requests have settled, so no material ever draws with a
+ * half-loaded map.
+ */
+export async function loadBlockTextures(renderer: THREE.WebGLRenderer): Promise<BlockTextureSet> {
+  const loader = new THREE.TextureLoader()
+  const load = async (file: string): Promise<THREE.Texture> => {
+    const texture = await loader.loadAsync(texturesConfig.baseUrl + file)
+    texture.wrapS = THREE.RepeatWrapping
+    texture.wrapT = THREE.RepeatWrapping
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = Math.min(
+      texturesConfig.anisotropy,
+      renderer.capabilities.getMaxAnisotropy(),
+    )
+    return texture
+  }
+  const outcomes = await Promise.allSettled([
+    load(texturesConfig.surfaces.block.albedoFile),
+    load(texturesConfig.surfaces.ground.albedoFile),
+  ])
+  const pick = (surface: BlockSurface, outcome: PromiseSettledResult<THREE.Texture>) => {
+    if (outcome.status === 'fulfilled') return outcome.value
+    console.warn(
+      `Failed to load the ${surface} texture; those blocks stay flat-colored:`,
+      outcome.reason,
+    )
+    return null
+  }
+  return { block: pick('block', outcomes[0]), ground: pick('ground', outcomes[1]) }
 }
 
 /**
  * Give a block material its hand-painted surface: face-space texture
- * coordinates, an ink line along every edge, and a shade of its own. Every
- * block is the same unit box scaled by its instance matrix, so the geometry's
- * 0..1 UV would stretch one tile over a 26 m ground slab and a 1 m crate
- * alike. Instead the vertex shader measures the fragment on its own face in
- * meters — the two in-plane position axes times the instance's size — and the
- * map tiles at a fixed density whatever the block. The same measurement is
- * how far the fragment is from the face's edges, which sets the line's width
- * in meters whatever the block; the shade is hashed from the instance's slot,
- * which never changes once the block is registered. Everything follows the
- * block: carrying and turning never slide the pattern, and stretching scales
- * it with the mesh.
+ * coordinates, an ink line along every edge, and a shade of its own.
+ * `surface` picks which color map the material samples and its tile size
+ * (default the shared sandstone). Every block is the same unit box scaled by
+ * its instance matrix, so the geometry's 0..1 UV would stretch one tile over
+ * a 26 m ground slab and a 1 m crate alike. Instead the vertex shader
+ * measures the fragment on its own face in meters — the two in-plane position
+ * axes times the instance's size — and the map tiles at a fixed density
+ * whatever the block. The same measurement is how far the fragment is from
+ * the face's edges, which sets the line's width in meters whatever the
+ * block; the shade is hashed from the instance's slot, which never changes
+ * once the block is registered. Everything follows the block: carrying and
+ * turning never slide the pattern, and stretching scales it with the mesh.
+ *
+ * The map is a uniform sampler, not part of the shader: both surfaces
+ * compile to the same program and share the one cache key.
  */
-export function applyBlockSurface(material: THREE.MeshStandardMaterial): void {
+export function applyBlockSurface(
+  material: THREE.MeshStandardMaterial,
+  surface: BlockSurface = 'block',
+): void {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTileSize = { value: texturesConfig.tileSize }
+    shader.uniforms.uTileSize = { value: texturesConfig.surfaces[surface].tileSize }
     shader.uniforms.uInkHalfWidth = { value: texturesConfig.inkHalfWidth }
     shader.uniforms.uInkDarkness = { value: texturesConfig.inkDarkness }
     shader.uniforms.uBlockShadeVariation = { value: texturesConfig.blockShadeVariation }
