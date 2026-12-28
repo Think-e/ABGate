@@ -26,6 +26,13 @@ interface ManipulationConfig {
   readonly blockMoveSpeed: number
   /** Wireframe grown by this much per axis, so it does not z-fight with the block. */
   readonly highlightInflate: number
+  /** Highlight line thickness, in screen pixels: plain WebGL lines clamp to
+   * one pixel and stair-step, so the highlight draws as fat-line meshes at
+   * this width with a soft anti-aliased edge. */
+  readonly highlightWidthPixels: number
+  /** Highlight line opacity: below one the line softens and the block's
+   * texture reads through it. */
+  readonly highlightOpacity: number
   /**
    * Mana costs of the manipulations, charged to the pool every fixed step.
    * The volume term is the held block's full volume: turning or carrying a
@@ -53,6 +60,8 @@ export const manipulationConfig: ManipulationConfig = {
   rotationSpeedDegreesPerSecond: 120,
   blockMoveSpeed: 10,
   highlightInflate: 0.02,
+  highlightWidthPixels: 4,
+  highlightOpacity: 0.9,
   manaSelectionPerSecond: 3,
   manaRotationPerSecondPerVolume: 1.2,
   manaMovePerSecondPerVolume: 1.5,

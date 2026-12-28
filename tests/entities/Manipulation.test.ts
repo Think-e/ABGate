@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
+import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
+import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
@@ -92,16 +94,21 @@ function wheel(deltaY: number): void {
 }
 
 /** The manipulation highlight's wireframe, found by its palette colors. */
-function findHighlight():
-  THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined {
+function findHighlight(): LineSegments2 | undefined {
   const found = host
     .getScene()
-    .getObjectsByProperty('type', 'LineSegments')
+    .getObjectsByProperty('type', 'LineSegments2')
     .find((object) => {
-      const material = (object as THREE.LineSegments).material as THREE.LineBasicMaterial
+      const material = (object as LineSegments2).material as LineMaterial
       return [0x22cc55, 0xeecc33].includes(material?.color?.getHex())
     })
-  return found as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined
+  return found as LineSegments2 | undefined
+}
+
+/** Edge count in the highlight's fat-line geometry: 12 on the full box, 4
+ * on the four edges along one stretch axis. */
+function highlightEdgeCount(highlight: LineSegments2 | undefined): number | undefined {
+  return highlight?.geometry.instanceCount
 }
 
 describe('Manipulation', () => {
@@ -149,31 +156,31 @@ describe('Manipulation', () => {
     // Hover: the full 12-edge box in operable green.
     expect(findHighlight()?.visible).toBe(true)
     expect(findHighlight()?.material.color.getHex()).toBe(0x22cc55)
-    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
+    expect(highlightEdgeCount(findHighlight())).toBe(12)
 
     click()
     host.render()
     // The empty stretch state: still the full box, now in the selected yellow.
     expect(findHighlight()?.visible).toBe(true)
     expect(findHighlight()?.material.color.getHex()).toBe(0xeecc33)
-    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
+    expect(highlightEdgeCount(findHighlight())).toBe(12)
 
     press('KeyX') // none -> x
     release('KeyX')
     host.render()
-    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(8)
+    expect(highlightEdgeCount(findHighlight())).toBe(4)
 
     press('KeyX') // x -> y
     release('KeyX')
     press('KeyX') // y -> z
     release('KeyX')
     host.render()
-    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(8)
+    expect(highlightEdgeCount(findHighlight())).toBe(4)
 
     press('KeyX') // z -> none: back to the full box
     release('KeyX')
     host.render()
-    expect(findHighlight()?.geometry.getAttribute('position').count).toBe(24)
+    expect(highlightEdgeCount(findHighlight())).toBe(12)
   })
 
   it('selects on a click and deselects on a second click', () => {

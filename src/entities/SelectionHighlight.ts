@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 
 import { manipulationConfig } from '../config/manipulation'
 import type { Engine } from '../core/Engine'
@@ -23,22 +26,25 @@ export type HighlightOutline = 'full' | 'x' | 'y' | 'z'
  * slightly past the block so it does not z-fight with it, drawn over the
  * hovered or held block in the judgment's color and the requested outline —
  * the full box, or only the chosen axis's four edges, which is how the
- * stretch axis is shown now that no HUD hint names it. This is the rendering
- * line of the manipulation pair — the simulation (`Manipulation`) picks the
- * target, judges it, and knows the stretch state, and this class only draws
- * what it is told. Per frame `update()` follows the block's blended pose,
- * matching the block meshes. It does not subscribe to the loop itself: the
- * composition root's per-frame pipeline (see `createGame`) reaches it through
- * `Manipulation.update`.
+ * stretch axis is shown now that no HUD hint names it. The lines are the
+ * fat-line meshes (`LineSegments2`), not `LineSegments`: WebGL clamps plain
+ * lines to one pixel, which read thin and stair-stepped, while these draw at
+ * a configurable screen-pixel width with a soft anti-aliased edge. This is
+ * the rendering line of the manipulation pair — the simulation
+ * (`Manipulation`) picks the target, judges it, and knows the stretch state,
+ * and this class only draws what it is told. Per frame `update()` follows
+ * the block's blended pose, matching the block meshes. It does not subscribe
+ * to the loop itself: the composition root's per-frame pipeline (see
+ * `createGame`) reaches it through `Manipulation.update`.
  */
 export class SelectionHighlight {
   private readonly engine: Engine
-  private readonly wireframe: THREE.LineSegments
-  private readonly material: THREE.LineBasicMaterial
+  private readonly wireframe: LineSegments2
+  private readonly material: LineMaterial
   // The outline geometries, keyed by outline: the full 12-edge box, or the
   // four edges parallel to one axis of the unit box. Swapped per frame, so
-  // one LineSegments carries whichever shape the judgment asked for.
-  private readonly geometries: Record<HighlightOutline, THREE.BufferGeometry>
+  // one LineSegments2 carries whichever shape the judgment asked for.
+  private readonly geometries: Record<HighlightOutline, LineSegmentsGeometry>
   // The judgment-to-color palette, from the manipulation config.
   private readonly colors: Record<HighlightJudgment, number> = {
     selected: manipulationConfig.colorSelected,
@@ -48,14 +54,26 @@ export class SelectionHighlight {
 
   constructor(engine: Engine) {
     this.engine = engine
-    this.material = new THREE.LineBasicMaterial({ color: manipulationConfig.colorOperable })
+    // Alpha-to-coverage over the renderer's MSAA gives the soft edge; the
+    // slight opacity lets the block's texture read through the line.
+    this.material = new LineMaterial({
+      color: manipulationConfig.colorOperable,
+      linewidth: manipulationConfig.highlightWidthPixels,
+      transparent: true,
+      opacity: manipulationConfig.highlightOpacity,
+      alphaToCoverage: true,
+      fog: true,
+    })
+    this.material.resolution.set(engine.viewportWidth, engine.viewportHeight)
     this.geometries = {
-      full: new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      full: new LineSegmentsGeometry().fromEdgesGeometry(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      ),
       x: axisEdgesGeometry('x'),
       y: axisEdgesGeometry('y'),
       z: axisEdgesGeometry('z'),
     }
-    this.wireframe = new THREE.LineSegments(this.geometries.full, this.material)
+    this.wireframe = new LineSegments2(this.geometries.full, this.material)
     this.wireframe.visible = false
     engine.getScene().add(this.wireframe)
   }
@@ -71,6 +89,9 @@ export class SelectionHighlight {
     outline: HighlightOutline = 'full',
   ): void {
     if (this.isDisposed) return
+
+    // The pixel width converts against the viewport size, so follow resizes.
+    this.material.resolution.set(this.engine.viewportWidth, this.engine.viewportHeight)
 
     if (!target) {
       this.wireframe.visible = false
@@ -107,11 +128,11 @@ export class SelectionHighlight {
 }
 
 /**
- * The unit box's four edges parallel to `axis`, as a line-segment geometry:
- * the box spans [-0.5, 0.5] on every axis, and each edge sits at one corner
- * pair of the other two.
+ * The unit box's four edges parallel to `axis`, as a fat-line-segment
+ * geometry: the box spans [-0.5, 0.5] on every axis, and each edge sits at
+ * one corner pair of the other two.
  */
-function axisEdgesGeometry(axis: 'x' | 'y' | 'z'): THREE.BufferGeometry {
+function axisEdgesGeometry(axis: 'x' | 'y' | 'z'): LineSegmentsGeometry {
   const positions: number[] = []
   for (const first of [-0.5, 0.5]) {
     for (const second of [-0.5, 0.5]) {
@@ -124,7 +145,5 @@ function axisEdgesGeometry(axis: 'x' | 'y' | 'z'): THREE.BufferGeometry {
       }
     }
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  return geometry
+  return new LineSegmentsGeometry().setPositions(positions)
 }

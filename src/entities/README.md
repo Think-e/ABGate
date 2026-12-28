@@ -30,7 +30,7 @@
 
 ## `SelectionHighlight.ts`
 
-操作选中高亮的渲染线（2026-12-23，评审 W6 从 Manipulation 拆出）：一根略放大避免 z-fighting 的线框，按 `Manipulation` 给的判定（选中黄 / 悬停可操作绿）着色，够不着的积木不再画红框（2026-12-27）；形状也由它给：整框或所选拉伸轴方向的四条棱（四种几何体按轴预生成、每帧换挂，悬停与不伸缩态都是整框），画在悬停或被持有的积木上；每帧跟随积木的混合位姿，与积木网格一致；拾取与判定都在 `Manipulation`，本类只画被告知的内容；不自行订阅循环，由组装层的每帧管线经 `Manipulation.update` 驱动
+操作选中高亮的渲染线（2026-12-23，评审 W6 从 Manipulation 拆出）：一根略放大避免 z-fighting 的线框，粗细以屏幕像素定（fat-line `LineSegments2`——WebGL 素线恒为一像素且锯齿，2026-12-28 换掉；软边来自 MSAA alpha-to-coverage，宽度与不透明度在 config/manipulation），按 `Manipulation` 给的判定（选中黄 / 悬停可操作绿）着色，够不着的积木不再画红框（2026-12-27）；形状也由它给：整框或所选拉伸轴方向的四条棱（四种几何体按轴预生成、每帧换挂，悬停与不伸缩态都是整框），画在悬停或被持有的积木上；每帧跟随积木的混合位姿，与积木网格一致；拾取与判定都在 `Manipulation`，本类只画被告知的内容；不自行订阅循环，由组装层的每帧管线经 `Manipulation.update` 驱动
 
 依赖：Engine（类型）、Blocks（类型）、config/manipulation
 
