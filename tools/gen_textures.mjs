@@ -102,8 +102,10 @@ const INK_COLOR = [74, 68, 58]
 // corner to corner instead of along its width; how many corners each has and
 // the shortest run between two of them (tile units); how far a corner may
 // step off the course (tile units) and the steepest angle (radians) a run may
-// take to it; the radius of the line in pixels at 1024 and how much that sways
-// along the crack.
+// take to it; the radius of the line in pixels — the one length that does not
+// grow with the output size, so its world width follows the texel density
+// (about 3–5 cm across at the config's 256 pixels per meter) — and how much
+// that sways along the crack.
 const CRACK_COUNT = 3
 const CRACK_CROSSERS = 1
 const CRACK_CORNERS = [1, 3]
@@ -129,6 +131,21 @@ const seed = Number(values.seed)
 const sizeOverride = values.size === undefined ? null : Number(values.size)
 if (sizeOverride !== null && ![1024, 2048, 4096].includes(sizeOverride)) {
   console.error(`--size must be 1024, 2048 or 4096 (got ${values.size})`)
+  process.exit(1)
+}
+// The styles and the config's surfaces must name the same set: a surface
+// without a style would be silently skipped by --style all, and a style
+// without a surface has no file name or pixel size to write it with.
+const styleNames = Object.keys(STYLES)
+const surfaceNames = Object.keys(texturesConfig.surfaces)
+if (
+  styleNames.length !== surfaceNames.length ||
+  styleNames.some((name) => !surfaceNames.includes(name))
+) {
+  console.error(
+    `STYLES (${styleNames.join(', ')}) and texturesConfig.surfaces ` +
+      `(${surfaceNames.join(', ')}) must name the same surfaces`,
+  )
   process.exit(1)
 }
 
@@ -192,12 +209,12 @@ function createFbm(random, cells, gain, octaves) {
 }
 
 /**
- * The light and dark patches. The sandstone takes three octaves of noise —
- * blobs of no one size or shape — and the ground two, whose shapes stay large
- * and of a piece; reading them through a slowly bent copy of the tile leans
- * them off the lattice (more for the sandstone than the ground); a tanh then
- * parts the mid tones into patches that fade into each other rather than
- * meet at an edge. Returns a sampler in [-1, 1].
+ * The light and dark patches: two octaves of noise in both styles — blobs of
+ * no one size or shape — read through a slowly bent copy of the tile, which
+ * leans them off the lattice; a tanh then parts the mid tones into patches
+ * that fade into each other rather than meet at an edge. Both surfaces share
+ * this structure; only tone, bias and cracks set them apart. Returns a
+ * sampler in [-1, 1].
  */
 function createPatches(random, linear, style) {
   const bendX = createNoise(random, 2 * linear, 2 * linear)
@@ -338,7 +355,7 @@ function drawCracks(random, size) {
 }
 
 /** The tile of one surface as interleaved sRGB bytes. */
-function renderSandstone(size, random, style) {
+function renderSurface(size, random, style) {
   const rgb = new Uint8Array(size * size * 3)
   const linear = size / 1024
   const patches = createPatches(random, linear, style)
@@ -457,7 +474,7 @@ for (const name of names) {
   // The file name and the size live in the config, so a rename or a resize
   // never has to touch this script; each surface starts from the same seed.
   const outPath = path.join(outDir, texturesConfig.surfaces[name].albedoFile)
-  const png = encodePng(size, size, renderSandstone(size, createRandom(seed), style))
+  const png = encodePng(size, size, renderSurface(size, createRandom(seed), style))
   await mkdir(path.dirname(outPath), { recursive: true })
   await writeFile(outPath, png)
   console.log(

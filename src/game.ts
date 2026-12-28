@@ -301,8 +301,7 @@ export function createGame(engine: Engine, options: CreateGameOptions): Game {
     options.blockTextures,
     (textures) => world.blockRenderer.setTextures(textures),
     (textures) => {
-      textures.block?.dispose()
-      textures.ground?.dispose()
+      for (const texture of Object.values(textures)) texture?.dispose()
     },
     'Failed to load block textures; keeping flat colors:',
   )

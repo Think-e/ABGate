@@ -10,7 +10,8 @@ interface WorldConfig {
    * Derived: the spawn rise `playerConfig.spawnPosition[1]` (half height +
    * contact skin) minus a z-fight margin, cut to two decimals. */
   readonly startMarkerDrop: number
-  /** Color of the ring drawn under the spawn point. */
+  /** Color of the ring drawn under the spawn point. Drawn untone-mapped,
+   * so the screen shows it exactly (same rule as the goal orb). */
   readonly startMarkerColor: number
   /** Inner and outer radius of the spawn ring, in meters. */
   readonly startMarkerInnerRadius: number

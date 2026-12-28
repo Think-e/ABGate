@@ -184,8 +184,7 @@ export class BlockRenderer {
       }
     }
     this.materials.clear()
-    this.textures?.block?.dispose()
-    this.textures?.ground?.dispose()
+    for (const texture of Object.values(this.textures ?? {})) texture?.dispose()
     this.isDisposed = true
   }
 

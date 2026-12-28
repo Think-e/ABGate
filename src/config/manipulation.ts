@@ -45,7 +45,8 @@ interface ManipulationConfig {
   readonly manaRotationPerSecondPerVolume: number
   readonly manaMovePerSecondPerVolume: number
   readonly manaStretchPerVolume: number
-  /** Highlight colors: an operable hover, and the currently selected hold. */
+  /** Highlight colors: an operable hover, and the currently selected hold.
+   * Drawn untone-mapped, so the screen shows these exactly. */
   readonly colorOperable: number
   readonly colorSelected: number
 }

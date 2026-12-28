@@ -362,11 +362,14 @@ export class World {
       worldConfig.startMarkerOuterRadius,
       32,
     )
+    // Untone-mapped like the goal orb: the ring is a beacon, and reads the
+    // config color exactly as authored.
     const material = new THREE.MeshBasicMaterial({
       color: worldConfig.startMarkerColor,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: worldConfig.startMarkerOpacity,
+      toneMapped: false,
     })
     const ring = new THREE.Mesh(geometry, material)
     ring.rotation.x = -Math.PI / 2

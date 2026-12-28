@@ -55,7 +55,9 @@ export class SelectionHighlight {
   constructor(engine: Engine) {
     this.engine = engine
     // Alpha-to-coverage over the renderer's MSAA gives the soft edge; the
-    // slight opacity lets the block's texture read through the line.
+    // slight opacity lets the block's texture read through the line. Un-
+    // tonemapped like the lamp star and the goal orb: the palette is config
+    // language, and the screen shows those colors exactly.
     this.material = new LineMaterial({
       color: manipulationConfig.colorOperable,
       linewidth: manipulationConfig.highlightWidthPixels,
@@ -63,6 +65,7 @@ export class SelectionHighlight {
       opacity: manipulationConfig.highlightOpacity,
       alphaToCoverage: true,
       fog: true,
+      toneMapped: false,
     })
     this.material.resolution.set(engine.viewportWidth, engine.viewportHeight)
     this.geometries = {

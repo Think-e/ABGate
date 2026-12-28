@@ -5,6 +5,7 @@ import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
+import { manipulationConfig } from '../../src/config/manipulation'
 import { input, MouseButton } from '../../src/core/InputManager'
 import { freeManaPool, Manipulation } from '../../src/entities/Manipulation'
 import { Player } from '../../src/entities/Player'
@@ -95,12 +96,13 @@ function wheel(deltaY: number): void {
 
 /** The manipulation highlight's wireframe, found by its palette colors. */
 function findHighlight(): LineSegments2 | undefined {
+  const palette = [manipulationConfig.colorOperable, manipulationConfig.colorSelected]
   const found = host
     .getScene()
     .getObjectsByProperty('type', 'LineSegments2')
     .find((object) => {
       const material = (object as LineSegments2).material as LineMaterial
-      return [0x22cc55, 0xeecc33].includes(material?.color?.getHex())
+      return palette.includes(material?.color?.getHex())
     })
   return found as LineSegments2 | undefined
 }
@@ -155,14 +157,14 @@ describe('Manipulation', () => {
   it('outlines the whole block until an axis is picked, then only that axis edges', () => {
     // Hover: the full 12-edge box in operable green.
     expect(findHighlight()?.visible).toBe(true)
-    expect(findHighlight()?.material.color.getHex()).toBe(0x22cc55)
+    expect(findHighlight()?.material.color.getHex()).toBe(manipulationConfig.colorOperable)
     expect(highlightEdgeCount(findHighlight())).toBe(12)
 
     click()
     host.render()
     // The empty stretch state: still the full box, now in the selected yellow.
     expect(findHighlight()?.visible).toBe(true)
-    expect(findHighlight()?.material.color.getHex()).toBe(0xeecc33)
+    expect(findHighlight()?.material.color.getHex()).toBe(manipulationConfig.colorSelected)
     expect(highlightEdgeCount(findHighlight())).toBe(12)
 
     press('KeyX') // none -> x

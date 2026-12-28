@@ -112,20 +112,16 @@ varying vec4 vFaceEdge;
 /**
  * The loaded color maps, one per surface kind, as `setTextures` consumes
  * them. A surface whose file failed to load is null: its blocks stay
- * flat-colored while the other surface still gets its map.
+ * flat-colored while the other surfaces still get their map.
  */
-export interface BlockTextureSet {
-  readonly block: THREE.Texture | null
-  readonly ground: THREE.Texture | null
-}
+export type BlockTextureSet = { readonly [S in BlockSurface]: THREE.Texture | null }
 
 /**
- * Load both surface color maps for `renderer`: repeating, sRGB, and filtered
+ * Load every surface color map for `renderer`: repeating, sRGB, and filtered
  * as sharply as this GPU allows. Each file stands on its own: a file that
- * fails to load warns and resolves null instead of dragging the other one
- * down, so one broken texture costs only its own surface's pattern. Resolves
- * once both requests have settled, so no material ever draws with a
- * half-loaded map.
+ * fails to load warns and settles null instead of dragging the others down,
+ * so one broken texture costs only its own surface's pattern. Resolves once
+ * every request has settled, so no material ever draws with a half-loaded map.
  */
 export async function loadBlockTextures(renderer: THREE.WebGLRenderer): Promise<BlockTextureSet> {
   const loader = new THREE.TextureLoader()
@@ -140,19 +136,22 @@ export async function loadBlockTextures(renderer: THREE.WebGLRenderer): Promise<
     )
     return texture
   }
-  const outcomes = await Promise.allSettled([
-    load(texturesConfig.surfaces.block.albedoFile),
-    load(texturesConfig.surfaces.ground.albedoFile),
-  ])
-  const pick = (surface: BlockSurface, outcome: PromiseSettledResult<THREE.Texture>) => {
-    if (outcome.status === 'fulfilled') return outcome.value
-    console.warn(
-      `Failed to load the ${surface} texture; those blocks stay flat-colored:`,
-      outcome.reason,
-    )
-    return null
-  }
-  return { block: pick('block', outcomes[0]), ground: pick('ground', outcomes[1]) }
+  // Object.keys degrades the keys to string; cast back to the surface union.
+  const surfaces = Object.keys(texturesConfig.surfaces) as BlockSurface[]
+  const outcomes = await Promise.allSettled(
+    surfaces.map((surface) => load(texturesConfig.surfaces[surface].albedoFile)),
+  )
+  return Object.fromEntries(
+    surfaces.map((surface, index) => {
+      const outcome = outcomes[index]
+      if (outcome.status === 'fulfilled') return [surface, outcome.value]
+      console.warn(
+        `Failed to load the ${surface} texture; those blocks stay flat-colored:`,
+        outcome.reason,
+      )
+      return [surface, null]
+    }),
+  ) as BlockTextureSet
 }
 
 /**
