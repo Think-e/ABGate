@@ -14,7 +14,7 @@ import { texturesConfig } from '../../src/config/textures'
 const TEXTURE_DIR = path.resolve(process.cwd(), 'public', texturesConfig.baseUrl)
 const dirExists = fs.existsSync(TEXTURE_DIR)
 
-/** The budget for the texture set, in bytes: the 4096² sandstone plus the 2048² ground come to ~3.5 MB. */
+/** The budget for the texture set, in bytes: the 4096² sandstone plus the 2048² ground come to ~2.75 MB. */
 const BUDGET_BYTES = 4 * 1024 * 1024
 
 /** Width and height from a PNG's IHDR chunk, the first one after the signature. */
@@ -45,5 +45,21 @@ describe.skipIf(!dirExists)('texture assets', () => {
       total += fs.statSync(path.join(TEXTURE_DIR, config.albedoFile)).size
     }
     expect(total).toBeLessThan(BUDGET_BYTES)
+  })
+})
+
+// The surfaces' `tileSize` is claimed to grow with their `pixelSize` so they
+// share one texel density (256 pixels per meter today). Nothing else enforces
+// the pairing, and the generator reads only `pixelSize` — a surface whose
+// size grows without its tile would silently change how large the pattern
+// reads in the world. Config-only, so it runs even without the images on disk.
+describe('texture config', () => {
+  it('keeps every surface at the same texel density (pixelSize / tileSize)', () => {
+    const entries = Object.entries(texturesConfig.surfaces)
+    const [, first] = entries[0]
+    const density = first.pixelSize / first.tileSize
+    for (const [surface, config] of entries) {
+      expect(config.pixelSize / config.tileSize, surface).toBe(density)
+    }
   })
 })

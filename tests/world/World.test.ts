@@ -168,7 +168,10 @@ describe('World', () => {
     // The renderer allocates a light's shadow map on its first shadow pass. No
     // WebGL runs here, so stand in for what it would have allocated.
     const maps = shadowCasters(scene).map((light) => {
-      const map = new THREE.WebGLRenderTarget(2048, 2048)
+      // At the size each light's shadow camera is configured for — the size
+      // the renderer would allocate on its first shadow pass.
+      const size = light.shadow.mapSize.x
+      const map = new THREE.WebGLRenderTarget(size, size)
       light.shadow.map = map
       return map
     })
@@ -176,8 +179,8 @@ describe('World', () => {
 
     world.load(LEVELS[1]) // a level switch unloads the outgoing level first
 
-    // Regression: the moonlight was only removed from the scene, keeping a
-    // 2048² render target alive through every death restart and level change.
+    // Regression: the moonlight was only removed from the scene, keeping its
+    // shadow render target alive through every death restart and level change.
     expect(maps).toHaveLength(3) // the moonlight and both searchlights
     for (const dispose of released) {
       expect(dispose).toHaveBeenCalledTimes(1)

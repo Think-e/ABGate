@@ -6,7 +6,7 @@
 
 ## `Player.ts`
 
-角色模拟：移动、重力、跳跃；视角状态（人称模式、朝向 yaw、俯仰 pitch）与其鼠标视角、F5 输入收在持有的 `PlayerView`（见该节），经 `view` getter 整体暴露给渲染线；追踪空中最高点并在落地时发出 `player:landed`（含落差）；固定步里读碰撞回报的 `wallSpeed`，超过 `wallHitMinSpeed`（2 m/s）就发一次 `player:hitWall`——只有撞上去的第一步接近全速，之后按住方向键每步只补回阻尼残量（接触皮 0.05 m 使再接触隔一两步才来一次），阈值之下不再发；起跳成立的那一固定步发 `player:jumped`（缓冲跳与土狼跳都算，按下却不跳不发）。纯固定步对象（2026-12-23，评审 W6 后按用户要求拆成两条线）：不持有 engine、不碰场景，渲染半边（插值根变换、挂载的身体、每帧投影）在 `PlayerRenderer`（见该节）；`spawn()` 重置模拟与视角后发 `player:spawned`，渲染线订阅它同步根变换并复位身体，传送不会拖影
+角色模拟：移动、重力、跳跃；视角状态（人称模式、朝向 yaw、俯仰 pitch）与其鼠标视角、F5 输入收在持有的 `PlayerView`（见该节），经 `view` getter 整体暴露给渲染线；追踪空中最高点并在落地时发出 `player:landed`（含落差）；固定步里读碰撞回报的 `wallSpeed`，超过 `wallHitMinSpeed`（2 m/s）就发一次 `player:hitWall`——只有撞上去的第一步接近全速，之后按住方向键每步只补回阻尼残量，阈值之下不再发；起跳成立的那一固定步发 `player:jumped`（缓冲跳与土狼跳都算，按下却不跳不发）。纯固定步对象（2026-12-23，评审 W6 后按用户要求拆成两条线）：不持有 engine、不碰场景，渲染半边（插值根变换、挂载的身体、每帧投影）在 `PlayerRenderer`（见该节）；`spawn()` 重置模拟与视角后发 `player:spawned`，渲染线订阅它同步根变换并复位身体，传送不会拖影
 
 依赖：EventBus、InputManager、core/math、Physics（类型）、PlayerView
 
@@ -32,7 +32,7 @@
 
 操作选中高亮的渲染线（2026-12-23，评审 W6 从 Manipulation 拆出）：一根略放大避免 z-fighting 的线框，粗细以屏幕像素定（fat-line `LineSegments2`——WebGL 素线恒为一像素且锯齿，2026-12-28 换掉；软边来自 MSAA alpha-to-coverage，宽度与不透明度在 config/manipulation），按 `Manipulation` 给的判定（选中黄 / 悬停可操作绿）着色，够不着的积木不再画红框（2026-12-27）；形状也由它给：整框或所选拉伸轴方向的四条棱（四种几何体按轴预生成、每帧换挂，悬停与不伸缩态都是整框），画在悬停或被持有的积木上；每帧跟随积木的混合位姿，与积木网格一致；拾取与判定都在 `Manipulation`，本类只画被告知的内容；不自行订阅循环，由组装层的每帧管线经 `Manipulation.update` 驱动
 
-依赖：Engine（类型）、Blocks（类型）、config/manipulation
+依赖：three、Engine（类型）、Blocks（类型）、config/manipulation
 
 ## `PlayerVitals.ts`
 

@@ -246,12 +246,12 @@ export class World {
     shadowCamera.far = 3 * extent.radius
     shadowCamera.updateProjectionMatrix()
 
-    // No depth bias: back-face depth keeps the closed blocks from self-shadowing
-    // (same reasoning as the searchlights in SearchlightRenderer). Grazing
-    // acne instead goes to normalBias, one world texel along the surface
-    // normal — the texel the frustum span gives is the coarsest this level's
-    // shadow map can see. The PCF disk widens from its one-texel default to
-    // soften the outline staircase.
+    // No depth bias: block materials store front faces (why:
+    // BlockRenderer.material), so the closed blocks self-shadow and grazing
+    // acne goes to normalBias instead — directionalShadowNormalBiasTexels
+    // world texels along the surface normal, sized by the texel the frustum
+    // span gives, the coarsest this level's shadow map can see. The PCF disk
+    // widens from its one-texel default to soften the outline staircase.
     directionalLight.shadow.bias = 0
     directionalLight.shadow.normalBias =
       ((2 * extent.radius) / worldConfig.directionalShadowMapSize) *

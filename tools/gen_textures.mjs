@@ -26,7 +26,10 @@
  * next to the `tileSize` that grows with it, so the texel density stays put
  * (4096 pixels for the 16 m sandstone tile, 2048 for the 8 m ground tile —
  * both 256 pixels per meter) and the tile just stops repeating over a larger
- * area. `--size` overrides the config for every style, for one-off looks.
+ * area. `--size` overrides only the pixel count, for one-off looks: the tile
+ * still spreads over the config's `tileSize` meters, so the texel density
+ * changes, and with it the world size of every pixel-defined feature (the
+ * image itself reads the same at any size — see the STYLES note below).
  */
 
 import { Buffer } from 'node:buffer'
@@ -41,8 +44,13 @@ import { zlibSync } from 'fflate'
 import { texturesConfig } from '../src/config/textures.ts'
 
 // The look of each surface, written for a 1024-pixel tile: lengths in tile
-// units or in pixels at 1024 as noted; the counts and periods grow with
-// --size so that a larger tile keeps every feature's size in the world.
+// units or in pixels at 1024 as noted. The counts and periods grow with the
+// output size so every feature keeps its pixel size and the image reads the
+// same at any resolution. Only the tile-unit lengths (patch bend, strata
+// wave, the cracks' courses and wander) hold their size in the world; the
+// pixel-defined ones — patch blobs, strata layers, mottling, crack width —
+// scale with the texel density, so a `--size` that departs from the config's
+// pixelSize resizes them in the world.
 const STYLES = {
   // Sand of the reference canyon, in sRGB — the crates, walls and props.
   block: {

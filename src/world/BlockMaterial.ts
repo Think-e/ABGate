@@ -168,7 +168,9 @@ export async function loadBlockTextures(renderer: THREE.WebGLRenderer): Promise<
  * the face's edges, which sets the line's width in meters whatever the
  * block; the shade is hashed from the instance's slot, which never changes
  * once the block is registered. Everything follows the block: carrying and
- * turning never slide the pattern, and stretching scales it with the mesh.
+ * turning never slide the pattern, and stretching never magnifies it — a
+ * grown block reveals more repeats while the pattern at the center stays
+ * put.
  *
  * The map is a uniform sampler, not part of the shader: both surfaces
  * compile to the same program and share the one cache key.

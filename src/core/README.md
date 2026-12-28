@@ -6,7 +6,7 @@
 
 场景、相机、渲染器、帧循环：固定步（1/60 s，累积器，每帧最多补 5 步）加每帧回调，`fixedAlpha` 供渲染插值，回调和渲染各自隔离异常；渲染器开启 PCF 阴影贴图（`PCFSoftShadowMap` 已从 three 移除，设旧值只会在第一次渲染时被警告一次并降级成 `PCFShadowMap`——2026-12-26 改正）；色调映射与曝光取 `engineConfig`（`toneMapping` / `toneMappingExposure`）：曲线在每个材质的片元着色器里跑，先于 sRGB 输出和雾，所以雾色不变；`setSimulationPaused()` 暂停固定步（暂停时不清累积器，画面停在最后一次画的那一帧；每帧照常渲染）；`viewportWidth` / `viewportHeight` 实时读出视口尺寸（2026-12-23，评审 W6：指针拾取改从这里取，entities 不再碰 DOM 全局）
 
-依赖：three
+依赖：three、config/camera、config/engine
 
 ## `EventBus.ts`
 
@@ -44,6 +44,6 @@
 
 ## `dispose.ts`
 
-`disposeObject3D(...objects)`：释放对象及其子树占用的 GPU 资源——几何体、材质（含材质数组）与材质引用的贴图，共享的只释放一次；只释放资源、不把对象移出场景，灯光的阴影贴图仍由 `Light.dispose()` 负责（2026-12-20 评审 W11）。关卡地标与网格、探照灯的锥壳与灯体、选中高亮线框、角色模型的拆除共用它
+`disposeObject3D(...objects)`：释放对象及其子树占用的 GPU 资源——几何体、材质（含材质数组）与材质引用的贴图，共享的只释放一次；只释放资源、不把对象移出场景，灯光的阴影贴图仍由 `Light.dispose()` 负责（2026-12-20 评审 W11）。现在用它的只有 `World.unload()`（关卡的地标与网格）和 `RiggedCharacterBody`（角色模型的拆除）；探照灯的锥壳已随体积外壳删除（2026-12-26），星形灯体与选中高亮各自直接 `dispose()`，不再走这里
 
 依赖：three

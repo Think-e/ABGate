@@ -71,17 +71,19 @@ export class SearchlightRenderer {
       light.shadow.mapSize.set(searchlightsConfig.shadowMapSize, searchlightsConfig.shadowMapSize)
       light.shadow.camera.near = 0.5
       light.shadow.camera.far = state.spec.range
-      // No depth bias. three renders back faces into the shadow map, so the
-      // closed blocks and the character never self-shadow, and a negative bias
-      // only buys light leaks at contacts: its world size grows with the square
-      // of the distance from the lamp, and -0.0005 (~8 cm at 9 m) lit a hole
-      // under the character's feet (browser-verified).
+      // No depth bias. Block materials store front faces (why:
+      // BlockRenderer.material), so the closed blocks self-shadow and grazing
+      // acne is normalBias's job below; only the character still stores back
+      // faces. A negative bias would only buy light leaks at contacts: its
+      // world size grows with the square of the distance from the lamp, and
+      // -0.0005 (~8 cm at 9 m) lit a hole under the character's feet
+      // (browser-verified).
       light.shadow.bias = 0
-      // Grazing acne goes to normalBias instead: one texel of offset along
-      // the surface normal, with the texel taken at mid-range because the
-      // cone's texel world size grows with the distance from the lamp. The
-      // PCF disk widens from its one-texel default to soften the outline
-      // staircase.
+      // Grazing acne goes to normalBias instead: shadowNormalBiasTexels
+      // texels of offset along the surface normal, with the texel taken at
+      // mid-range because the cone's texel world size grows with the distance
+      // from the lamp. The PCF disk widens from its one-texel default to
+      // soften the outline staircase.
       light.shadow.normalBias =
         ((state.spec.range * Math.tan(state.spec.halfAngle)) / searchlightsConfig.shadowMapSize) *
         searchlightsConfig.shadowNormalBiasTexels

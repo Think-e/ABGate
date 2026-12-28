@@ -12,11 +12,11 @@ UI 层共用的 DOM 小助手（2026-12-24，评审 W16）：`el(tag, className,
 
 左下红/蓝条与数值、受击红边闪烁（拉伸轴提示已删，2026-12-27——黄框整框 / 四条棱本身表达伸缩状态）；纯显示，全元素 `pointer-events: none`（按键说明不在这里，在 `Manual` 的用户手册里）；不取 `Engine`，每帧 `update()` 由组装层的每帧管线驱动（2026-12-21，评审 W2）
 
-依赖：EventBus、KeyLabels、dom、Manipulation（类型）、PlayerVitals（类型）
+依赖：EventBus、dom、PlayerVitals（类型）、config/ui
 
 ## `KeyLabels.ts`
 
-键名的显示文本（code → 显示名：单字母键显示字母、方向键显示箭头、Esc，其余显示原 code），`keysOf` / `keysOfAll` 读 `ACTIONS`；鼠标的显示文本同出一处（2026-12-24，评审 W16）：`mouseLabel(action, gesture)` 按键名加手势拼显示串（'右键拖拽'、'左键单击'），`WHEEL_LABEL` 是滚轮的常量名；轴提示和用户手册共用，改绑定后同步
+键名的显示文本（code → 显示名：单字母键显示字母、方向键显示箭头、Esc，其余显示原 code），`keysOf` / `keysOfAll` 读 `ACTIONS`；鼠标的显示文本同出一处（2026-12-24，评审 W16）：`mouseLabel(action, gesture)` 按键名加手势拼显示串（'右键拖拽'、'左键单击'），`WHEEL_LABEL` 是滚轮的常量名；现在只有用户手册（`Manual`）在用（轴提示已删，2026-12-27），改绑定后同步
 
 依赖：InputManager
 
@@ -36,4 +36,4 @@ UI 层共用的 DOM 小助手（2026-12-24，评审 W16）：`el(tag, className,
 
 左上角调试面板，F3 开关；显示速度取模拟（`Player`）、位置与视角角取渲染线（`PlayerRenderer`，2026-12-23）；不取 `Engine`，每帧 `update()` 由组装层的每帧管线驱动（2026-12-21，评审 W2）
 
-依赖：EventBus、dom、Player（类型）、PlayerRenderer（类型）
+依赖：three、config/ui、InputManager、EventBus、dom、Player（类型）、PlayerRenderer（类型）

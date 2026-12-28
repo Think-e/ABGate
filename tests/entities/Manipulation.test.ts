@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three'
-import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveLevelTuning } from '../../src/config/level'
@@ -384,6 +384,29 @@ describe('Manipulation', () => {
     wheel(-120)
     host.step(STEP)
     expect(target.halfExtents.x).toBeCloseTo(0.75)
+  })
+
+  it('drops a notch queued in the frame the axis cycles back to none', () => {
+    click()
+    press('KeyX') // none -> x -> y -> z
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
+    press('KeyX')
+    release('KeyX')
+    expect(manipulation.axis).toBe('z')
+
+    // Same-frame race: the wheel banks a notch and X picks the empty stretch
+    // state before the next fixed step reads either — the banked meters must
+    // be dropped, not applied along the stale z axis.
+    wheel(-120)
+    press('KeyX') // z -> none
+    release('KeyX')
+    host.step(STEP)
+
+    expect(manipulation.axis).toBe('none')
+    expect(target.halfExtents.z).toBeCloseTo(0.75)
+    expect(target.halfExtents.y).toBeCloseTo(0.5)
   })
 
   it('anchors vertical stretches at the bottom face', () => {

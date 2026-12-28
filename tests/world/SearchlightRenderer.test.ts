@@ -59,8 +59,8 @@ describe('SearchlightRenderer', () => {
     // Regression: a depth bias leaks light where a caster meets its shadow (an
     // octagonal patch under the character's feet), so it stays at zero.
     expect(spot!.shadow.bias).toBe(0)
-    // One texel of normal offset at mid-range clears the grazing-angle
-    // stripes the beam paints on the character.
+    // shadowNormalBiasTexels texels of normal offset at mid-range clear the
+    // grazing-angle stripes the beam paints on the character.
     expect(spot!.shadow.normalBias).toBeCloseTo(
       ((SPEC.range * Math.tan(SPEC.halfAngle)) / searchlightsConfig.shadowMapSize) *
         searchlightsConfig.shadowNormalBiasTexels,

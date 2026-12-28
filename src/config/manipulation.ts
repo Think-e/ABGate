@@ -36,9 +36,10 @@ interface ManipulationConfig {
   /**
    * Mana costs of the manipulations, charged to the pool every fixed step.
    * The volume term is the held block's full volume: turning or carrying a
-   * bigger block costs proportionally more, and a stretch pays for the size
-   * it grows into. Selection, rotation, and move are per second of upkeep;
-   * stretch is charged once for the volume grown.
+   * bigger block costs proportionally more, and each stretch notch pays for
+   * the volume the block ends the notch with — shrinking is charged too,
+   * only less, since the volume shrank. Selection, rotation, and move are
+   * per second of upkeep; stretch is charged once per notch.
    */
   readonly manaSelectionPerSecond: number
   readonly manaRotationPerSecondPerVolume: number

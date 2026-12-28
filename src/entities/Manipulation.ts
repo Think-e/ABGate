@@ -486,6 +486,13 @@ export class Manipulation {
    * nothing, and one the pool cannot pay for is skipped.
    */
   private applyStretch(): void {
+    // The empty stretch state drops the queued notches: the wheel banks meters
+    // while an axis is picked, and X can cycle back to 'none' before the next
+    // step reads them — they must not apply along the stale axis.
+    if (this.stretchAxis === 'none') {
+      this.pendingStretch = 0
+      return
+    }
     if (this.pendingStretch === 0) {
       return
     }
@@ -534,14 +541,29 @@ export class Manipulation {
       return null
     }
 
+    // The empty stretch state stretches nothing: the explicit early return
+    // keeps the axis switches below exhaustive over 'x' | 'y' | 'z' — an
+    // else fallback here is what once applied a notch queued before X cycled
+    // the axis back to 'none' along z.
+    if (this.stretchAxis === 'none') {
+      return null
+    }
+    const axis = this.stretchAxis
+
     const position = this.scratchPosition.copy(block.position)
     const halfExtents = this.scratchHalfExtents.copy(block.halfExtents)
-    const current =
-      this.stretchAxis === 'x'
-        ? halfExtents.x
-        : this.stretchAxis === 'y'
-          ? halfExtents.y
-          : halfExtents.z
+    let current: number
+    switch (axis) {
+      case 'x':
+        current = halfExtents.x
+        break
+      case 'y':
+        current = halfExtents.y
+        break
+      case 'z':
+        current = halfExtents.z
+        break
+    }
     const allowance =
       delta > 0
         ? manipulationConfig.halfExtentMax - current
@@ -562,24 +584,32 @@ export class Manipulation {
     let applied = 0
     while (remaining > 1e-9) {
       const step = Math.min(manipulationConfig.stretchSubStep, remaining) * sign
-      if (this.stretchAxis === 'x') {
-        halfExtents.x += step
-      } else if (this.stretchAxis === 'y') {
-        halfExtents.y += step
-        position.y = bottom + halfExtents.y
-      } else {
-        halfExtents.z += step
+      switch (axis) {
+        case 'x':
+          halfExtents.x += step
+          break
+        case 'y':
+          halfExtents.y += step
+          position.y = bottom + halfExtents.y
+          break
+        case 'z':
+          halfExtents.z += step
+          break
       }
 
       if (!this.physics.canPose(block, position, halfExtents, block.yaw)) {
         // Roll the failed sub-step back so the scratch pose stays valid.
-        if (this.stretchAxis === 'x') {
-          halfExtents.x -= step
-        } else if (this.stretchAxis === 'y') {
-          halfExtents.y -= step
-          position.y = bottom + halfExtents.y
-        } else {
-          halfExtents.z -= step
+        switch (axis) {
+          case 'x':
+            halfExtents.x -= step
+            break
+          case 'y':
+            halfExtents.y -= step
+            position.y = bottom + halfExtents.y
+            break
+          case 'z':
+            halfExtents.z -= step
+            break
         }
         break
       }
