@@ -6,9 +6,9 @@ import {
   MouseButton,
 } from '../core/InputManager'
 
-// Key names for the on-screen text (the axis hint and the user manual) are
-// read from the ACTIONS binding table, so rebinding an action updates them;
-// mouse labels read MOUSE_ACTIONS the same way.
+// Key names for the on-screen text (the user manual) are read from the
+// ACTIONS binding table, so rebinding an action updates them; mouse labels
+// read MOUSE_ACTIONS the same way.
 
 // Display glyphs for keys whose KeyboardEvent.code reads badly on screen;
 // other non-letter keys show their code as-is (Space, F5).

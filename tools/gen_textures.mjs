@@ -60,9 +60,8 @@ const STYLES = {
     // how far (tile units) a slow bend displaces the noise, and how wide the
     // fade from one patch into the next is (noise units; smaller is crisper).
     // PATCH_TONE is their amplitude, PATCH_BIAS shifts them dark (0 keeps
-    // them balanced). The patch structure matches the ground's — the user
-    // found the three-octave, hard-bent mix too busy (2026-12-28) — and only
-    // the tone, hue swing and cracks set the sandstone apart.
+    // them balanced). The patch structure matches the ground's, and only the
+    // tone, hue swing and cracks set the sandstone apart.
     PATCH_CELLS: 3,
     PATCH_OCTAVES: 2,
     PATCH_GAIN: 0.35,

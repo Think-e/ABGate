@@ -133,8 +133,9 @@ export function buildBoundaryWalls(bounds: LevelBoundsSpec): LevelBlockSpec[] {
  * optional reference grid, start/goal markers, and both renderers (the block
  * pool and the searchlight visuals) — it builds them on its engine and
  * releases them in `dispose()`. Everything a level adds to the scene except
- * the sky color and the fog gathers under one `levelRoot` group, so an unload is a single removal from
- * the scene plus one disposal pass. The searchlight simulation is the one
+ * the sky color and the fog gathers under one `levelRoot` group, so an
+ * unload is a single removal from the scene plus one disposal pass. The
+ * searchlight simulation is the one
  * injected piece, because its wiring and consumers live outside the world: the
  * composition root wires its damage sink, and the fixed step reads the lit
  * state.

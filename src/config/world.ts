@@ -43,10 +43,9 @@ interface WorldConfig {
   readonly fogNear: number
   readonly fogFar: number
   /** Resolution of the sun/moon shadow map covering the whole level extent.
-   * 4096 (2026-12-27 tuning): the texel world size is frustum span / mapSize,
-   * so this halves every shadow distance vs 2048 — outline steps, blur radii,
-   * and the contact shrink the normalBias buys. ~64 MB of depth texture per
-   * light. */
+   * 4096: the texel world size is frustum span / mapSize, so this halves
+   * every shadow distance vs 2048 — outline steps, blur radii, and the
+   * contact shrink the normalBias buys. ~64 MB of depth texture per light. */
   readonly directionalShadowMapSize: number
   /** Extra shadow-frustum margin beyond the level's xz half-diagonal, so
    * blocks hugging the boundary still cast into the frustum. */

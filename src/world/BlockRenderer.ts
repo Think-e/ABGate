@@ -206,8 +206,7 @@ export class BlockRenderer {
       // texels: a bright band hugging the base. The front-face depth is the
       // lit faces' entry crossing high up on the block, whose margin is the
       // whole block depth, so the same boundary samples read occluded and the
-      // contact renders solidly shadowed (browser-verified 2026-12-27: the
-      // base-edge row drops 5.7/255). The cost, mild acne on grazing lit
+      // contact renders solidly shadowed. The cost, mild acne on grazing lit
       // faces, is handled by the lights' normalBias — and a non-watertight
       // caster like the character keeps back-face storage in its own material.
       material.shadowSide = THREE.FrontSide

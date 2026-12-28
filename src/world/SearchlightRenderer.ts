@@ -19,8 +19,7 @@ interface SearchlightVisual {
  * lamp (so lit surfaces receive the same occlusion the damage raycast models)
  * and the glowing star that marks its source (`LampStar.ts`). The beam volume
  * itself is not drawn: the former unlit shell ignored the light's shadow map,
- * so it showed through blocks into the very shadows the player hides in
- * (removed 2026-12-26).
+ * so it showed through blocks into the very shadows the player hides in.
  *
  * Per frame `update()` blends each lamp's facing between its last two fixed-step
  * yaws (the simulation sweeps in discrete steps) and re-aims the light target
@@ -55,7 +54,7 @@ export class SearchlightRenderer {
 
     this.clear()
     for (const state of states) {
-      const color = state.spec.color ?? 0xfff1cf
+      const color = state.spec.color ?? searchlightsConfig.beamColor
       const intensity = state.spec.intensity ?? searchlightsConfig.beamIntensity
 
       const light = new THREE.SpotLight(
@@ -69,15 +68,13 @@ export class SearchlightRenderer {
       light.position.copy(state.position)
       light.castShadow = true
       light.shadow.mapSize.set(searchlightsConfig.shadowMapSize, searchlightsConfig.shadowMapSize)
-      light.shadow.camera.near = 0.5
+      light.shadow.camera.near = searchlightsConfig.shadowNear
       light.shadow.camera.far = state.spec.range
       // No depth bias. Block materials store front faces (why:
       // BlockRenderer.material), so the closed blocks self-shadow and grazing
       // acne is normalBias's job below; only the character still stores back
       // faces. A negative bias would only buy light leaks at contacts: its
-      // world size grows with the square of the distance from the lamp, and
-      // -0.0005 (~8 cm at 9 m) lit a hole under the character's feet
-      // (browser-verified).
+      // world size grows with the square of the distance from the lamp.
       light.shadow.bias = 0
       // Grazing acne goes to normalBias instead: shadowNormalBiasTexels
       // texels of offset along the surface normal, with the texel taken at
@@ -94,8 +91,7 @@ export class SearchlightRenderer {
       // The star never casts shadows: it sits on the beam axis at the light's
       // origin, inside the shadow camera's near-to-far span, and subtends wider
       // than the cone half-angle, so a casting star would shade the light's
-      // entire frustum and the spotlight would illuminate nothing
-      // (browser-verified bug, back when the lamp was a head cylinder).
+      // entire frustum and the spotlight would illuminate nothing.
       const star = new THREE.Mesh(this.starGeometry, this.starMaterial)
       star.position.copy(state.position)
       star.castShadow = false
@@ -118,7 +114,9 @@ export class SearchlightRenderer {
 
       // Any point along the beam axis aims the spotlight; the star turns to
       // face along it, its beam side (+Y in its own space) in front.
-      visual.target.position.copy(position).addScaledVector(this.direction, 10)
+      visual.target.position
+        .copy(position)
+        .addScaledVector(this.direction, searchlightsConfig.targetDistance)
       visual.star.quaternion.setFromUnitVectors(this.upAxis, this.direction)
     }
   }
